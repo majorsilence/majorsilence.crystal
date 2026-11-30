@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A list a formula adds to inside an `if` prints its lines.** A report can build a list
+  in a variable as its records print, add to it in the details and show it in the group
+  footer. The footer printed nothing where the details formula declared the variable inside
+  the branch that adds to it ("if ... then StringVar list := list + ..."), or added to it in
+  each branch of an if / else if. A tax bill's levy lines, built that way, were missing.
+  Each record now adds the piece of the branch it takes.
 - **Rows keep Crystal's pitch down the page, on Majorsilence.Reporting 27.0.0-alpha.13.**
   The engine took a growing box's height up to a whole pixel and kept every size to the
   hundredth of a millimetre, so a row of four 9.25pt lines came out 37.5pt and a 12pt row

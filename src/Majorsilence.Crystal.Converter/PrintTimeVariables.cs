@@ -490,6 +490,7 @@ internal static class PrintTimeVariables
         var statements = SplitStatements(body);
         if (statements is null) return null;
         statements.RemoveAll(s => EvaluationTime.IsMatch(s));
+        statements = HoistInlineDeclarations(statements);
         var declared = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         bool anyLocal = false;
         foreach (var s in statements)
@@ -510,6 +511,36 @@ internal static class PrintTimeVariables
         // Local and carried variables together is a formula this does not follow.
         if (anyLocal && declared.Count > 0) return null;
         return new Formula(f, Name(f), statements, declared);
+    }
+
+    // A variable may be declared where it is assigned, inside a branch: "if {T.Kind} <> 'X' then
+    // StringVar list := list + {T.Name}". It is the same variable as one declared on a line of
+    // its own, so the declaration is taken out to a statement before and the branch left
+    // assigning by name. A Local or an array is left where it is, and the formula is then one
+    // this does not follow.
+    private static readonly Regex InlineDeclaration = new(
+        @"(?<![\w.{@])(?:(Global|Shared)\s+)?(Number|Currency|String)Var\s+([A-Za-z_]\w*)\s*:=", Ci);
+
+    private static List<string> HoistInlineDeclarations(List<string> statements)
+    {
+        var result = new List<string>();
+        foreach (var s in statements)
+        {
+            if (Declaration.IsMatch(s) || !InlineDeclaration.IsMatch(StripStrings(s)))
+            {
+                result.Add(s);
+                continue;
+            }
+            var declared = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string body = InlineDeclaration.Replace(s, m =>
+            {
+                if (declared.Add(m.Groups[3].Value))
+                    result.Add($"{m.Groups[1].Value} {m.Groups[2].Value}Var {m.Groups[3].Value}".Trim());
+                return m.Groups[3].Value + " :=";
+            });
+            result.Add(body);
+        }
+        return result;
     }
 
     // Crystal syntax: "Global NumberVar total", "Shared StringVar list", "stringvar x".
@@ -578,7 +609,14 @@ internal static class PrintTimeVariables
         {
             condition = conditional.Groups[1].Value.Trim();
             statement = Unwrap(conditional.Groups[2].Value);
-            if (Regex.IsMatch(statement, @"\belse\b", Ci)) return new Use(Kind.Unsupported);
+            if (Regex.IsMatch(statement, @"\belse\b", Ci))
+            {
+                // "if a then v := v + p else if b then v := v + q": each record adds the piece
+                // of the branch it takes, and nothing where it takes none.
+                return BranchedPiece(writes[0], v, f) is string branched
+                    ? new Use(Kind.Accumulate, branched)
+                    : new Use(Kind.Unsupported);
+            }
         }
         var assignment = Regex.Match(statement, $@"^{V}\s*:=\s*(.+)$", Ci | RegexOptions.Singleline);
         if (!assignment.Success) return new Use(Kind.Unsupported);
@@ -597,6 +635,55 @@ internal static class PrintTimeVariables
         if (!Balanced(piece) || (condition is not null && !Balanced(condition)))
             return new Use(Kind.Unsupported);
         return new Use(Kind.Accumulate, piece, condition);
+    }
+
+    // The piece an "if ... then v := v + p else ..." statement adds for a record, as one
+    // expression: "if a then (p) else if b then (q) else" an empty string, or 0 for a number.
+    // Null unless every branch adds to the variable and nothing else, with pieces and
+    // conditions that read no variable.
+    private static string? BranchedPiece(string statement, string v, Formula f)
+    {
+        statement = Unwrap(statement);
+        string V = Regex.Escape(v);
+        var add = Regex.Match(statement, $@"^{V}\s*:=\s*{V}\s*\+\s*(.+)$", Ci | RegexOptions.Singleline);
+        if (add.Success)
+        {
+            string piece = add.Groups[1].Value.Trim();
+            return !MentionsVariable(piece, f) && Balanced(piece) && TopLevelElse(piece) < 0 ? $"({piece})" : null;
+        }
+        var conditional = Regex.Match(statement, @"^if\s+(.+?)\s+then\s+(.+)$", Ci | RegexOptions.Singleline);
+        if (!conditional.Success) return null;
+        string condition = conditional.Groups[1].Value.Trim();
+        if (MentionsVariable(condition, f) || !Balanced(condition)) return null;
+        string body = conditional.Groups[2].Value;
+        int at = TopLevelElse(body);
+        string none = f.Declared.TryGetValue(v, out bool numeric) && numeric ? "0" : "\"\"";
+        if (BranchedPiece(at < 0 ? body : body[..at], v, f) is not string taken) return null;
+        if (at < 0) return $"if {condition} then {taken} else {none}";
+        return BranchedPiece(body[(at + 4)..], v, f) is string otherwise
+            ? $"if {condition} then {taken} else {otherwise}"
+            : null;
+    }
+
+    // Where the first "else" outside brackets and string literals starts; -1 when there is none.
+    private static int TopLevelElse(string s)
+    {
+        int depth = 0;
+        char quote = '\0';
+        for (int i = 0; i < s.Length; i++)
+        {
+            char c = s[i];
+            if (quote != '\0') { if (c == quote) quote = '\0'; continue; }
+            if (c is '"' or '\'') quote = c;
+            else if (c is '(' or '{') depth++;
+            else if (c is ')' or '}') depth--;
+            else if (depth == 0 && i + 4 <= s.Length
+                     && s.AsSpan(i, 4).Equals("else", StringComparison.OrdinalIgnoreCase)
+                     && (i == 0 || !(char.IsLetterOrDigit(s[i - 1]) || s[i - 1] == '_'))
+                     && (i + 4 == s.Length || !(char.IsLetterOrDigit(s[i + 4]) || s[i + 4] == '_')))
+                return i;
+        }
+        return -1;
     }
 
     private static string? FinalExpression(Formula f)
