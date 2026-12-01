@@ -243,9 +243,12 @@ internal static class CrystalStatements
         for (int i = 0; i < expression.Length; i++)
         {
             char c = expression[i];
-            if (c is '"' or '\'')
+            // A field reference is one term, whatever it holds: a stored procedure's table is
+            // named with its number after a semicolon, "{Proc;1.Column}", and that semicolon
+            // does not end a statement.
+            if (c is '"' or '\'' or '{')
             {
-                int close = expression.IndexOf(c, i + 1);
+                int close = expression.IndexOf(c == '{' ? '}' : c, i + 1);
                 if (close < 0) return false;
                 i = close;
                 continue;

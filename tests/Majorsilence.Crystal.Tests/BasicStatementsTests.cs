@@ -56,6 +56,28 @@ public class BasicStatementsTests
         });
     }
 
+    // The same over a stored procedure's table, whose fields are named "{Proc;1.Column}": the
+    // semicolon is part of the field's name, not the end of a statement, so each line is
+    // still appended once. Doubled, the seven lines passed the length allowed and the whole
+    // address printed nothing.
+    [Test]
+    public void ManyConditionalLinesFromAStoredProcedure_GrowTheExpressionByALineEach()
+    {
+        var formula = new System.Text.StringBuilder("Shared Label as string\nLabel = {Proc;1.Name}\n");
+        foreach (var line in new[] { "A", "B", "C", "D", "E", "F", "G" })
+            formula.Append($"if trim({{Proc;1.{line}}}) <> \"\" then\n    Label = Label + chr(10) + {{Proc;1.{line}}}\nend if\n");
+        formula.Append("formula = Label");
+
+        string rdl = Rdl(formula.ToString());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rdl, Does.Contain("IIf((Trim(Fields!A.Value) <> \"\"), (Chr(10) + Fields!A.Value), \"\")"));
+            Assert.That(rdl, Does.Contain("IIf((Trim(Fields!G.Value) <> \"\"), (Chr(10) + Fields!G.Value), \"\")"));
+            Assert.That(rdl.Length, Is.LessThan(1000));
+        });
+    }
+
     // A value changed by more than an append keeps both paths whole: here the else path
     // replaces it, and an append whose condition compares would change meaning if regrouped.
     [Test]

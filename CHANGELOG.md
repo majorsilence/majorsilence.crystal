@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **An address built line by line from a stored procedure's fields prints.** Each "if"
+  that only appends to the value adds its line once, but a field named "{Proc;1.Column}"
+  was read as ending a statement at its semicolon, so each such "if" wrote the whole value
+  on both of its paths. Seven lines passed the length a formula is reduced to, and a
+  listing's owner names and addresses printed nothing.
+
 - **Each table's column prints where several tables share its name.** The field dictionary
   lists such a column once for each table it is read from, by column only. A reference that
   named a table gave it to the first field of that name, and nothing when that field had
