@@ -3,7 +3,7 @@
 Release notes, newest first. [BACKLOG.md](BACKLOG.md) has the measurements behind each
 line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
-## Unreleased
+## v0.5.0
 
 **Fixed**
 
