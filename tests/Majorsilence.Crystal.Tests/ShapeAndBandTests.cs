@@ -46,6 +46,23 @@ public class ShapeAndBandTests
             Is.All.EqualTo((byte)1));
     }
 
+    // Crystal draws a text object's border in the border's own colour: a white rule under an
+    // empty text object shows nothing on the page.
+    [Test]
+    public void ATextObjectsBorder_IsDrawnInItsOwnColour()
+    {
+        var report = RuledListReport();
+        var header = report.Sections.First(s => s.Type == SectionType.GroupHeader);
+        header.Objects.Add(new TextObject { Name = "Ruled", Text = "", Bounds = new(1500, 0, 4000, 240),
+            Format = new ObjectFormat { BorderBottom = 1, BorderColor = "#FFFFFF" } });
+
+        var doc = XDocument.Parse(new RdlConverter().Convert(report));
+        var style = doc.Descendants(Rdl + "Textbox").Single(t => (string?)t.Attribute("Name") == "Ruled").Element(Rdl + "Style")!;
+
+        Assert.That((string?)style.Element(Rdl + "BorderStyle")!.Element(Rdl + "Bottom"), Is.EqualTo("Solid"));
+        Assert.That((string?)style.Element(Rdl + "BorderColor")?.Element(Rdl + "Default"), Is.EqualTo("#FFFFFF"));
+    }
+
     [Test]
     public void AColourWhoseFlagIsFF_IsStillAColour()
     {

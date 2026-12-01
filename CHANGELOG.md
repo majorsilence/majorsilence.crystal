@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A text object's border is drawn in its own colour.** Crystal draws the edges of a text
+  or field object in the colour the object gives its border. The converter wrote the edges
+  with no colour, so the engine drew them black: an invoice template's empty text object,
+  ruled underneath in white, which prints nothing in Crystal, drew a second rule across the
+  page under the address block.
+
 - **A rule set to extend to the bottom of its section is drawn at the section's bottom.**
   Crystal draws a line across the page whose Extend to Bottom of Section is on at the
   bottom edge of its section, its width below, wherever in the section it was placed. The

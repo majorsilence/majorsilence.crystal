@@ -4275,6 +4275,15 @@ public sealed class RdlConverter
             if (fmt.BorderTop != 0) w.WriteElementString("Top", RdlNs, BorderStyle(fmt.BorderTop));
             if (fmt.BorderBottom != 0) w.WriteElementString("Bottom", RdlNs, BorderStyle(fmt.BorderBottom));
             w.WriteEndElement();
+            // In the border's own colour: Crystal draws a text object's white bottom border as
+            // white, which shows nothing on the page. In the default black, an invoice's empty
+            // white-ruled text object drew a second rule under its address block.
+            if (fmt.BorderColor is { } color)
+            {
+                w.WriteStartElement("BorderColor", RdlNs);
+                w.WriteElementString("Default", RdlNs, color);
+                w.WriteEndElement();
+            }
             w.WriteStartElement("BorderWidth", RdlNs);
             w.WriteElementString("Default", RdlNs,
                 $"{(fmt.BorderWidthTwips > 0 ? fmt.BorderWidthTwips : 20) / 20.0:0.##}pt");
