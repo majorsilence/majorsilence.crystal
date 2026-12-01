@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A total or list kept in a Basic-syntax Shared variable prints in its footer.**
+  A summary can total its records in Basic formulas: the details add each record's amount
+  to a Shared variable ("If ... Then Total = Total + {T.Amount} End If", ending "formula =
+  Total"), and the report footer, or a group footer whose header sets the variable to 0,
+  shows it ("formula = Total"). The same formulas in Crystal syntax already printed the
+  sum; written in Basic the footer printed nothing. They are now read the same way.
+
 - **A group footer's list prints when another formula reads it.** The formula showing a
   list or total built in a variable was left empty whenever any other formula referred to
   it, as a statement does to put a few closing lines under its list of invoice dates. It

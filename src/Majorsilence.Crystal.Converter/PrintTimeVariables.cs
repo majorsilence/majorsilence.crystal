@@ -68,19 +68,19 @@ internal static class PrintTimeVariables
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var formulas = new List<Formula>();
         // Variables something this does not read could also write: a formula it cannot
-        // follow, a Basic-syntax one, or a subreport sharing the variable.
+        // follow, or a subreport sharing the variable.
         var untracked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in report.Fields.OfType<FormulaField>())
         {
-            // A Basic-syntax formula can carry a Crystal-syntax label (the dialect flag is
-            // not decoded), and its declarations look nothing like Crystal's, so they are
-            // looked for in every formula.
-            untracked.UnionWith(DeclaredInBasic(f.FormulaText, sharedOnly: false));
-            if (f.Syntax == FormulaSyntax.Crystal && Parse(f) is Formula parsed)
+            if (Parse(f, restateBasic: true) is Formula { Declared.Count: > 0 } parsed)
             {
-                if (parsed.Declared.Count > 0) formulas.Add(parsed);
+                formulas.Add(parsed);
                 continue;
             }
+            // A Basic-syntax formula can carry a Crystal-syntax label (the dialect flag is
+            // not decoded), and its declarations look nothing like Crystal's, so both kinds
+            // are looked for.
+            untracked.UnionWith(DeclaredInBasic(f.FormulaText, sharedOnly: false));
             untracked.UnionWith(DeclaredInCrystal(f.FormulaText, sharedOnly: false));
         }
         foreach (var sub in Subreports(report))
@@ -485,9 +485,15 @@ internal static class PrintTimeVariables
         return pieces.Count == 1 ? lineList ?? $"Join(Aggregate({pieces[0]}), \"\")" : null;
     }
 
-    private static Formula? Parse(FormulaField f)
+    private static Formula? Parse(FormulaField f, bool restateBasic = false)
     {
-        string body = Regex.Replace(f.FormulaText, @"//[^\r\n]*", "");
+        string text = f.FormulaText;
+        if (f.Syntax == FormulaSyntax.Basic || FormulaTranspiler.LooksLikeBasicSyntax(text))
+        {
+            if (!restateBasic || BasicAsStatements(f) is not string restated) return null;
+            text = restated;
+        }
+        string body = Regex.Replace(text, @"//[^\r\n]*", "");
         var statements = SplitStatements(body);
         if (statements is null) return null;
         statements.RemoveAll(s => EvaluationTime.IsMatch(s));
@@ -512,6 +518,28 @@ internal static class PrintTimeVariables
         // Local and carried variables together is a formula this does not follow.
         if (anyLocal && declared.Count > 0) return null;
         return new Formula(f, Name(f), statements, declared);
+    }
+
+    // A Basic-syntax formula restated as Crystal statements, so that the same three formulas
+    // written in Basic ("Shared Total As Number", "Total = 0" in the group header, "If c Then
+    // Total = Total + {T.Amount} End If" in the details, "formula = Total" in the footer) are
+    // followed as the Crystal ones are. The restatement assigns a result variable and reads it
+    // last; a result set by the last statement is that statement's value. A Shared variable runs
+    // while printing records, as a Crystal one under WhilePrintingRecords does; a Global or Dim
+    // one, or a result set anywhere but last, is not followed. Null when it is not that.
+    private static string? BasicAsStatements(FormulaField f)
+    {
+        bool whilePrinting = Regex.IsMatch(f.FormulaText, @"(?im)^\s*WhilePrintingRecords\s*$");
+        string? text = BasicStatements.ToCrystal(
+            Regex.Replace(f.FormulaText, @"(?im)^\s*WhilePrintingRecords\s*$", ""), f.ResultType);
+        if (text is null) return null;
+        string r = Regex.Escape(BasicStatements.Result);
+        text = Regex.Replace(text, $@"^Local \w+Var {r};\n", "");
+        if (Regex.Matches(text, $@"\b{r}\b").Count != 2) return null;
+        var last = Regex.Match(text, $@"^(.*)\b{r} := \((.*)\);\n{r}$", RegexOptions.Singleline);
+        if (!last.Success || !Balanced(last.Groups[2].Value)) return null;
+        if (!whilePrinting && Regex.IsMatch(text, @"^Global\s", RegexOptions.Multiline)) return null;
+        return last.Groups[1].Value + last.Groups[2].Value;
     }
 
     // A variable may be declared where it is assigned, inside a branch: "if {T.Kind} <> 'X' then
@@ -600,6 +628,11 @@ internal static class PrintTimeVariables
             // Read only: the formula's value is its last statement, the others must be inert.
             return rest.Count == 1 ? new Use(Kind.Read) : new Use(Kind.Unsupported);
         }
+        // "v := v + piece; v" shows what it has added so far, as a Basic formula ending
+        // "formula = v" does; what it writes is the same.
+        if (rest.Count == 2 && writes.Count == 1 && rest[0] == writes[0]
+            && Unwrap(rest[1]).Equals(v, StringComparison.OrdinalIgnoreCase))
+            rest.RemoveAt(1);
         if (rest.Count != 1 || writes.Count != 1) return new Use(Kind.Unsupported);
 
         // "if condition then body", or the body alone; the body may be wrapped in brackets.
@@ -621,7 +654,7 @@ internal static class PrintTimeVariables
         }
         var assignment = Regex.Match(statement, $@"^{V}\s*:=\s*(.+)$", Ci | RegexOptions.Singleline);
         if (!assignment.Success) return new Use(Kind.Unsupported);
-        string value = assignment.Groups[1].Value.Trim();
+        string value = Unwrap(assignment.Groups[1].Value);
 
         bool onlyInNewGroup = condition is not null && Regex.IsMatch(condition, @"^not\s+InRepeatedGroupHeader$", Ci);
         if (Constant.IsMatch(value) && (condition is null || onlyInNewGroup))
@@ -646,7 +679,8 @@ internal static class PrintTimeVariables
     {
         statement = Unwrap(statement);
         string V = Regex.Escape(v);
-        var add = Regex.Match(statement, $@"^{V}\s*:=\s*{V}\s*\+\s*(.+)$", Ci | RegexOptions.Singleline);
+        var assigned = Regex.Match(statement, $@"^{V}\s*:=\s*(.+)$", Ci | RegexOptions.Singleline);
+        var add = Regex.Match(assigned.Success ? Unwrap(assigned.Groups[1].Value) : "", $@"^{V}\s*\+\s*(.+)$", Ci | RegexOptions.Singleline);
         if (add.Success)
         {
             string piece = add.Groups[1].Value.Trim();
