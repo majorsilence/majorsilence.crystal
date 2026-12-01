@@ -7,6 +7,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **An amount inside a text prints the currency symbol Crystal prints with it.** A field
+  set in a text keeps two number formats, one for Crystal's Currency type and one for its
+  Number type, as a field on its own does. A Number column was taken for a Currency one,
+  because the field list's code for Number was read as Currency, and printed with the
+  Currency format: a letter's amount printed "305.50" where Crystal prints "$305.50". A
+  Currency parameter was taken for a Number one and lost its "$" the same way. Each now
+  takes the format of its own type.
+
 - **A formula reads the column of the table it names.** Where two tables have a column of
   the same name and the report's field dictionary lists the name once, a formula naming the
   other table's column read the listed table's: a customer's address printed the town's

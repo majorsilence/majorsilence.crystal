@@ -14,6 +14,13 @@ public sealed class ParameterField : ReportField
     /// both; this says Crystal prints only the date (see DatabaseField.DateOnly).
     /// </summary>
     public bool DateOnly { get; init; }
+
+    /// <summary>
+    /// A Currency parameter, as against a Number one. <see cref="DataType"/> is "Float64" for
+    /// both; this says a field showing it takes its Currency number format (see
+    /// DatabaseField.Currency).
+    /// </summary>
+    public bool Currency { get; init; }
     public bool AllowMultipleValues { get; init; }
     public string? DefaultValue { get; init; }
     /// <summary>Static pick-list entries as (Value, Label) pairs. Empty when no pick-list is defined.</summary>

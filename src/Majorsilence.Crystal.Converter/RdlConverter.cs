@@ -7483,15 +7483,21 @@ public sealed class RdlConverter
     };
 
     // "Currency" or "Number" for a field embedded in a text object that is one, else null.
+    // Only a column or parameter of Crystal's Currency type takes the first record: a Number
+    // column whose two records are (no symbol, "$") prints "$305.50" in Crystal, and a
+    // Currency parameter whose records are ("$", no symbol) prints "$0.00". A column's
+    // DataType says "Currency" for the field dictionary's Number type, so it is not asked.
     private static string? EmbeddedNumberType(ReportDefinition report, string reference, string bare, string column)
     {
         char kind = reference.Trim().FirstOrDefault();
         string? type = report.Fields.Select(f => f switch
         {
             DatabaseField db when kind is not ('?' or '@')
-                && string.Equals(db.ColumnName, column, StringComparison.OrdinalIgnoreCase) => db.Currency ? "Currency" : db.DataType,
+                && string.Equals(db.ColumnName, column, StringComparison.OrdinalIgnoreCase)
+                => db.Currency ? "Currency" : IsNumericType(db.DataType) ? "Number" : db.DataType,
             ParameterField p when kind == '?'
-                && string.Equals(p.Name.TrimStart('?'), bare, StringComparison.OrdinalIgnoreCase) => p.DataType,
+                && string.Equals(p.Name.TrimStart('?'), bare, StringComparison.OrdinalIgnoreCase)
+                => p.Currency ? "Currency" : p.DataType,
             FormulaField fo when kind == '@'
                 && string.Equals(fo.Name.TrimStart('@'), bare, StringComparison.OrdinalIgnoreCase) => fo.ResultType,
             _ => null,

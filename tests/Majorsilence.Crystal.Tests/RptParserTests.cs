@@ -826,6 +826,19 @@ public class RptParserTests
         Assert.That(parameter.DataType, Is.EqualTo(type));
     }
 
+    // Currency against Number, as the Crystal runtime gives each: both are Float64 to the engine.
+    [TestCase("rpt-corpus/benbrahim777__Orders5-150.rpt", "Order_Amt_Range", true)]
+    [TestCase("rpt-corpus/boyum__SolutionKnowledgeBase_HANA.rpt", "$[CURRENT_LANGUAGE]", false)]
+    public void ACurrencyParameter_IsKnownFromANumberOne(string file, string name, bool currency)
+    {
+        string path = Path.GetFullPath("../../../../" + file, AppContext.BaseDirectory);
+        Assume.That(File.Exists(path), Is.True, file + " not found");
+
+        var parameter = RptParser.Parse(path).Report!.Fields.OfType<ParameterField>().Single(p => p.Name == name);
+
+        Assert.That(parameter.Currency, Is.EqualTo(currency));
+    }
+
     private static readonly string AccountBalanceFile =
         Path.GetFullPath("../../../../rpt-corpus/boyum__AccountBalance_HANA.rpt",
             AppContext.BaseDirectory);

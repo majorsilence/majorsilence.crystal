@@ -1047,6 +1047,7 @@ public sealed partial class RptParser
                         Name = name,
                         DataType = MapParamValueType(typeCode),
                         DateOnly = typeCode == 9,
+                        Currency = typeCode == 7,
                         PromptText = prompt,
                         PickListValues = pickList
                     });

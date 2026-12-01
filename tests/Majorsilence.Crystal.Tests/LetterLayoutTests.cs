@@ -199,6 +199,71 @@ public class LetterLayoutTests
     }
 
     [Test]
+    public void ANumberColumnInsideText_PrintsInItsNumberFormat()
+    {
+        // A Number column - which the field dictionary's type reads as "Currency" - whose
+        // records are (no symbol, floating "$"): Crystal prints "$305.50", the second record's.
+        var report = new ReportDefinition
+        {
+            Fields = [new DatabaseField { Name = "Due", ColumnName = "Due", TableName = "Bills", DataType = "Currency" }],
+            Sections = [new Section { Type = SectionType.Details, HeightTwips = 240, Objects = [new TextObject
+            {
+                Name = "AmountDue", Text = "Amount due {Bills.Due}", Bounds = new(0, 0, 5760, 240),
+                FieldNumberFormats = new() { ["Bills.Due"] = ("#,##0.00", "\"$\"#,##0.00") },
+            }] }],
+        };
+
+        string value = Textbox(Converted(report), "AmountDue").Element(Rdl + "Value")!.Value;
+
+        Assert.That(value, Does.Contain("$"));
+    }
+
+    [Test]
+    public void ACurrencyColumnInsideText_PrintsInItsCurrencyFormat()
+    {
+        var report = new ReportDefinition
+        {
+            Fields = [new DatabaseField { Name = "Price", ColumnName = "Price", TableName = "Items", DataType = "Float64", Currency = true }],
+            Sections = [new Section { Type = SectionType.Details, HeightTwips = 240, Objects = [new TextObject
+            {
+                Name = "Cost", Text = "It costs {Items.Price}", Bounds = new(0, 0, 5760, 240),
+                FieldNumberFormats = new() { ["Items.Price"] = ("\"$\"#,##0.00", "#,##0.00") },
+            }] }],
+        };
+
+        string value = Textbox(Converted(report), "Cost").Element(Rdl + "Value")!.Value;
+
+        Assert.That(value, Does.Contain("$"));
+    }
+
+    [Test]
+    public void ACurrencyParameterInsideText_PrintsInItsCurrencyFormat()
+    {
+        // A Currency parameter whose records are (floating "$", no symbol): Crystal prints
+        // "Fees are $0.00", the first record's; a Number parameter takes the second.
+        TextObject Fee(string name, int top) => new()
+        {
+            Name = name, Text = "Fees are {?" + name + "}", Bounds = new(0, top, 5760, 240),
+            FieldNumberFormats = new() { ["?" + name] = ("\"$\"#,##0.00", "#,##0.00") },
+        };
+        var report = new ReportDefinition
+        {
+            Fields = [new ParameterField { Name = "CurrencyFee", DataType = "Float64", Currency = true },
+                      new ParameterField { Name = "NumberFee", DataType = "Float64" }],
+            Sections = [new Section { Type = SectionType.Details, HeightTwips = 480,
+                Objects = [Fee("CurrencyFee", 0), Fee("NumberFee", 240)] }],
+        };
+
+        var rdl = Converted(report);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Textbox(rdl, "CurrencyFee").Element(Rdl + "Value")!.Value, Does.Contain("$"));
+            Assert.That(Textbox(rdl, "NumberFee").Element(Rdl + "Value")!.Value, Does.Not.Contain("$"));
+        });
+    }
+
+    [Test]
     public void ALetterheadInTwoSizes_PrintsEachLineInItsOwnSize()
     {
         // The name in 18pt over the address in 10pt; one textbox has one font, and the whole
