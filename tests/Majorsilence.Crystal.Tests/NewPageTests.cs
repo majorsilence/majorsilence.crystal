@@ -90,6 +90,174 @@ public class NewPageTests
         Assert.That((string?)Grouping(Statements(footer, detailColumns)).Element(Rdl + "PageBreakAtEnd"), Is.EqualTo("true"));
     }
 
+    // The footer's rows, each with whether a Rectangle in it breaks the page at its end and
+    // what hides it.
+    private static List<(string? Text, bool Breaks, string? Hidden)> FooterRows(ReportDefinition report) =>
+        XDocument.Parse(new RdlConverter().Convert(report)).Descendants(Rdl + "TableGroup")
+            .First().Element(Rdl + "Footer")!.Descendants(Rdl + "TableRow")
+            .Select(r => (
+                r.Descendants(Rdl + "Value").Select(v => v.Value).FirstOrDefault(v => v.Length > 0),
+                r.Descendants(Rdl + "PageBreakAtEnd").Any(b => b.Value == "true"),
+                (string?)r.Descendants(Rdl + "Rectangle").FirstOrDefault(x => x.Element(Rdl + "PageBreakAtEnd") is not null)
+                    ?.Element(Rdl + "Visibility")?.Element(Rdl + "Hidden")))
+            .ToList();
+
+    // A statement whose footer is a total, a section with a break of its own, and a slip.
+    private static ReportDefinition Invoices(Section breaking, bool detailColumns, string? slipBreakAfter = null,
+        bool slipBreakBefore = false)
+    {
+        var report = Statements(new Section
+        {
+            Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 240,
+            NewPageAfterFormula = slipBreakAfter, NewPageBefore = slipBreakBefore,
+            Objects = [new TextObject { Name = "Remit", Text = "Please remit", Bounds = new(0, 0, 2880, 240) }]
+        }, detailColumns);
+        report.Sections.Insert(report.Sections.Count - 1, breaking);
+        return report;
+    }
+
+    private static Section Note(bool newPageAfter = false, string? formula = null, bool suppress = false,
+        string? suppressFormula = null) => new()
+    {
+        Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 240,
+        NewPageAfter = newPageAfter, NewPageAfterFormula = formula, Suppress = suppress, SuppressFormula = suppressFormula,
+        Objects = [new TextObject { Name = "Note", Text = "Thank you", Bounds = new(0, 0, 2880, 240) }]
+    };
+
+    // A copy of one of the report's sections, suppressed or with a New Page After formula.
+    private static void Replace(ReportDefinition report, Func<Section, bool> which, bool suppress = false,
+        string? newPageAfterFormula = null)
+    {
+        foreach (int i in Enumerable.Range(0, report.Sections.Count).Where(i => which(report.Sections[i])).ToList())
+        {
+            var s = report.Sections[i];
+            report.Sections[i] = new Section { Type = s.Type, GroupLevel = s.GroupLevel, HeightTwips = s.HeightTwips,
+                Objects = s.Objects, Suppress = suppress, NewPageAfterFormula = newPageAfterFormula };
+        }
+    }
+
+    // New Page After on a footer section with another after it breaks between the two: an
+    // invoice's remittance slip goes to the next page. Written as the group's break, the slip
+    // printed under the invoice and the page broke after it.
+    [TestCase(true)]
+    [TestCase(false)]
+    public void NewPageAfterOnAFooterSectionWithOneAfterIt_BreaksBeforeTheNext(bool detailColumns)
+    {
+        var report = Invoices(Note(newPageAfter: true), detailColumns);
+        var rows = FooterRows(report);
+        var grouping = Grouping(report);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rows.Select(r => (r.Text, r.Breaks)), Is.EqualTo(new (string?, bool)[]
+                { ("Total", false), ("Thank you", false), (null, true), ("Please remit", false) }));
+            Assert.That(rows[2].Hidden, Is.Null);
+            Assert.That(grouping.Element(Rdl + "PageBreakAtEnd"), Is.Null);
+            Assert.That(grouping.Element(Rdl + "PageBreakAtStart"), Is.Null);
+        });
+    }
+
+    // A formula of that section's own breaks there where it is true, read on the group's last
+    // record. One every footer section shares is the area's, the group's break after them all.
+    [Test]
+    public void ANewPageAfterFormulaOnAFooterSection_BreaksBeforeTheNextWhereItIsTrue()
+    {
+        var rows = FooterRows(Invoices(Note(formula: "{T.Amount} > 100"), detailColumns: false));
+
+        Assert.That(rows.Select(r => r.Breaks), Is.EqualTo(new[] { false, false, true, false }));
+        Assert.That(rows[2].Hidden, Is.EqualTo("=Not ((Fields!Amount.Value > 100))"));
+    }
+
+    [Test]
+    public void ANewPageAfterFormulaEveryFooterSectionShares_BreaksOnlyAfterTheGroup()
+    {
+        var report = Invoices(Note(formula: "{T.Amount} > 100"), detailColumns: false, slipBreakAfter: "{T.Amount} > 100");
+        report.Sections.Remove(report.Sections.Single(s => s.Objects.Any(o => o.Name == "Total")));
+
+        Assert.That(FooterRows(report).Select(r => r.Breaks), Is.All.False);
+        Assert.That((string?)Grouping(report).Element(Rdl + "PageBreakAtEnd"), Is.EqualTo("true"));
+    }
+
+    // New Page Before on a later footer section breaks before it: a list's summary section,
+    // set to start a page, printed under the list.
+    [Test]
+    public void NewPageBeforeOnALaterFooterSection_BreaksBeforeIt()
+    {
+        var rows = FooterRows(Invoices(Note(), detailColumns: false, slipBreakBefore: true));
+
+        Assert.That(rows.Select(r => (r.Text, r.Breaks)), Is.EqualTo(new (string?, bool)[]
+            { ("Total", false), ("Thank you", false), (null, true), ("Please remit", false) }));
+    }
+
+    // Crystal breaks after a suppressed section with New Page After as after one that prints:
+    // the section's suppression, its checkbox or its formula, does not hide the break.
+    [Test]
+    public void ASuppressedFooterSectionsNewPageAfter_StillBreaksBeforeTheNext()
+    {
+        var rows = FooterRows(Invoices(Note(newPageAfter: true, suppress: true), detailColumns: false));
+
+        Assert.That(rows.Select(r => r.Breaks), Is.EqualTo(new[] { false, false, true, false }));
+        Assert.That(rows[2].Hidden, Is.Null);
+    }
+
+    [Test]
+    public void AFooterSectionsSuppressFormula_DoesNotHideItsNewPageAfter()
+    {
+        var rows = FooterRows(Invoices(Note(newPageAfter: true, suppressFormula: "{T.Amount} > 100"), detailColumns: false));
+
+        Assert.That(rows.Select(r => r.Breaks), Is.EqualTo(new[] { false, false, true, false }));
+        Assert.That(rows[2].Hidden, Is.Null);
+    }
+
+    // Crystal starts no page from an empty one. Where nothing but the page header can print
+    // before a footer section's break, the first group's break would leave page 1 empty and
+    // each later one falls right after the group before: a full-page form behind a suppressed
+    // section with New Page After printed on page 2 with page 1 empty. That is the group's
+    // break, between groups. A report header that prints is on the page, so the break stays.
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AFooterSectionsBreakWithNothingPrintedBeforeIt_IsTheGroupsBreak(bool reportHeaderPrints)
+    {
+        var report = Invoices(Note(newPageAfter: true, suppress: true, suppressFormula: "//{T.Amount} > 100"), detailColumns: false);
+        Replace(report, s => s.Type == SectionType.GroupHeader || s.Objects.Any(o => o.Name == "Total"), suppress: true);
+        report.Sections.Insert(0, new Section { Type = SectionType.ReportHeader, HeightTwips = 240, Suppress = !reportHeaderPrints,
+            Objects = [new TextObject { Name = "Title", Text = "Invoices", Bounds = new(0, 0, 2880, 240) }] });
+        var breaks = FooterRows(report).Count(r => r.Breaks);
+        var groupBreak = (string?)Grouping(report).Element(Rdl + "PageBreakAtEnd");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(breaks, Is.EqualTo(reportHeaderPrints ? 1 : 0));
+            Assert.That(groupBreak, Is.EqualTo(reportHeaderPrints ? null : "true"));
+        });
+    }
+
+    // A New Page After formula that is only a comment says nothing: the checkbox, off, holds,
+    // and the formula the other sections share stays the footer area's, the group's break.
+    [Test]
+    public void ACommentedOutNewPageAfterFormula_BreaksNothing()
+    {
+        var report = Invoices(Note(formula: "// {T.Amount} > 100"), detailColumns: false, slipBreakAfter: "{T.Amount} > 100");
+        Replace(report, s => s.Objects.Any(o => o.Name == "Total"), newPageAfterFormula: "{T.Amount} > 100");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(FooterRows(report).Select(r => r.Breaks), Is.All.False);
+            Assert.That((string?)Grouping(report).Element(Rdl + "PageBreakAtEnd"), Is.EqualTo("true"));
+        });
+    }
+
+    // New Page After on one section and New Page Before on the next are one break in Crystal,
+    // not a page between them left empty.
+    [Test]
+    public void NewPageAfterThenNewPageBeforeOnTheNext_BreakOnce()
+    {
+        var rows = FooterRows(Invoices(Note(newPageAfter: true), detailColumns: false, slipBreakBefore: true));
+
+        Assert.That(rows.Select(r => (r.Text, r.Breaks)), Is.EqualTo(new (string?, bool)[]
+            { ("Total", false), ("Thank you", false), (null, true), ("Please remit", false) }));
+    }
+
     // A formula decides a band group's break as it does a details table's: "not OnLastRecord"
     // is a break after every group but the last, and was dropped for groups with no columns.
     // On the outermost group it is written as the next group's break before (see NextPreviousTests).

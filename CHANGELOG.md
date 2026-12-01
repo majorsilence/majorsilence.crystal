@@ -7,6 +7,18 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A group footer section's own New Page Before or After breaks the page where Crystal
+  does, between that section and its neighbour.** New Page After on one section of a footer
+  of several was written as a break after the whole group, and New Page Before on a footer
+  section was not written at all. An invoice whose footer breaks after its second section,
+  when the next record is another customer's, printed its remittance slip at the foot of the
+  invoice's page, where Crystal prints it at the foot of a page of its own; a daily list's
+  summary, set to start a page, printed under the list. The break is now a row between the
+  two sections, hidden where the break's formula is false; as in Crystal, a suppressed
+  section's New Page After still breaks. A formula every section of the footer shares is the
+  footer area's, and is the group's break as before, as is a break with nothing that can print
+  before it, since Crystal starts no page from an empty one.
+
 - **Formulas compare strings without regard to case, as Crystal does.** With the report
   option "Database Server is Case-Insensitive" on, which it is in nearly every report,
   Crystal takes "i" <> "I" as false, "abc" in ["ABC"] as true and "abc" < "ABC" as false,
