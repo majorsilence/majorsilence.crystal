@@ -222,6 +222,8 @@ public sealed class RdlConverter
         FormulaTranspiler.ColumnFieldNames = _shadowedColumns.Count > 0 ? _shadowedColumns : null;
         bool outerConvertNulls = FormulaTranspiler.ConvertDatabaseNulls;
         FormulaTranspiler.ConvertDatabaseNulls = report.ConvertDatabaseNulls;
+        bool outerCaseInsensitive = FormulaTranspiler.CaseInsensitiveStrings;
+        FormulaTranspiler.CaseInsensitiveStrings = report.CaseInsensitiveStrings;
         var outerNullKeeping = FormulaTranspiler.NullKeepingColumns;
         FormulaTranspiler.NullKeepingColumns = report.ConvertDatabaseNulls ? DatabaseImageFieldNames(report) : null;
         var outerGroupingOnField = FormulaTranspiler.GroupingOnField;
@@ -238,6 +240,7 @@ public sealed class RdlConverter
             FormulaTranspiler.TableColumnFieldNames = outerTableColumnNames;
             FormulaTranspiler.ColumnFieldNames = outerColumnNames;
             FormulaTranspiler.ConvertDatabaseNulls = outerConvertNulls;
+            FormulaTranspiler.CaseInsensitiveStrings = outerCaseInsensitive;
             FormulaTranspiler.NullKeepingColumns = outerNullKeeping;
             FormulaTranspiler.GroupingOnField = outerGroupingOnField;
         }

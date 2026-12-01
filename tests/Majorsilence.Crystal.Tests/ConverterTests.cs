@@ -3266,7 +3266,7 @@ public class ConverterTests
         string rdl = new RdlConverter().Convert(report);
 
         Assert.That(rdl, Does.Contain(
-            "<Value>=RunningValue(IIf((RTrim(Fields!Kind.Value) = \"Fee\"), Fields!Amount.Value, 0), Sum, \"Group1\")</Value>"));
+            "<Value>=RunningValue(IIf((UCase(RTrim(Fields!Kind.Value)) = \"FEE\"), Fields!Amount.Value, 0), Sum, \"Group1\")</Value>"));
         // Nothing first: the engine's IIf converts its second branch to the first's type.
         Assert.That(rdl, Does.Contain(
             "<Value>=RunningValue(IIf(Not ((Fields!Amount.Value &gt; 0)), Nothing, Fields!Amount.Value), Count, Nothing)</Value>"));
@@ -4342,7 +4342,7 @@ public class ConverterTests
 
         Assert.That(grouping.Element(ns + "PageBreakAtStart")?.Value, Is.EqualTo("true"));
         Assert.That(grouping.Element(ns + "PageBreakCondition")?.Value,
-            Is.EqualTo("=(RTrim(Fields!Code.Value) = \"US\")"));
+            Is.EqualTo("=(UCase(RTrim(Fields!Code.Value)) = \"US\")"));
     }
 
     [Test]

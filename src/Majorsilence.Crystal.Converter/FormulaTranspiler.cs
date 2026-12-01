@@ -645,6 +645,13 @@ public static class FormulaTranspiler
     [ThreadStatic] internal static bool ConvertDatabaseNulls;
 
     /// <summary>
+    /// Whether the report being converted compares strings without regard to case
+    /// (ReportDefinition.CaseInsensitiveStrings); set for the length of one conversion, false
+    /// outside one.
+    /// </summary>
+    [ThreadStatic] internal static bool CaseInsensitiveStrings;
+
+    /// <summary>
     /// The DataSet fields of the database columns a database image shows, which keep their
     /// nulls where the report converts database nulls, as an image has no default; set for
     /// the length of one conversion, null outside one.

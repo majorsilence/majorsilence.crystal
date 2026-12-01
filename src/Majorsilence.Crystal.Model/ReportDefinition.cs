@@ -61,6 +61,13 @@ public sealed class ReportDefinition
     public bool ConvertOtherNulls { get; init; } = true;
 
     /// <summary>
+    /// The report's "Database Server is Case-Insensitive" option: its formulas and selection
+    /// compare strings without regard to case ("a" = "A"). True when the file does not say, as
+    /// Crystal makes a new report.
+    /// </summary>
+    public bool CaseInsensitiveStrings { get; init; } = true;
+
+    /// <summary>
     /// Crystal's "Format with Multiple Columns" on the Details: each record prints in a cell of
     /// this size, several to the page's width, as on a sheet of mailing labels. Null for a
     /// report that prints its details one to the page's width.

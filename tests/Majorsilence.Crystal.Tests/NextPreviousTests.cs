@@ -192,7 +192,7 @@ public class NextPreviousTests
 
         Assert.Multiple(() =>
         {
-            Assert.That((string?)Grouping(doc).Element(Rdl + "PageBreakCondition"), Is.EqualTo("=(RTrim(Fields!Account.Value) = \"X\")"));
+            Assert.That((string?)Grouping(doc).Element(Rdl + "PageBreakCondition"), Is.EqualTo("=(UCase(RTrim(Fields!Account.Value)) = \"X\")"));
             Assert.That(CalculatedField(doc, "CrystalNewPageGroup1"), Is.Null);
         });
     }

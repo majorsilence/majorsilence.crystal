@@ -546,7 +546,8 @@ public static class RdlEmitter
             {
                 if (node.ChildNodes[2].Term.Name == CrystalFormulaGrammar.CaseValueListRule)
                     return EmitInExpr(node.ChildNodes[0], node.ChildNodes[2]);
-                return $"(InStr({EmitNode(node.ChildNodes[2])}, {EmitNode(node.ChildNodes[0])}) > 0)";
+                return $"(InStr({CaseFolded(node.ChildNodes[2], EmitNode(node.ChildNodes[2]))}, "
+                       + $"{CaseFolded(node.ChildNodes[0], EmitNode(node.ChildNodes[0]))}) > 0)";
             }
 
             string left  = EmitNode(node.ChildNodes[0]);
@@ -590,6 +591,12 @@ public static class RdlEmitter
                 if (!EndsTrimmed(node.ChildNodes[2])) right = $"RTrim({right})";
             }
 
+            if ((strings || opStr == "LIKE") && !Caseless(node.ChildNodes[0], left) && !Caseless(node.ChildNodes[2], right))
+            {
+                left = CaseFolded(node.ChildNodes[0], left);
+                right = CaseFolded(node.ChildNodes[2], right);
+            }
+
             return $"({left} {op} {right})";
         }
 
@@ -606,6 +613,12 @@ public static class RdlEmitter
             string rangeLeft = EmitNode(node.ChildNodes[0]);
             string rangeLo   = EmitNode(node.ChildNodes[2]);
             string rangeHi   = EmitNode(node.ChildNodes[3]);
+            if (ComparesStrings(node.ChildNodes[0], [node.ChildNodes[2], node.ChildNodes[3]]))
+            {
+                rangeLeft = CaseFolded(node.ChildNodes[0], rangeLeft);
+                rangeLo   = CaseFolded(node.ChildNodes[2], rangeLo);
+                rangeHi   = CaseFolded(node.ChildNodes[3], rangeHi);
+            }
             return $"(({rangeLeft} >= {rangeLo}) And ({rangeLeft} <= {rangeHi}))";
         }
 
@@ -625,6 +638,37 @@ public static class RdlEmitter
         if (n == 1) return EmitNode(node.ChildNodes[0]);
 
         return string.Join(" ", node.ChildNodes.Select(EmitNode));
+    }
+
+    // Where the report's "Database Server is Case-Insensitive" option is on (it is in nearly
+    // every report), Crystal compares strings without regard to case: "i" <> "I" is false, and
+    // so are "abc" < "ABC" and "abc" in ["ABC"]. It does so in =, <>, <, >, <=, >=, Like, In and
+    // Select Case alike, for literals as well as database values. InStr, Replace and StrComp
+    // keep their own default, which heeds case. So each side of a string comparison is put in
+    // upper case: a literal as it is written, anything else as it runs.
+    private static string CaseFolded(ParseTreeNode node, string emitted)
+    {
+        if (!FormulaTranspiler.CaseInsensitiveStrings) return emitted;
+        if (IsStringLiteral(node) && emitted.Length >= 2 && emitted[0] == '"' && emitted[^1] == '"')
+            return emitted.ToUpperInvariant();
+        return emitted.StartsWith("UCase(", StringComparison.Ordinal) || emitted.StartsWith("RTrim(UCase(", StringComparison.Ordinal)
+            ? emitted
+            : $"UCase({emitted})";
+    }
+
+    // A string literal with no letters ("1", "-"): case cannot change a comparison with it.
+    private static bool Caseless(ParseTreeNode node, string emitted)
+        => IsStringLiteral(node) && emitted.ToUpperInvariant() == emitted.ToLowerInvariant();
+
+    // Whether a value tested against a list, a range or in a Select Case is a string, so that
+    // case does not count: it is, or one of the values it is tested against is, and not every
+    // one of those is a literal with no letters.
+    private static bool ComparesStrings(ParseTreeNode disc, IEnumerable<ParseTreeNode> values)
+    {
+        if (!FormulaTranspiler.CaseInsensitiveStrings) return false;
+        var tested = values.SelectMany(v => v.Term.Name == CrystalFormulaGrammar.CaseValueRule ? v.ChildNodes : [v]).ToList();
+        return (InferKind(disc) == ValueKind.String || tested.Any(v => InferKind(v) == ValueKind.String))
+               && !tested.All(v => Caseless(v, EmitNode(v)));
     }
 
     private static bool IsEmptyStringLiteral(string emitted) => emitted == "\"\"";
@@ -666,6 +710,15 @@ public static class RdlEmitter
 
         var pairs = new List<(string Cond, string Value)>();
 
+        // The values the cases test against: a "Case Is op v" clause's v, a list clause's list.
+        var tested = clauseList.ChildNodes.Where(c => c.ChildNodes.Count >= 2)
+            .SelectMany(c => c.ChildNodes.Count == 3 && c.ChildNodes[0].Token != null ? [c.ChildNodes[1]]
+                : c.ChildNodes[0].Term.Name == CrystalFormulaGrammar.CaseValueListRule ? c.ChildNodes[0].ChildNodes
+                : [c.ChildNodes[0]]);
+        bool fold = ComparesStrings(node.ChildNodes[0], tested);
+        if (fold) disc = CaseFolded(node.ChildNodes[0], disc);
+        string Value(ParseTreeNode v) => fold ? CaseFolded(v, EmitNode(v)) : EmitNode(v);
+
         foreach (var clause in clauseList.ChildNodes)
         {
             // After MarkPunctuation removes Case/Is/Else/:, clause children:
@@ -684,7 +737,7 @@ public static class RdlEmitter
             {
                 // Case Is <op> val : result — e.g. "Case Is < 100 : ..."
                 string op   = NormalizeOp(clause.ChildNodes[0].Token.ValueString);
-                string rhs  = EmitNode(clause.ChildNodes[1]);
+                string rhs  = Value(clause.ChildNodes[1]);
                 string res  = EmitNode(clause.ChildNodes[2]);
                 pairs.Add(($"({disc} {op} {rhs})", res));
             }
@@ -693,7 +746,7 @@ public static class RdlEmitter
                 // Case valueList : result
                 var valListNode = clause.ChildNodes[0];
                 string result = EmitNode(clause.ChildNodes[^1]);
-                string cond = BuildCaseCond(disc, valListNode);
+                string cond = BuildCaseCond(disc, valListNode, Value);
                 pairs.Add((cond, result));
             }
         }
@@ -840,12 +893,12 @@ public static class RdlEmitter
         return ValueKind.Unknown;
     }
 
-    private static string BuildCaseCond(string disc, ParseTreeNode valListNode)
+    private static string BuildCaseCond(string disc, ParseTreeNode valListNode, Func<ParseTreeNode, string> emit)
     {
         if (valListNode.Term.Name != CrystalFormulaGrammar.CaseValueListRule)
         {
             // Single value node — emit as equality
-            return $"({disc} = {EmitNode(valListNode)})";
+            return $"({disc} = {emit(valListNode)})";
         }
 
         var parts = new List<string>();
@@ -855,19 +908,19 @@ public static class RdlEmitter
             {
                 if (v.ChildNodes.Count == 2)  // range: lo To hi
                 {
-                    string lo = EmitNode(v.ChildNodes[0]);
-                    string hi = EmitNode(v.ChildNodes[1]);
+                    string lo = emit(v.ChildNodes[0]);
+                    string hi = emit(v.ChildNodes[1]);
                     parts.Add($"({disc} >= {lo} AndAlso {disc} <= {hi})");
                 }
                 else
                 {
-                    string val = EmitNode(v.ChildNodes[0]);
+                    string val = emit(v.ChildNodes[0]);
                     parts.Add($"({disc} = {val})");
                 }
             }
             else
             {
-                parts.Add($"({disc} = {EmitNode(v)})");
+                parts.Add($"({disc} = {emit(v)})");
             }
         }
         return parts.Count == 1
@@ -886,18 +939,21 @@ public static class RdlEmitter
             listNode.Term.Name == CrystalFormulaGrammar.CaseValueListRule
                 ? listNode.ChildNodes
                 : [listNode];
+        bool fold = ComparesStrings(leftNode, values);
+        if (fold) disc = CaseFolded(leftNode, disc);
+        string Value(ParseTreeNode v) => fold ? CaseFolded(v, EmitNode(v)) : EmitNode(v);
 
         foreach (var v in values)
         {
             if (v.Term.Name == CrystalFormulaGrammar.CaseValueRule && v.ChildNodes.Count == 2)
             {
-                string lo = EmitNode(v.ChildNodes[0]);
-                string hi = EmitNode(v.ChildNodes[1]);
+                string lo = Value(v.ChildNodes[0]);
+                string hi = Value(v.ChildNodes[1]);
                 parts.Add($"({disc} >= {lo} AndAlso {disc} <= {hi})");
             }
             else
             {
-                string val = EmitNode(v);
+                string val = Value(v);
                 parts.Add($"({disc} = {val})");
             }
         }

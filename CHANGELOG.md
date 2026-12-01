@@ -7,6 +7,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Formulas compare strings without regard to case, as Crystal does.** With the report
+  option "Database Server is Case-Insensitive" on, which it is in nearly every report,
+  Crystal takes "i" <> "I" as false, "abc" in ["ABC"] as true and "abc" < "ABC" as false,
+  in =, <>, <, >, <=, >=, Like, In and Select Case alike, for literals as well as database
+  values. Formulas compared case by case, so a statement whose details formula leaves out
+  codes starting with "I" listed the ones starting with "i". Each side of a string
+  comparison is now put in upper case where the option is on; the option is read from the
+  file, and InStr, Replace and StrComp keep their own default, which heeds case.
+
 - **A text object's border is drawn in its own colour.** Crystal draws the edges of a text
   or field object in the colour the object gives its border. The converter wrote the edges
   with no colour, so the engine drew them black: an invoice template's empty text object,

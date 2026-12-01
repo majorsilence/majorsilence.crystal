@@ -696,11 +696,20 @@ public sealed partial class RptParser
     private static void ExtractNullOptions(List<TslvRecord> records, ReportBuilder report)
     {
         var options = records.FirstOrDefault(r => r.Tag == TagReportOptions);
+        report.CaseInsensitiveStrings = ReadCaseInsensitiveStrings(options);
         if (options is null || options.Data.Length < 30)
             return;
         report.ConvertDatabaseNulls = options.Data[4] != 0;
         report.ConvertOtherNulls = options.Data[28] != 0;
     }
+
+    // Byte 12 of the report options record (352) is set where the report's "Database Server is
+    // Case-Insensitive" option is off, as the Crystal runtime reports it for every file in the
+    // corpora. Clear, Crystal compares strings without regard to case. A file without the
+    // record compares that way, as a new report does. A subreport carries its own record and
+    // follows it, not the option of the report it sits in.
+    internal static bool ReadCaseInsensitiveStrings(TslvRecord? options)
+        => options is null || options.Data.Length <= 12 || options.Data[12] == 0;
 
     // Page size was hardcoded to US Letter portrait before this record was identified,
     // which put every landscape report - 17 of the 88 sample files, and about one in five
@@ -4704,6 +4713,7 @@ public sealed partial class RptParser
         public string? GroupSelectionFormula { get; set; }
         public bool ConvertDatabaseNulls { get; set; } = true;
         public bool ConvertOtherNulls { get; set; } = true;
+        public bool CaseInsensitiveStrings { get; set; } = true;
         public DetailColumns? DetailColumns { get; set; }
 
         /// <summary>All formula display names → Crystal text, including internal formulas
@@ -4761,6 +4771,7 @@ public sealed partial class RptParser
                 GroupSelectionFormula = GroupSelectionFormula,
                 ConvertDatabaseNulls = ConvertDatabaseNulls,
                 ConvertOtherNulls = ConvertOtherNulls,
+                CaseInsensitiveStrings = CaseInsensitiveStrings,
                 DetailColumns = DetailColumns
             };
         }
