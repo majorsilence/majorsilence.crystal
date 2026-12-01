@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A formula reads the column of the table it names.** Where two tables have a column of
+  the same name and the report's field dictionary lists the name once, a formula naming the
+  other table's column read the listed table's: a customer's address printed the town's
+  province in place of the customer's. The column gets a field of its own for the table the
+  formula names, as a group on such a column already did.
+
 - **A report selected on a Boolean column prints only the records it selects.** A
   selection formula is written as a filter only when it holds a comparison, so that a bare
   parameter does not filter every record away. One that is a Boolean column alone,

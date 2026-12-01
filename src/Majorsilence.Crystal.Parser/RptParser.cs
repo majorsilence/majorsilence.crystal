@@ -524,6 +524,56 @@ public sealed partial class RptParser
             report.Fields.Add(grouped);
             dbFields.Add(grouped);
         }
+
+        // A formula too (see ColumnsFormulasNameInAnotherTable).
+        var formulaTexts = report.Fields.OfType<FormulaField>().Select(f => f.FormulaText)
+            .Append(report.RecordSelectionFormula ?? "").Append(report.GroupSelectionFormula ?? "");
+        foreach (var named in ColumnsFormulasNameInAnotherTable(dbFields, formulaTexts, tables))
+            report.Fields.Add(named);
+    }
+
+    /// <summary>
+    /// A formula that names a table's column reads that table's. Where the field dictionary
+    /// lists the column's name only for another table - a town's province printed in a
+    /// letterhead, say, and a customer's in the address a formula builds - the formula read
+    /// the other table's column. Each such column gets a field of its own for the table the
+    /// formula names, typed as the table types it. A name whose field has no table yet is
+    /// left to take the formula's.
+    /// </summary>
+    internal static List<DatabaseField> ColumnsFormulasNameInAnotherTable(
+        IReadOnlyCollection<DatabaseField> dbFields, IEnumerable<string> formulaTexts, IReadOnlyCollection<TableDefinition> tables)
+    {
+        var added = new List<DatabaseField>();
+        foreach (var text in formulaTexts)
+        {
+            if (string.IsNullOrEmpty(text)) continue;
+            foreach (Match m in BracedTableColumn.Matches(text))
+            {
+                string table = m.Groups[1].Value.Trim(), name = m.Groups[2].Value.Trim();
+                var sameName = dbFields.Concat(added)
+                    .Where(f => string.Equals(f.ColumnName, name, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (sameName.Count == 0
+                    || sameName.Any(f => f.TableName.Length == 0 || string.Equals(f.TableName, table, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                // The other field's table must be one the report reads, with that column: a
+                // field can keep the name of a table the report was moved off, and the formula's
+                // column is then that field's own.
+                if (!sameName.Any(f => tables.Any(t => string.Equals(t.Alias, f.TableName, StringComparison.OrdinalIgnoreCase)
+                        && t.Columns.Any(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)))))
+                    continue;
+                var column = tables.FirstOrDefault(t => string.Equals(t.Alias, table, StringComparison.OrdinalIgnoreCase))
+                    ?.Columns.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (column is null) continue;
+                added.Add(new DatabaseField
+                {
+                    Name = column.Name,
+                    ColumnName = column.Name,
+                    TableName = table,
+                    DataType = column.DataType,
+                });
+            }
+        }
+        return added;
     }
 
     // The QESession graph types its fields with the QueryEngine's own numbering, the one the
