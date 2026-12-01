@@ -7,6 +7,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A formula named like a column prints the formula, where the column is read too.** A
+  formula that shares its name with a database column took the name only where the column
+  was read nowhere else; where the column was also placed, grouped or sorted on, named in a
+  text object or totalled by a running total, the column kept it and every "@" reference
+  printed the column: a group headed "Region: " + its region printed the region alone.
+  Crystal prints each where it is placed. The column now goes by another name there too,
+  and its own reads use that name. A subreport link, a database picture, a chart or a
+  cross-tab still leave the name to the column.
+
 - **An amount inside a text prints the currency symbol Crystal prints with it.** A field
   set in a text keeps two number formats, one for Crystal's Currency type and one for its
   Number type, as a field on its own does. A Number column was taken for a Currency one,

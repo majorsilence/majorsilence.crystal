@@ -6690,10 +6690,11 @@ public class ConverterTests
         Assert.That(FieldValue(doc, "ParentPrice"), Does.Contain("Fields!ParentPrice_column.Value").And.Contain("ParentCurrency"));
     }
 
-    // Where the column is also placed on its own, the two would share a reference; the column
-    // keeps the name, as before.
+    // Where the column is also placed on its own, Crystal prints each where it is placed: the
+    // formula's text beside the column's number. The column won the shared name, and both
+    // printed the number.
     [Test]
-    public void AFormulaNamedLikeAColumnThatIsAlsoPlaced_LeavesTheColumnItsName()
+    public void AFormulaNamedLikeAColumnThatIsAlsoPlaced_EachPrintsItsOwn()
     {
         var report = new ReportDefinition
         {
@@ -6708,9 +6709,47 @@ public class ConverterTests
                     new FieldObject { Name = "F2", FieldName = "Price", Bounds = new(1500, 0, 1440, 240) }] }]
         };
 
-        string rdl = new RdlConverter().Convert(report);
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report));
 
-        Assert.That(rdl, Does.Not.Contain("Price_column"));
+        var values = doc.Descendants(RdlNs2005 + "Textbox").Select(t => (string?)t.Element(RdlNs2005 + "Value")).ToList();
+        Assert.That(FieldValue(doc, "Price"), Does.Contain("Fields!Price_column.Value"));
+        Assert.That(values, Does.Contain("=Fields!Price.Value").And.Contain("=Fields!Price_column.Value"));
+    }
+
+    // A list grouped on a column Region that heads each group with its formula region,
+    // "Region: " + the column, prints "Region: North" in Crystal. The column kept the name,
+    // so the header printed "North" alone; now the group reads the column under its new name
+    // and the header the formula, and so does a text object that names the column.
+    [Test]
+    public void AFormulaNamedLikeAGroupedColumn_PrintsInTheGroupHeader()
+    {
+        var report = new ReportDefinition
+        {
+            ReportTitle = "ShadowedGroup",
+            Fields = [
+                new DatabaseField { Name = "Region", ColumnName = "Region", TableName = "T", DataType = "String" },
+                new DatabaseField { Name = "Amount", ColumnName = "Amount", TableName = "T", DataType = "Float64" },
+                new FormulaField { Name = "region", FormulaText = "\"Region: \" + {T.Region}", ResultType = "String" },
+            ],
+            Groups = [new GroupDefinition { Level = 0, FieldName = "Region", TableName = "T" }],
+            Sections = [
+                new Section { Type = SectionType.GroupHeader, GroupLevel = 0, HeightTwips = 240, Objects = [
+                    new FieldObject { Name = "Head1", FieldName = "@region", Bounds = new(0, 0, 2880, 240) }] },
+                new Section { Type = SectionType.Details, HeightTwips = 240, Objects = [
+                    new FieldObject { Name = "Amount1", FieldName = "Amount", Bounds = new(0, 0, 1440, 240) }] },
+                new Section { Type = SectionType.ReportFooter, HeightTwips = 240, Objects = [
+                    new TextObject { Name = "Foot1", Text = "End of {T.Region}", Bounds = new(0, 0, 2880, 240) }] }]
+        };
+
+        string rdl = new RdlConverter().Convert(report);
+        var doc = System.Xml.Linq.XDocument.Parse(rdl);
+
+        var values = doc.Descendants(RdlNs2005 + "Textbox").Select(t => (string?)t.Element(RdlNs2005 + "Value")).ToList();
+        Assert.That(FieldValue(doc, "region"), Does.Contain("Fields!region_column.Value"));
+        Assert.That(rdl, Does.Contain("<GroupExpression>=Fields!region_column.Value</GroupExpression>"));
+        Assert.That(values, Does.Contain("=Fields!region.Value"));
+        Assert.That(values.Where(v => v?.Contains("End of") == true),
+            Is.Not.Empty.And.All.Contain("Fields!region_column.Value").And.None.Contain("Fields!region.Value"));
     }
 
     // BOM's page footer holds "Page: 1 of 1" in one of several languages, a formula of a

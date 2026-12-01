@@ -916,7 +916,7 @@ public sealed class RdlConverter
                     // ("@Line_Credit") rather than a plain field — strip the marker like
                     // every other field reference does, or SanitizeName turns the leading
                     // "@" into a literal "_" that never matches a real DataSet field.
-                    : $"Fields!{SanitizeName(NormalizeFieldName(f.SummarizedFieldName))}.Value";
+                    : $"Fields!{ReadFieldName(f.SummarizedFieldName)}.Value";
                 string aggFn = f.Function switch
                 {
                     AggregateFunction.Count => "Count",
@@ -1668,7 +1668,10 @@ public sealed class RdlConverter
         // Name>'s can fail even when the field is indisputably the right one.
         var runningTotalNames = report.Fields.OfType<RunningTotalField>()
             .Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // A formula that shares a column's name keeps the name, in its own spelling, where the
+        // column was given another (ShadowedColumns); ColumnRead takes the column's there.
         var dataSetFieldsByName = dbFields.Select(f => f.ColumnName)
+            .Where(n => !_shadowedColumns.ContainsKey(SanitizeName(n)))
             .Concat(formulaFieldNames)
             .Concat(runningTotalNames)
             .GroupBy(n => n, StringComparer.OrdinalIgnoreCase)
@@ -2069,7 +2072,7 @@ public sealed class RdlConverter
                         {
                             if (HeaderColumnField(ci) is FieldObject ghFo)
                             {
-                                string ghField = SanitizeName(NormalizeFieldName(ghFo.FieldName));
+                                string ghField = ReadFieldName(ghFo.FieldName);
                                 var ghFoFrame = BandCellFrame(ghFo, ci, columnStarts);
                                 WriteTableCell(w, BuildSummaryExpression(ghFo.SummaryFunction, ghField, PercentageScope(ghFo, gi)), ghFo.Format,
                                     frame: ghFoFrame,
@@ -2298,7 +2301,14 @@ public sealed class RdlConverter
                 var fo = detailFieldObjects.FirstOrDefault(f =>
                     string.Equals(NormalizeFieldName(f.FieldName), columns[ci], StringComparison.OrdinalIgnoreCase))
                     ?? (ci < detailFieldObjects.Count ? detailFieldObjects[ci] : null);
-                string cellVal = dataSetFieldsByName.TryGetValue(columns[ci], out string? realColumnName)
+                // The column's own object, where a formula of the same name is placed too.
+                var own = ci < detailFieldObjects.Count
+                    && string.Equals(NormalizeFieldName(detailFieldObjects[ci].FieldName), columns[ci], StringComparison.OrdinalIgnoreCase)
+                    ? detailFieldObjects[ci] : fo;
+                if (dataSetFieldsByName.TryGetValue(columns[ci], out string? realColumnName) && own is not null
+                    && string.Equals(NormalizeFieldName(own.FieldName), columns[ci], StringComparison.OrdinalIgnoreCase))
+                    realColumnName = ColumnRead(own.FieldName, realColumnName);
+                string cellVal = realColumnName is not null
                     ? WritesLineBreak(columns[ci], report) ? WithoutFinalLineBreak($"Fields!{SanitizeName(realColumnName)}.Value",
                             WritesCarriageReturn(columns[ci], report))
                         : $"=Fields!{SanitizeName(realColumnName)}.Value"
@@ -2523,7 +2533,9 @@ public sealed class RdlConverter
                 int spanWidth = (end < grid.Starts.Count ? grid.Starts[end] : gridRight) - grid.Starts[start];
 
                 string norm = NormalizeFieldName(fo.FieldName);
-                string value = dataSetFieldsByName.TryGetValue(norm, out string? realColumnName)
+                if (dataSetFieldsByName.TryGetValue(norm, out string? realColumnName))
+                    realColumnName = ColumnRead(fo.FieldName, realColumnName);
+                string value = realColumnName is not null
                     ? WritesLineBreak(norm, report) ? WithoutFinalLineBreak($"Fields!{SanitizeName(realColumnName)}.Value",
                             WritesCarriageReturn(norm, report))
                         : $"=Fields!{SanitizeName(realColumnName)}.Value"
@@ -3388,7 +3400,7 @@ public sealed class RdlConverter
         foreach (var sf in sortFields)
         {
             w.WriteStartElement("SortBy", RdlNs);
-            w.WriteElementString("SortExpression", RdlNs, $"=Fields!{SanitizeName(NormalizeFieldName(sf.FieldName))}.Value");
+            w.WriteElementString("SortExpression", RdlNs, $"=Fields!{ReadFieldName(sf.FieldName)}.Value");
             if (sf.Direction == SortDirection.Descending)
                 w.WriteElementString("Direction", RdlNs, "Descending");
             w.WriteEndElement();
@@ -3758,6 +3770,7 @@ public sealed class RdlConverter
         string lookupName = NormalizeFieldName(field.FieldName);
         if (knownFields.TryGetValue(lookupName, out string? realFieldName))
         {
+            realFieldName = ColumnRead(field.FieldName, realFieldName);
             // Summary fields (grand totals in report header/footer) aggregate
             // over the whole DataSet scope; plain fields render the raw value.
             // Use the DataSet's own declared casing (realFieldName), not the
@@ -7416,7 +7429,7 @@ public sealed class RdlConverter
         int dot = field.IndexOf('.');
         string bare = dot >= 0 ? field[(dot + 1)..] : field;
         string? real = knownFields.TryGetValue(field, out var f) ? f : knownFields.TryGetValue(bare, out var b) ? b : null;
-        return real is null ? null : $"{RdlAggregateFunction(fn)}(Fields!{SanitizeName(real)}.Value)";
+        return real is null ? null : $"{RdlAggregateFunction(fn)}(Fields!{SanitizeName(ColumnRead(reference[(of + 4)..], real))}.Value)";
     }
 
     // Convert Crystal text with embedded {FieldName} field references to an RDL expression.
@@ -7557,7 +7570,7 @@ public sealed class RdlConverter
             if (summary is not null)
                 parts.Add(Value(Formatted(summary, formatFor?.Invoke(refName))));
             else if (resolvedRealName is not null)
-                parts.Add(Value(BlankWhenNull($"Fields!{SanitizeName(resolvedRealName)}.Value", formatFor?.Invoke(refName), joined)));
+                parts.Add(Value(BlankWhenNull($"Fields!{SanitizeName(ColumnRead(refName, resolvedRealName))}.Value", formatFor?.Invoke(refName), joined)));
             else if (groupNameMap is not null && groupNameMap.TryGetValue(GroupNameFieldKey(refName), out string? groupExpr))
                 parts.Add(Value(groupExpr));
             // Crystal writes parameter references as {?Name}; the leading "?" is part of
@@ -7622,9 +7635,16 @@ public sealed class RdlConverter
             // reference resolved through this map would emit Fields!X.Value for a column
             // WriteDataSets never writes. They resolve via BuildParameterMap instead.
             .Where(f => f is not ParameterField)
-            .Select(f => f is DatabaseField db ? db.ColumnName : f.Name)
-            .GroupBy(n => n, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            .GroupBy(f => f is DatabaseField db ? db.ColumnName : f.Name, StringComparer.OrdinalIgnoreCase)
+            // A formula that shares its name with a column keeps the name, in its own spelling,
+            // where the column was given another (ShadowedColumns); ColumnRead takes a column's
+            // reference to that one.
+            .ToDictionary(g => g.Key, g =>
+                FormulaTranspiler.ColumnFieldNames?.ContainsKey(SanitizeName(g.Key)) == true
+                && g.FirstOrDefault(f => f is FormulaField) is { } formula
+                    ? formula.Name
+                    : g.First() is DatabaseField db ? db.ColumnName : g.First().Name,
+                StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// The space the report headers among these sections take on the page: each one's
@@ -7763,6 +7783,19 @@ public sealed class RdlConverter
         return _shadowedColumns.TryGetValue(name, out var renamed) ? renamed : name;
     }
 
+    // The DataSet field a reference resolved to the name given reads: a database column's
+    // under the name ShadowedColumns gave it, where a formula has the column's name, and a
+    // formula ("@X"), running total ("#X") or parameter reference as it is.
+    private static string ColumnRead(string reference, string name) =>
+        reference.Trim().TrimStart('{') is { Length: > 0 } r && r[0] is not ('@' or '#' or '?' or '%')
+        && FormulaTranspiler.ColumnFieldNames?.TryGetValue(SanitizeName(name), out var renamed) == true
+            ? renamed!
+            : name;
+
+    // The DataSet field a group, sort, summary or running total on a field reads.
+    private static string ReadFieldName(string reference) =>
+        ColumnRead(reference, SanitizeName(NormalizeFieldName(reference)));
+
     // See GroupedColumns; null outside a conversion.
     [ThreadStatic] private static Dictionary<string, string>? s_groupedColumns;
 
@@ -7772,7 +7805,7 @@ public sealed class RdlConverter
         s_groupedColumns is not null
         && s_groupedColumns.TryGetValue($"{group.TableName}.{group.FieldName}", out var name)
             ? name
-            : SanitizeName(NormalizeFieldName(group.FieldName));
+            : ReadFieldName(group.FieldName);
 
     /// <summary>
     /// Columns a group reads from a table whose column name another table's column already
@@ -7839,11 +7872,15 @@ public sealed class RdlConverter
     /// puts them right, and the column's own references, which are all in formula text,
     /// are written to its new name (FormulaTranspiler.ColumnFieldName).
     ///
-    /// Only where the column is read nowhere else: placed or summarised, in a text object,
-    /// grouped or sorted on, totalled by a running total, linked to a subreport, or wherever
-    /// a chart or cross-tab might read it. Those read the column by the same name, so the
-    /// formula keeps losing there, as before. A formula that is just the column itself
-    /// ("{Header.Status}" named Status) is left to the column, which is the same value.
+    /// Crystal keeps the two apart wherever both are read, too: a report grouped on a column
+    /// Region that heads each group with its formula region, "Region: " + the column, prints
+    /// the label and the region, where the column won and printed the region alone. So a
+    /// placed or summarised column, one in a text object, and a group, sort or running total
+    /// on it read the column's new name (ColumnRead), and a "@" reference the formula's.
+    /// Left to the column, as before, where a subreport is linked on it, a database picture
+    /// shows it, or a chart or cross-tab might read it, which read it by its own name. A
+    /// formula that is just the column itself ("{Header.Status}" named Status) is left to the
+    /// column, which is the same value.
     /// </summary>
     private static Dictionary<string, string> ShadowedColumns(ReportDefinition report)
     {
@@ -7869,14 +7906,9 @@ public sealed class RdlConverter
         var readDirectly = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var o in objects)
         {
-            if (o is FieldObject fo && !IsOtherKind(fo.FieldName))
+            if (o is ImageObject { Source: ImageSourceKind.Database } image && !IsOtherKind(image.FieldName))
             {
-                readDirectly.Add(LastPart(fo.FieldName));
-            }
-            else if (o is TextObject t)
-            {
-                foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(t.Text ?? "", @"\{[^{}]+\}"))
-                    if (!IsOtherKind(m.Value)) readDirectly.Add(LastPart(m.Value));
+                readDirectly.Add(LastPart(image.FieldName));
             }
             else if (o is SubreportObject { Report: not null } sub)
             {
@@ -7884,10 +7916,6 @@ public sealed class RdlConverter
                     readDirectly.Add(LastPart(p.Name.StartsWith("Pm-", StringComparison.OrdinalIgnoreCase) ? p.Name[3..] : p.Name));
             }
         }
-        foreach (var g in report.Groups) readDirectly.Add(LastPart(g.FieldName));
-        foreach (var s in report.SortFields) readDirectly.Add(LastPart(s.FieldName));
-        foreach (var r in report.Fields.OfType<RunningTotalField>())
-            if (!string.IsNullOrEmpty(r.SummarizedFieldName)) readDirectly.Add(LastPart(r.SummarizedFieldName));
 
         foreach (var f in report.Fields.OfType<FormulaField>())
         {
@@ -8235,7 +8263,7 @@ public sealed class RdlConverter
         if (report.Groups.Take(group).Any(g => g.SortOrder == GroupSortOrder.Specified)) return null;
         string key = string.Join(" & ChrW(30) & ", report.Groups.Skip(reset).Take(group - reset).Select(g =>
         {
-            string value = IntervalStart($"Fields!{SanitizeName(NormalizeFieldName(g.FieldName))}.Value", g.Condition);
+            string value = IntervalStart($"Fields!{ReadFieldName(g.FieldName)}.Value", g.Condition);
             return $"IIf(IsNothing({value}), \"N\", \"V\" & CStr({value}))";
         }));
         if (ReferencesUnknownField(key, dataSetFieldNames)) return null;
