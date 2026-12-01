@@ -490,6 +490,13 @@ public static class FormulaTranspiler
                 formula = formula[..close] + ", \"d\"" + formula[close..];
                 continue;
             }
+            // A number written out, or sums and products of numbers and numeric columns, is a
+            // number as surely: ToText(0) prints "0.00" and ToText({T.Amount} * -1) "-790.00".
+            if (IsArithmetic(formula[(open + 1)..close], numericColumn))
+            {
+                formula = formula[..close] + ", 2, \",\"" + formula[close..];
+                continue;
+            }
             var arg = NumericArgument.Match(formula[(open + 1)..close].Trim());
             if (!arg.Success) continue;
             string name = arg.Groups["c"].Value.Trim();
@@ -499,6 +506,21 @@ public static class FormulaTranspiler
                 formula = formula[..close] + ", \"d\"" + formula[close..];
         }
         return formula;
+    }
+
+    private static readonly Regex ColumnReference = new(@"\{([^{}@?#%]+)\}");
+    private static readonly Regex NumbersAndOperators = new(@"^[\d\s.+\-*/()]*\d[\d\s.+\-*/()]*$");
+
+    // Numbers, columns the report types as numbers, and + - * / between them, with brackets.
+    private static bool IsArithmetic(string arg, Func<string, bool> numericColumn)
+    {
+        bool allNumeric = true;
+        string bare = ColumnReference.Replace(arg, m =>
+        {
+            allNumeric &= numericColumn(m.Groups[1].Value.Trim());
+            return "0";
+        });
+        return allNumeric && NumbersAndOperators.IsMatch(bare);
     }
 
     // DateValue, CDate and Date give a Date, which has no time of day, whatever they are

@@ -6406,6 +6406,34 @@ public class ConverterTests
         });
     }
 
+    // A number written out, or arithmetic of numbers and numeric columns, is a number as surely
+    // as a column: ToText(0) prints "0.00" and ToText({T.Step} * -1) "-790.00". Arithmetic that
+    // reads a text column, or anything else, is left alone.
+    [Test]
+    public void ToTextOfANumberOrArithmetic_PrintsTwoDecimals()
+    {
+        var report = new ReportDefinition
+        {
+            Fields = [
+                new DatabaseField { Name = "Step", ColumnName = "Step", TableName = "T", DataType = "Float64" },
+                new DatabaseField { Name = "Note", ColumnName = "Note", TableName = "T", DataType = "String" },
+                new FormulaField { Name = "Line", ResultType = "String", FormulaText =
+                    "ToText(0) + ToText({T.Step} * -1) + ToText(({T.Step} + 1.5) / 2) + ToText({T.Note} + 1)" }],
+            Sections = [new Section { Type = SectionType.Details, HeightTwips = 240, Objects = [
+                new FieldObject { Name = "LineField", FieldName = "@Line", Bounds = new(0, 0, 4320, 240) }] }]
+        };
+
+        string? line = FieldValue(System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report)), "Line");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(line, Does.Contain("CStr(0, 2, \",\")"));
+            Assert.That(line, Does.Match(@"CStr\(\(Fields!Step\.Value \* -?\(?-?1\)?\), 2, "",""\)"));
+            Assert.That(line, Does.Match(@"CStr\(\(\(Fields!Step\.Value \+ 1\.5\) / 2\), 2, "",""\)"));
+            Assert.That(line, Does.Not.Match(@"Note[^)]*\)+, 2, "),  "arithmetic reading a text column is not known to be a number");
+        });
+    }
+
     // DateValue gives a Date whatever it is given, so ToText of it prints the short date
     // alone, as of a date-only column: a reading's "Previous reading - " line printed a
     // midnight after the date.

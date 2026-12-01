@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **ToText of a number written out, or of arithmetic, prints two decimals.** `ToText(0)`
+  printed "0" where Crystal prints "0.00", and `ToText({T.Amount} * -1)` "-790" for
+  "-790.00": only a column, formula or parameter typed as a number was given Crystal's two
+  decimals and grouped thousands. A literal, and + - * / over numbers and numeric columns,
+  now is too.
 - **A list a formula adds to inside an `if` prints its lines.** A report can build a list
   in a variable as its records print, add to it in the details and show it in the group
   footer. The footer printed nothing where the details formula declared the variable inside
