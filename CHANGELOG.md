@@ -7,6 +7,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Each table's column prints where several tables share its name.** The field dictionary
+  lists such a column once for each table it is read from, by column only. A reference that
+  named a table gave it to the first field of that name, and nothing when that field had
+  another table already, so the other table's field kept none and read nothing. Each
+  reference now gives its table to a field of the column still without one: a formula's, a
+  group's, and a section's or an object's formula, such as a suppress condition comparing
+  two tables' codes. A payroll listing grouped on one table's code printed one group where
+  Crystal prints one per record.
 - **ToText of a number written out, or of arithmetic, prints two decimals.** `ToText(0)`
   printed "0" where Crystal prints "0.00", and `ToText({T.Amount} * -1)` "-790" for
   "-790.00": only a column, formula or parameter typed as a number was given Crystal's two

@@ -493,6 +493,14 @@ public sealed partial class RptParser
                 field.TableName = owners[0];
         }
 
+        // A group names its column's table. Where two tables have the column and nothing else
+        // named the field's, the field is the one the group reads.
+        foreach (var g in report.Groups)
+            if (g.TableName.Length > 0
+                && graph.Tables.Any(t => string.Equals(t.Alias, g.TableName, StringComparison.OrdinalIgnoreCase)
+                    && t.Fields.Any(f => string.Equals(f.Name, g.FieldName, StringComparison.OrdinalIgnoreCase))))
+                ClaimTable(dbFields, g.TableName, g.FieldName);
+
         // A group on one table's column whose name the field dictionary lists only for another
         // table (a report that prints the customer table's code and groups on the invoice
         // table's) is given a field of its own, so that it is not read as the other's.
@@ -593,6 +601,7 @@ public sealed partial class RptParser
             }
             i++;
         }
+        BackfillTableNamesFromSectionFormulas(report.Fields.OfType<DatabaseField>().ToList(), report.FormulaTexts.Values);
 
         return report;
     }
@@ -1264,6 +1273,32 @@ public sealed partial class RptParser
         }
     }
 
+    // Gives the table to a field of the column that has none yet, unless one already has it.
+    // The field dictionary lists a column once for each table it is read from, so where one
+    // field of the name has another table, the reference is to another field. False when the
+    // report has no field of that column.
+    internal static bool ClaimTable(List<DatabaseField> dbFields, string table, string column)
+    {
+        var named = dbFields.Where(f => string.Equals(f.ColumnName, column, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (named.Count == 0) return false;
+        if (!named.Any(f => string.Equals(f.TableName, table, StringComparison.OrdinalIgnoreCase))
+            && named.FirstOrDefault(f => string.IsNullOrEmpty(f.TableName)) is { } open)
+            open.TableName = table;
+        return true;
+    }
+
+    // A column named with its table only in a section's or an object's formula (a suppress
+    // condition that tests one table's code against another's) takes its table from there.
+    // Read after the sections, so that a field object placed on the page, which names its
+    // table too, comes first.
+    internal static void BackfillTableNamesFromSectionFormulas(List<DatabaseField> dbFields, IEnumerable<string?> formulaTexts)
+    {
+        foreach (var text in formulaTexts)
+            if (!string.IsNullOrEmpty(text))
+                foreach (Match m in BracedTableColumn.Matches(text))
+                    ClaimTable(dbFields, m.Groups[1].Value, m.Groups[2].Value);
+    }
+
     private static void BackfillTableNamesFromFormulas(ReportBuilder report)
     {
         var dbFields = report.Fields.OfType<DatabaseField>().ToList();
@@ -1313,14 +1348,8 @@ public sealed partial class RptParser
 
         void Backfill(string table, string column, bool canSynthesize)
         {
-            var dbField = dbFields.FirstOrDefault(f =>
-                string.Equals(f.ColumnName, column, StringComparison.OrdinalIgnoreCase));
-            if (dbField is not null)
-            {
-                if (string.IsNullOrEmpty(dbField.TableName))
-                    dbField.TableName = table;
+            if (ClaimTable(dbFields, table, column))
                 return;
-            }
 
             // A formula can reference a column the report's own field dictionary never
             // lists (the SAP CompanyInfo_* blocks are all like this — the *formula* is in
