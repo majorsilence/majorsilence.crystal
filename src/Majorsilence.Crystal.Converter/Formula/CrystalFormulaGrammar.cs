@@ -64,10 +64,12 @@ public sealed class CrystalFormulaGrammar : Grammar
         // literal itself at the source, and lets every other already-working grammar
         // feature apply normally instead of the formula quietly degrading.
         number.DefaultIntTypes = [TypeCode.Int32, TypeCode.Int64, TypeCode.Double];
+        // A Crystal string has no escapes: a backslash is itself ("\" is one backslash, as in
+        // a path), and only a doubled quote stands for a quote.
         var strDq    = new StringLiteral(StringDqTerm, "\"",
-                           StringOptions.AllowsDoubledQuote | StringOptions.AllowsLineBreak);
+                           StringOptions.AllowsDoubledQuote | StringOptions.AllowsLineBreak | StringOptions.NoEscapes);
         var strSq    = new StringLiteral(StringSqTerm, "'",
-                           StringOptions.AllowsDoubledQuote | StringOptions.AllowsLineBreak);
+                           StringOptions.AllowsDoubledQuote | StringOptions.AllowsLineBreak | StringOptions.NoEscapes);
         var dateLit  = new RegexBasedTerminal(DateLitTerm, @"#[^#\r\n]+#");
         var fieldRef = new RegexBasedTerminal(FieldRefTerm, @"\{[^}\r\n]*\}");
         var id       = new IdentifierTerminal(IdentTerm);

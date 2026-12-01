@@ -797,6 +797,23 @@ public class FormulaParserTests
             Is.EqualTo("((\"Fund: [\" & Parameters!Fund.Value) & \"] has been Selected\")"));
     }
 
+    // A backslash in a string is itself: Crystal strings have no escapes. "\" is one
+    // backslash, the separator a location path is joined with, and "\\" is two. Read as an
+    // escape, "\" ran on into the rest of the formula, and the formula printed nothing.
+    [Test]
+    public void BackslashInsideStringLiteral_IsItself()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(Parse("{Bin.Area} + \"\\\" + {Bin.Shelf}"),
+                Is.EqualTo("((Fields!Area.Value + \"\\\") + Fields!Shelf.Value)"));
+            Assert.That(Parse("Replace({Bin.Path}, \"\\\\\", \"\")"),
+                Is.EqualTo("Replace(Fields!Path.Value, \"\\\\\", \"\")"));
+            Assert.That(Parse("'a\\' + \"b\""),
+                Is.EqualTo("(\"a\\\" + \"b\")"));
+        });
+    }
+
     // The same, for a literal that is a whole bracketed phrase and for one next to a
     // subscript — the two constructs in one formula.
     [Test]

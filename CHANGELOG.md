@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A backslash in a formula's text prints as itself.** Crystal strings have no escapes:
+  "\" is one backslash, as in the separator a location path is joined with. The formula
+  grammar read it as an escape, so "\" ran on into the rest of the formula, which then
+  printed nothing, and "\\" became one backslash.
+
 - **An address built line by line from a stored procedure's fields prints.** Each "if"
   that only appends to the value adds its line once, but a field named "{Proc;1.Column}"
   was read as ending a statement at its semicolon, so each such "if" wrote the whole value
