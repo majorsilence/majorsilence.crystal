@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A report selected on a Boolean column prints only the records it selects.** A
+  selection formula is written as a filter only when it holds a comparison, so that a bare
+  parameter does not filter every record away. One that is a Boolean column alone,
+  "{Region.Active}", or Not one, was dropped as well, and a listing of the active regions
+  printed the inactive ones too.
+
 - **A backslash in a formula's text prints as itself.** Crystal strings have no escapes:
   "\" is one backslash, as in the separator a location path is joined with. The formula
   grammar read it as an escape, so "\" ran on into the rest of the formula, which then

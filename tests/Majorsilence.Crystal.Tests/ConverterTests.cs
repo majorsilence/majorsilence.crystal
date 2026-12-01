@@ -1008,6 +1008,34 @@ public class ConverterTests
             "Bare parameter reference without comparison should not emit a filter");
     }
 
+    // A selection formula that is a Boolean column alone keeps the records it is True for, as
+    // Crystal prints them: a listing selected on {Region.Active} printed its inactive rows too.
+    // Not of the column keeps the others; a String column alone is no test and filters nothing.
+    [TestCase("{Region.Active}", "Boolean", "=Fields!Active.Value")]
+    [TestCase("not {Region.Active}", "Boolean", "Fields!Active.Value")]
+    [TestCase("{Region.Active}", "String", null)]
+    public void RdlConverter_BooleanColumnSelectionFormula_EmitsFilter(string selection, string type, string? expression)
+    {
+        var report = new ReportDefinition
+        {
+            ReportTitle = "Listing",
+            RecordSelectionFormula = selection,
+            Fields = [new DatabaseField { Name = "Active", ColumnName = "Active", TableName = "Region", DataType = type }],
+            Sections =
+            [
+                new Section { Type = SectionType.Details, HeightTwips = 240,
+                    Objects = [new FieldObject { FieldName = "Active", Bounds = new(0,0,1440,240) }] }
+            ]
+        };
+
+        string rdl = new RdlConverter().Convert(report);
+
+        if (expression is null)
+            Assert.That(rdl, Does.Not.Contain("<Filters>"));
+        else
+            Assert.That(rdl, Does.Match($"<FilterExpression>[^<]*{System.Text.RegularExpressions.Regex.Escape(expression)}[^<]*</FilterExpression>"));
+    }
+
     // This used to assert that every Textbox grows. Nothing should: Crystal's Can Grow is a
     // per-object flag, off by default, and an object occupies the height the report drew it
     // at. Growing them discarded that height in favour of whatever line box the engine gives

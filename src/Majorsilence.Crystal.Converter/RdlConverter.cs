@@ -630,6 +630,16 @@ public sealed class RdlConverter
             : $"=({n}) >= 1 And {row} > 1 And ({row} - 1) Mod IIf(({n}) >= 1, ({n}), 1) = 0";
     }
 
+    // A selection formula that is a Boolean column alone, or Not one ("{Region.Active}"):
+    // Crystal keeps the records it is True for, as it does any other selection.
+    private bool IsBooleanColumnTest(string expression, List<DatabaseField> dbFields)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(expression.Trim(),
+            @"^\(*\s*(?:Not\s*\(*\s*)?Fields!(\w+)\.Value\s*\)*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return m.Success && dbFields.Any(f => f.DataType == "Boolean"
+            && string.Equals(ColumnFieldName(f), m.Groups[1].Value, StringComparison.OrdinalIgnoreCase));
+    }
+
     private void WriteDataSets(XmlWriter w, ReportDefinition report)
     {
         var ds = report.DataSources.FirstOrDefault() ?? new DataSource { Name = "DataSource1" };
@@ -1006,7 +1016,8 @@ public sealed class RdlConverter
                 (innerExpr.Contains('=') || innerExpr.Contains('<') || innerExpr.Contains('>') ||
                  innerExpr.Contains("Like", StringComparison.OrdinalIgnoreCase) ||
                  innerExpr.Contains(" And ", StringComparison.OrdinalIgnoreCase) ||
-                 innerExpr.Contains(" Or ", StringComparison.OrdinalIgnoreCase));
+                 innerExpr.Contains(" Or ", StringComparison.OrdinalIgnoreCase)
+                 || IsBooleanColumnTest(innerExpr, dbFields));
             // A selection formula that tests a report parameter cannot select anything when no
             // value for that parameter arrives, and none does unless a caller supplies one -
             // parameters are a render-time concern here, so the converter cannot know. Left
