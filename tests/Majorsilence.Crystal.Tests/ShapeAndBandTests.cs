@@ -648,6 +648,47 @@ public class ShapeAndBandTests
         Assert.That((string?)FootersRule(report).Element(Rdl + "Top"), Is.EqualTo("7.5pt"));
     }
 
+    // Crystal draws a line across the page that is set to extend to the bottom of its section at
+    // the section's bottom edge, its width below, not where it was placed.
+    [Test]
+    public void ARuleExtendedToTheBottomOfItsSection_IsDrawnAtTheBottom()
+    {
+        var report = RuledListReport();
+        var footer = report.Sections.Single(s => s.Type == SectionType.GroupFooter);
+        footer.Objects[0] = new LineObject { Name = "Rule", Bounds = new(60, 120, 8000, 0), ExtendToBottomOfSection = true };
+
+        var doc = XDocument.Parse(new RdlConverter().Convert(report));
+        var rule = doc.Descendants(Rdl + "TableGroup").Single().Element(Rdl + "Footer")!.Descendants(Rdl + "Line").Single();
+
+        // 220 twips, the footer's bottom, and half of 1pt more; the footer keeps its height
+        Assert.That((string?)rule.Element(Rdl + "Top"), Is.EqualTo("11.5pt"));
+        Assert.That((string?)doc.Descendants(Rdl + "TableGroup").Single().Element(Rdl + "Footer")!
+            .Descendants(Rdl + "TableRow").Single().Element(Rdl + "Height"), Is.EqualTo("11pt"));
+    }
+
+    [Test]
+    public void ExtendToBottomOfSection_IsRead()
+    {
+        // The runtime: WideBox has EnableExtendToBottomOfSection on; Bottom5USA's two lines
+        // and two boxes have it off.
+        var box = Objects(Report(External("synthetic__wide_coord_narrow.rpt"))).OfType<BoxObject>().Single();
+        var shapes = Objects(Report(Corpus("benbrahim777__Bottom5USA.rpt"))).OfType<ShapeObject>().ToList();
+
+        Assert.That(box.ExtendToBottomOfSection, Is.True);
+        Assert.That(shapes, Has.Count.EqualTo(4));
+        Assert.That(shapes.Select(s => s.ExtendToBottomOfSection), Is.All.False);
+    }
+
+    [Test]
+    public void AnUprightLineExtendedToTheBottom_KeepsItsPlace()
+    {
+        var report = RuledListReport();
+        var footer = report.Sections.Single(s => s.Type == SectionType.GroupFooter);
+        footer.Objects[0] = new LineObject { Name = "Rule", Bounds = new(60, 20, 0, 180), ExtendToBottomOfSection = true };
+
+        Assert.That((string?)FootersRule(report).Element(Rdl + "Top"), Is.EqualTo("1pt"));
+    }
+
     [Test]
     public void AnUprightLine_KeepsItsPlace()
     {

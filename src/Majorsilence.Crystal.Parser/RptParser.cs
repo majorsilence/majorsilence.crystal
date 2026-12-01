@@ -2070,6 +2070,7 @@ public sealed partial class RptParser
                         ? new Model.Objects.LineObject { Name = ExtractObjectName(rec), Bounds = shapeBounds }
                         : new Model.Objects.BoxObject { Name = ExtractObjectName(rec), Bounds = shapeBounds };
                     AddPlaced(shape, i, i);
+                    shape.ExtendToBottomOfSection = ExtractShapeExtends(rec);
                     if (ExtractShapeEnd(rec) is { } end)
                         report.ShapeEnds.Add((shape, end.SectionIndex, end.BottomTwips));
                 }
@@ -4541,6 +4542,15 @@ public sealed partial class RptParser
         int index = BinaryPrimitives.ReadInt16BigEndian(header.Data.AsSpan(n - 8));
         int bottom = BinaryPrimitives.ReadInt16BigEndian(header.Data.AsSpan(n - 4));
         return index < 0 ? null : (index, bottom);
+    }
+
+    // The Int16 that closes the tag-169 drawing header is Extend to Bottom of Section When
+    // Printing: 1 where the runtime reports the line or box extended, 0 where it does not.
+    private static bool ExtractShapeExtends(TslvRecord wrapper)
+    {
+        var header = wrapper.ParseChildren().FirstOrDefault(r => r.Tag == 169);
+        return header is not null && header.Data.Length >= 8
+            && BinaryPrimitives.ReadInt16BigEndian(header.Data.AsSpan(header.Data.Length - 2)) == 1;
     }
 
     // Like ExtractObjectBounds but keeps the magnitude of negative extents

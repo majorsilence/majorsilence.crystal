@@ -11,6 +11,9 @@ public abstract class ShapeObject : ReportObject
 
     /// <summary>How far down <see cref="EndSection"/> the shape ends, in twips.</summary>
     public int EndBottomTwips { get; set; }
+
+    /// <summary>Crystal's Extend to Bottom of Section When Printing.</summary>
+    public bool ExtendToBottomOfSection { get; set; }
 }
 
 /// <summary>A drawn line; maps to an RDL &lt;Line&gt; report item.</summary>

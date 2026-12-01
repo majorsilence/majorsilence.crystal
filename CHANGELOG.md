@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A rule set to extend to the bottom of its section is drawn at the section's bottom.**
+  Crystal draws a line across the page whose Extend to Bottom of Section is on at the
+  bottom edge of its section, its width below, wherever in the section it was placed. The
+  setting, the Int16 that closes the line's drawing header, was not read, and the rule
+  printed at its placed position: the rule over an invoice's column headings sat 3.6pt
+  above Crystal's. Upright lines and boxes are as before.
+
 - **A total or list kept in a Basic-syntax Shared variable prints in its footer.**
   A summary can total its records in Basic formulas: the details add each record's amount
   to a Shared variable ("If ... Then Total = Total + {T.Amount} End If", ending "formula =

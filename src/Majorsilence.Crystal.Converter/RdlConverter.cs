@@ -28,6 +28,10 @@ public sealed class RdlConverter
     private Dictionary<Section, List<(ShapeObject Shape, ObjectBounds Bounds, bool OpenTop, bool OpenBottom)>> _shapePieces = [];
     private readonly HashSet<ShapeObject> _shapesInPieces = [];
 
+    // The bottom of its section, as designed, for each line across the page set to extend to
+    // the bottom of its section (see WriteShape).
+    private readonly Dictionary<ShapeObject, int> _extendedLineTops = [];
+
     // The sections set to underlay the ones after them that something prints over, each
     // written as a row of no height drawn beneath the rows after it (see SectionsDrawnBeneath),
     // and whether such a section's objects are being written, each drawn beneath with it.
@@ -1193,6 +1197,12 @@ public sealed class RdlConverter
         _shapePieces = ShapePiecesAcrossReportHeaders(report);
         _shapesInPieces.Clear();
         _shapesInPieces.UnionWith(_shapePieces.Values.SelectMany(p => p).Select(p => p.Shape));
+        _extendedLineTops.Clear();
+        foreach (var section in report.Sections)
+            foreach (var line in section.Objects.OfType<LineObject>())
+                if (line.ExtendToBottomOfSection && line.EndSection is null
+                    && line.Bounds.Width >= line.Bounds.Height)
+                    _extendedLineTops[line] = section.HeightTwips;
         _drawnBeneath = SectionsDrawnBeneath(report);
 
         var detailsSections = report.Sections
@@ -7671,6 +7681,11 @@ public sealed class RdlConverter
             // bounds describe, ChinaOrders-RunningTotals' 2.95pt-tall rules came out as
             // diagonals.
             var flat = bounds.Width >= bounds.Height ? bounds with { Height = 0 } : bounds with { Width = 0 };
+            // A line across the page set to extend to the bottom of its section is drawn by
+            // Crystal at the section's bottom edge, its width below, wherever it was placed:
+            // an invoice's rule placed 75 twips above its page header's bottom prints there.
+            if (_extendedLineTops.TryGetValue(shape, out int sectionBottom) && bounds == shape.Bounds)
+                flat = flat with { Top = sectionBottom };
             // Crystal draws a line across the page with its top edge at the line's place and its
             // width below; the engine centres a line on its place. So it is set half its width
             // down.
