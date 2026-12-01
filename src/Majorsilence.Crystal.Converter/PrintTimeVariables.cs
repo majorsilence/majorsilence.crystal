@@ -31,7 +31,9 @@ namespace Majorsilence.Crystal.Converter;
 ///   "if not InRepeatedGroupHeader"), placed in that group's header (the report header for
 ///   a report-footer display), and by accumulations ("v := v + piece", optionally under
 ///   "if condition then"), each placed once and in details sections only;
-/// - no formula is referenced by another formula, so none runs anywhere else.
+/// - no reset or accumulation is referenced by another formula, so none runs anywhere else.
+///   The footer formula may be: it only reads, so running it elsewhere as well changes
+///   nothing it prints in the footer.
 /// A formula that is placed nowhere does not run in Crystal, so it is ignored here too.
 /// </summary>
 internal static class PrintTimeVariables
@@ -92,7 +94,6 @@ internal static class PrintTimeVariables
 
         foreach (var display in formulas)
         {
-            if (referencedByFormula.Contains(display.Name)) continue;
             if (!placements.TryGetValue(display.Name, out var shownAt) || shownAt.Count == 0) continue;
             if (shownAt.Any(p => p.Text)) continue;
             // One footer: a group's, all at one level, or the report's.

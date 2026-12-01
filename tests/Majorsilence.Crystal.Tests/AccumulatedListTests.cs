@@ -80,6 +80,18 @@ public class AccumulatedListTests
         Assert.That(shown, Does.Match(@"^=Trim\(\(Join\(Aggregate\(IIf\(.+, \(Fields!Code\.Value \+ Chr\(10\)\), IIf\(.+, Chr\(10\), """"\)\)\), """"\)\)\)$"));
     }
 
+    // Another formula reading the footer formula runs it there too, but it only reads the list,
+    // so the footer still prints what it holds.
+    [Test]
+    public void AFooterListAnotherFormulaReads_StillPrints()
+    {
+        var report = Bill("whileprintingrecords; stringvar c; c := c + {Lines.Code}+chr(10);");
+        report.Fields.Add(new FormulaField { Name = "codes_and_total", Syntax = FormulaSyntax.Crystal, ResultType = "String",
+            FormulaText = "{@display_code} + \"Total\"" });
+
+        Assert.That(Shown(report), Is.EqualTo("=Trim((Join(Aggregate(Fields!Code.Value), Chr(10))))"));
+    }
+
     // A branch that does anything else with the variable is not a list this follows.
     [Test]
     public void ABranchThatSetsItToSomethingElse_IsLeftAlone()

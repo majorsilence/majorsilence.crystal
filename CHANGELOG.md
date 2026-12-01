@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A group footer's list prints when another formula reads it.** The formula showing a
+  list or total built in a variable was left empty whenever any other formula referred to
+  it, as a statement does to put a few closing lines under its list of invoice dates. It
+  only reads the variable, so being run there as well changes nothing it prints in the
+  footer; it now prints there as the list it shows.
+
 - **A formula named like a column prints the formula, where the column is read too.** A
   formula that shares its name with a database column took the name only where the column
   was read nowhere else; where the column was also placed, grouped or sorted on, named in a
