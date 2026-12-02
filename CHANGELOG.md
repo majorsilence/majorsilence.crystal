@@ -3,6 +3,17 @@
 Release notes, newest first. [BACKLOG.md](BACKLOG.md) has the measurements behind each
 line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
+## Unreleased
+
+**Added**
+
+- **A measurement of what a render costs in memory and time, stage by stage, for large
+  pushed data** (#43): an Explicit test, `MemoryMeasurement`, renders made-up rows to PDF
+  for four shapes of report (one table, two tables joined, a top N group, a subreport in a
+  group header) and records each stage's time, allocations, live and peak heap, working set
+  and GC pauses. It never runs with the suite; BACKLOG.md has the first numbers and how to
+  rerun it.
+
 ## v0.5.0
 
 **Fixed**

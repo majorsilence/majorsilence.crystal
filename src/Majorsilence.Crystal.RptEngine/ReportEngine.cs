@@ -120,6 +120,7 @@ public sealed class ReportEngine
 
         var rdlp = new RDLParser(mainRdl) { Folder = tempDir, SkipDatabaseSchemaValidation = true };
         var engineReport = await rdlp.Parse();
+        RenderStages.Mark(RenderStages.Convert);
 
         // The main report's data: per-table data joined here with the file's links, or one
         // table the caller joined already, given the qualified column names the RDL reads.
@@ -134,8 +135,13 @@ public sealed class ReportEngine
         {
             mainData = TableJoiner.QualifyColumns(report, overrides.Data);
         }
+        RenderStages.Mark(RenderStages.Join);
         if (mainData is not null)
-            await engineReport.DataSets["DataSet1"].SetData(await SelectionProbe.RankAsync(report, mainRdl, mainData, parms));
+        {
+            mainData = await SelectionProbe.RankAsync(report, mainRdl, mainData, parms);
+            await engineReport.DataSets["DataSet1"].SetData(mainData);
+        }
+        RenderStages.Mark(RenderStages.SetData);
 
         // A subreport's data. The engine raises SubreportDataRetrieval as each subreport is
         // about to fetch its data, with the report switched to that subreport's definition, so
@@ -149,15 +155,18 @@ public sealed class ReportEngine
         {
             engineReport.SubreportDataRetrieval += (_, e) =>
             {
+                RenderStages.Mark(RenderStages.SubreportDataStart);
                 if (e.Report.DataSets?[RdlConverter.RowSentinelDataSetName] is { } sentinel)
                     sentinel.SetData(SentinelRow()).GetAwaiter().GetResult();
                 if (e.Report.Description is string stem && subreportData.TryGetValue(stem, out var table)
                     && e.Report.DataSets?["DataSet1"] is { } dataSet)
                     dataSet.SetData(table).GetAwaiter().GetResult();
+                RenderStages.Mark(RenderStages.SubreportDataEnd);
             };
         }
 
         await engineReport.RunGetData(parms);
+        RenderStages.Mark(RenderStages.Fetch);
         return engineReport;
     }
 

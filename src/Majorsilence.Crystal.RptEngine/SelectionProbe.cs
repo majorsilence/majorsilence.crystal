@@ -37,7 +37,10 @@ internal static class SelectionProbe
             ? report.Groups.Select((g, index) => (Group: g, Index: index)).Where(g => g.Group.FieldName.StartsWith('@')).ToList()
             : [];
         var (selected, formulaValues) = await SelectedRowsAsync(rdl, data, parms, formulaGroups);
-        return TableJoiner.AddGroupRuns(report, TableJoiner.AddTopNRanks(report, data, selected), selected, formulaValues);
+        RenderStages.Mark(RenderStages.Probe);
+        var ranked = TableJoiner.AddGroupRuns(report, TableJoiner.AddTopNRanks(report, data, selected), selected, formulaValues);
+        RenderStages.Mark(RenderStages.Ranks);
+        return ranked;
     }
 
     // The selection null when it keeps every row, or cannot be evaluated here: a subreport's

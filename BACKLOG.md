@@ -1196,6 +1196,62 @@ resets whose value really is "". Of the carried ones, the large families are:
   per-formula pass cannot see.
 
 
+### Measured: what a render holds in memory, stage by stage, for large pushed data (#43)
+
+**The baseline #44, #45 and #46 are to beat.** `MemoryMeasurement` (an Explicit test in the
+RptEngine tests) renders made-up rows of (int, string, decimal, DateTime) to PDF through
+`ReportEngine.LoadAsync` and the engine's PDF render, for four reports built in code: one
+table pushed as `Data`; orders joined to a tenth as many customers from `TableData`; the top
+10 of 1,000 names by their total, with a record selection so that the probe runs; and a
+group per name (100 of them) whose header holds a subreport linked on the name and given a
+table as large as the main one. Internal marks (`RenderStages`) end each stage; at each the
+garbage is collected and what is still reachable weighed ("live"), and the stage's peak heap
+and working set are sampled every 2 ms. Run one shape per process, in Release:
+
+```
+$env:MEASURE_ROWS = 1000000; $env:MEASURE_OUT = "<folder>\memory.tsv"
+dotnet test tests/Majorsilence.Crystal.RptEngine.Tests -c Release -f net11.0 --filter "FullyQualifiedName~MemoryMeasurement&Name~TopN" --logger "console;verbosity=detailed"
+```
+
+At 1,000,000 rows on net11.0 (workstation GC), seconds, MB allocated, MB live after the
+stage, and the stage's peak heap in MB:
+
+| stage | one table | two tables | top N | subreport in group header |
+|---|---|---|---|---|
+| input tables | 2.7 s, 398, 222, 245 | 2.6 s, 393, 192, 194 | 3.6 s, 397, 222, 245 | 4.9 s, 794, 442, 469 |
+| convert (and subreport data qualified) | 0.3 s, 1, 222, 223 | 0.4 s, 1, 193, 193 | 0.9 s, 12, 227, 231 | 3.8 s, 421, 658, 706 |
+| join / qualify | 3.5 s, 408, 433, 482 | 9.2 s, 1,114, 412, 687 | 3.4 s, 408, 438, 488 | 2.9 s, 408, 869, 919 |
+| probe | - | - | 9.2 s, 1,202, 459, 1,052 | - |
+| ranks | - | - | 5.1 s, 761, 674, 815 | - |
+| SetData | 1.1 s, 283, 639, 648 | 1.5 s, 283, 618, 623 | 1.5 s, 314, 679, 920 | 1.1 s, 283, 1,076, 1,084 |
+| fetch | 0.0 s, 0, 639, 639 | 0.0 s, 0, 618, 618 | 0.2 s, 85, 687, 699 | 0.0 s, 0, 1,076, 1,076 |
+| render to PDF | 25.1 s, 1,269, 511, 1,316 | 25.3 s, 1,266, 480, 1,283 | 4.2 s, 182, 466, 759 | 445.5 s, 85,652, 1,016, 4,320 |
+| **total** | 32.6 s, 2,360 MB | 39.0 s, 3,057 MB | 28.2 s, 3,360 MB | 458.2 s, 87,559 MB |
+| peak working set | 1,578 MB | 1,613 MB | 1,161 MB | 4,580 MB |
+| GC paused (longest) | 3.9 s (69 ms) | 5.0 s (75 ms) | 6.2 s (87 ms) | 169.7 s (100 ms) |
+
+At 100,000 rows the same runs take 4.9, 4.8, 2.5 and 47.6 s, peak at 142, 137, 125 and 475 MB
+of heap (262, 255, 227 and 566 MB working set), and each full copy of the table weighs about
+21 MB live where it weighs about 210 MB at a million.
+
+What the numbers say:
+- **Every full copy of a million rows holds about 210 MB**: the qualified copy
+  (`QualifyColumns`), the rank column's copy (`AddTopNRanks`) and the engine's own
+  (`SetData`) each add that to what is live, so the one-table report holds the caller's table
+  three times at the render (639 MB), and the top N report four times at its peak.
+- **The probe is the costliest stage before the render**: 1.2 GB allocated and a peak 590 MB
+  above what is live, since it copies the table with a row number, has the engine copy that
+  again, and renders the whole of it to CSV in memory.
+- **The join's intermediate tables** (`Qualified` for each side, `Merge`'s rows, then
+  `AddBareNames`) allocate 1.1 GB and peak 275 MB above the joined result they leave.
+- **A subreport repeated in a group header dominates everything**: the data handler ran 199
+  times for 100 group instances, and each call's `SetData` copied the whole subreport table
+  (283 MB allocated a call, 56 GB in all, 279 of the render's 445 s); the heap peaked at
+  4.3 GB and the GC paused for 166 s of the render. Its table was also copied once by
+  `QualifyColumns` before the render (the "convert" stage).
+- **The render itself** of a million printed rows allocates 1.27 GB and peaks about 680 MB
+  above what is live before it; that is the engine's, not this repository's.
+
 ### A colour whose flag byte is FF; a carriage return alone ends a line
 
 **Box and line colours stored with a flag of FF were dropped.** A border record's colours are
