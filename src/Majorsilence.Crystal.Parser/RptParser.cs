@@ -3173,7 +3173,7 @@ public sealed partial class RptParser
     internal static Model.Objects.TextObject? TextObjectFrom(List<TslvRecord> records) =>
         ParseTextObject(records, 0, out _) as Model.Objects.TextObject;
 
-    private static Model.Objects.ReportObject? ParseTextObject(List<TslvRecord> records, int start, out int nextIndex)
+    internal static Model.Objects.ReportObject? ParseTextObject(List<TslvRecord> records, int start, out int nextIndex)
     {
         // TextObject: tag-165 (wrapper containing nested 158), then text paragraph records, then tag-166
         var wrapper = records[start];
@@ -3193,6 +3193,7 @@ public sealed partial class RptParser
         // paragraph set at the left, prints centred in Crystal as its own paragraphs are.
         HorizontalAlignment? paragraphAlign = null, firstAlign = null, currentAlign = null;
         var paragraphs = new List<Model.Objects.TextParagraph>();
+        bool paragraphSeen = false;
         double? lineSpacing = null;
         bool canGrow = false;
         var conditions = new List<ConditionalFormat>();
@@ -3258,15 +3259,15 @@ public sealed partial class RptParser
                 // Each paragraph after the first starts a new line. They were run together,
                 // so a two-paragraph label - a heading and its text, an address over two
                 // lines - printed as one line with the second glued to the end of the first.
-                if (text.Length > 0)
+                // Empty paragraphs before the text are lines too: Crystal prints a column of
+                // names typed after three empty lines three lines down its box, where they
+                // printed from its top.
+                if (paragraphSeen)
                 {
                     text.Append('\n');
                     breaks += "\n";
                 }
-                // Paragraphs before any text start where the text does; the last of them is
-                // the one it is in.
-                else
-                    paragraphs.Clear();
+                paragraphSeen = true;
                 var (leftIndent, rightIndent, firstIndent) = ExtractParagraphIndents(records[nextIndex]);
                 paragraphs.Add(new(text.Length, ExtractParagraphAlignment(records[nextIndex]) ?? HorizontalAlignment.Default)
                 {

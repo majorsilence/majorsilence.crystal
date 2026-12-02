@@ -16,6 +16,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Empty paragraphs at the start of a text object print as blank lines, as in Crystal.**
+  They were dropped, so a column of names typed after three empty lines printed three lines
+  higher than Crystal prints it.
+
 - **A formula that pads a string with a While loop prints what Crystal prints** (#19): a
   time kept as hours and minutes, `while Length(t) < 4 do t := '0' + t`, prints "09:30" for
   930 as the Crystal runtime does. Every loop made a formula give up and print nothing, and

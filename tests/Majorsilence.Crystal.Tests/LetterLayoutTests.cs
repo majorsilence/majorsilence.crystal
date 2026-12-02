@@ -498,12 +498,13 @@ public class LetterLayoutTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(text.Text, Is.EqualTo("TITLE\nName:\n\nSigned"));
+            Assert.That(text.Text, Is.EqualTo("\nTITLE\nName:\n\nSigned"), "the empty paragraph before the text is a line");
             Assert.That(text.Paragraphs, Is.EqualTo(new[]
             {
-                new TextParagraph(0, HorizontalAlignment.Center), new TextParagraph(6, HorizontalAlignment.Left),
-                new TextParagraph(12, HorizontalAlignment.Center), new TextParagraph(13, HorizontalAlignment.Justify),
-            }), "the empty paragraph before the text gives way to the one the text starts in");
+                new TextParagraph(0, HorizontalAlignment.Left),
+                new TextParagraph(1, HorizontalAlignment.Center), new TextParagraph(7, HorizontalAlignment.Left),
+                new TextParagraph(13, HorizontalAlignment.Center), new TextParagraph(14, HorizontalAlignment.Justify),
+            }));
             Assert.That(alike.Paragraphs, Is.Empty, "an empty paragraph's alignment does not print");
         });
     }
