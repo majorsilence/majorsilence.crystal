@@ -6,10 +6,32 @@ SSRS RDL without requiring the SAP Crystal Reports runtime or SDK.
 ## Overview
 
 Crystal Reports `.rpt` files use a proprietary binary format (OLE Compound
-Document containing a TSLV stream). This library reverse-engineers that format
-to extract report structure, fields, formulas, groups, and layout, then
-generates SSRS 2005 RDL XML that can be loaded by SQL Server Reporting Services
-or MajorSilence Reporting.
+Document containing a TSLV stream). This library reads that format to extract
+report structure, fields, formulas, groups, and layout, then generates SSRS 2005
+RDL XML that can be loaded by SQL Server Reporting Services or Majorsilence
+Reporting, and can render a report with data you push to PDF, CSV, Excel or RTF.
+
+## Status
+
+The current release is **v0.5.0**, on Majorsilence.Reporting 27.0.0-alpha.13. Releases
+and what changed in each are in [CHANGELOG.md](CHANGELOG.md).
+
+Fidelity is measured, not judged by eye: a report is rendered by Crystal and by this
+library from the same data, and the score is the share of inked pixels on page 1 that line
+up between the two ("ink agreement", 0 to 100).
+
+- **The public visual suite** (`tests/Majorsilence.Crystal.VisualRegression.Tests`) checks
+  14 pages of public reports against real Crystal renders on every build. Nine score 94 or
+  more (CustomerList and SalesByCustomer-Grouped 99.6, Country-Region-Sort 99.5,
+  SampleReport 99.2). The lowest are a pie chart (53.9), a cross-tab (51.3) and the first
+  page of a top-5 report with a subreport (42.7); charts and cross-tabs are under Known
+  Limitations.
+- **A private corpus of about 2,300 real-world reports**, each rendered by Crystal from
+  made-up rows: of 2,054 that both render, the mean is 92.1 and 1,235 score 95 or more;
+  114 score under 70. [BACKLOG.md](BACKLOG.md) records what each change measured.
+
+[ROADMAP.md](ROADMAP.md) has what comes next; open work is in the
+[issue tracker](https://github.com/majorsilence/majorsilence.crystal/issues).
 
 ## Projects
 
@@ -84,8 +106,9 @@ what is planned and [BACKLOG.md](BACKLOG.md) what was measured.
 
 `Majorsilence.Crystal.UI.Avalonia` provides an interactive viewer with a
 Crystal-Reports-like API (report document in, `ReportLoaded` event out),
-backed by push-model in-memory data and rendered via a locally modified
-`Majorsilence.Reporting.UI.RdlAvalonia`:
+backed by push-model in-memory data and rendered with the published
+`Majorsilence.Reporting.UI.RdlAvalonia` package on Avalonia 12. It builds from
+`Majorsilence.Crystal.UI.slnx` and is not packaged:
 
 ```mermaid
 flowchart TB
@@ -102,7 +125,7 @@ flowchart TB
         Prep -->|"RDL XML"| Bridge
     end
 
-    subgraph Reporting["Majorsilence.Reporting.* (modified)"]
+    subgraph Reporting["Majorsilence.Reporting.*"]
         Bridge(("RDLParser.Parse")) --> Report["Report\n.DataSets[x].SetData(...)"]
         Viewer -->|"SetReportAsync(report)"| AVR["AvaloniaReportViewer\n(+SetReportAsync/ReportLoaded/CurrentPages)"]
         AVR --> Report
@@ -118,9 +141,13 @@ flowchart TB
 
 ## Build
 
+The repository holds two solutions, so name the one to build:
+
 ```
-dotnet build
+dotnet build Majorsilence.Crystal.slnx
 ```
+
+`Majorsilence.Crystal.UI.slnx` adds the Avalonia viewer and its demo.
 
 ## Usage
 
@@ -136,43 +163,66 @@ if (result.Success)
 }
 ```
 
+The `Majorsilence.Crystal.Cli` package installs `crystalcli`
+(`dotnet tool install -g Majorsilence.Crystal.Cli`):
+
+- `crystalcli convert <file-or-dir> [-o <outdir>] [-r]` writes the converted `.rdl` for each
+  `.rpt`;
+- `crystalcli scan <dir>` batch-parses a folder and reports failures, a record histogram and
+  which files use features not handled yet;
+- `crystalcli tags <file.rpt> [--hex <tag>] [--strings <tag>]` dumps a file's record
+  sequence;
+- `crystalcli verify <dir>` loads every converted `.rdl` under a folder with the
+  Majorsilence.Reporting engine and reports its parse and expression errors;
+- `crystalcli ole <file.rpt>` dumps a file's OLE compound-document tree.
+
 ## Running the Tests
 
-Unit and integration tests require no setup:
+Run the three test projects one at a time (a bare `dotnet test` at the root fails, because
+of the two solutions):
 
 ```
-dotnet test
+dotnet test tests/Majorsilence.Crystal.Tests
+dotnet test tests/Majorsilence.Crystal.RptEngine.Tests
+dotnet test tests/Majorsilence.Crystal.VisualRegression.Tests
 ```
 
-The corpus tests run against 40 real-world `.rpt` files that are not included
-in the repository due to licensing. Download them first:
+Many tests read public `.rpt` files that are not committed, for licensing reasons. Fetch
+them first:
 
 ```
 bash scripts/download-test-rpts.sh --download-only
-dotnet test
 ```
 
-The corpus files are sourced from the public
-[benbrahim777/Crystal-Reports](https://github.com/benbrahim777/Crystal-Reports)
-repository. If the corpus directory (`tests/rpt-corpus/`) is absent, those
-tests are silently skipped — the rest of the test suite (409+ tests) runs
-without them.
+That puts 88 reports in `tests/rpt-corpus/`, from
+[benbrahim777/Crystal-Reports](https://github.com/benbrahim777/Crystal-Reports), Boyum IT's
+SAP Business One samples and
+[souvikduttachoudhury/Crystal-Reports](https://github.com/souvikduttachoudhury/Crystal-Reports).
+`--with-rpt-rs` also fetches 114 more into `tests/rpt-corpus-external/` (see
+[Other implementations](#other-implementations)). Without them the tests that need them are
+skipped and the rest run; with both, the three projects run about 2,000, 170 and 15 tests.
 
 ## What is Converted
 
-- Report sections: ReportHeader, PageHeader, GroupHeader, Details,
-  GroupFooter, PageFooter, ReportFooter
-- Database fields, formula fields, running total fields, special fields
-  (Page Number, Print Date, Report Title, etc.)
-- Groups with sort direction, group header text, and group footer aggregates
-- Record selection formula converted to SSRS dataset filters
-- TextObject content with inline field references resolved
-- FieldObject bounds, fonts (name, size, bold, italic, underline), foreground
-  color, and text alignment
-- Crystal formula syntax transpiled to SSRS VB.NET expressions via an
-  Irony-based grammar, with a regex fallback for unrecognised constructs
-- Crystal color constants (`crRed`, `crBlack`, etc.) mapped to CSS color
-  strings for use in SSRS style expressions
+- Every section type, several sections to an area (one table row per Details band),
+  Suppress, Suppress Blank Section, Keep Together, Keep Group Together, New Page
+  Before/After (on an area, or on one section of a group footer), Underlay Following
+  Sections, and the section and area formulas that control them.
+- Database, formula, parameter, running total, summary, group name and special fields
+  (page numbers, print date and time, ...), with Crystal's number, currency, date and
+  Boolean formats, and text objects with embedded fields.
+- Groups, including specified order, top N and groups in original order; record and group
+  selection; sorting.
+- Subreports, linked or not, in any section including the page footer, with their own
+  parameters and data.
+- Lines (including those extended to the bottom of their section), boxes with their borders
+  and drop shadows, pictures from the file or a database field, charts and cross-tabs.
+- Crystal and Basic syntax formulas, transpiled to RDL expressions: functions, `Sum(x, {G})`
+  style summaries, straight-line variables and statements, string comparison with or
+  without case as the report sets it, and print-time variables that build a list or total
+  in one section and show it in another.
+- Text laid out at Crystal's line pitch and line breaks, on the report's own page size,
+  orientation and margins.
 
 ## Known Limitations
 
@@ -185,23 +235,25 @@ without them.
   per Crystal table (`RuntimeOverrides.TableData`) and joins them with the
   report's own links. A subreport still takes one table its caller joined
   already, through `RuntimeOverrides.SubreportData`.
-- **A report with no rows**: Its page header, its report footer, and a report
-  header that holds a field do not print, where Crystal prints them. The
-  converter writes each into a table, and the engine draws no part of a table
-  with no rows. A subreport with no rows prints a plain report header, but not
-  its footer, for the same reason.
 - **Printer paper**: A template that names no paper prints, in Crystal, on the
   default paper of whichever printer it is formatted against. With no printer to
   ask, it is laid out on the page its designer's printer held;
   `RuntimeOverrides.PrinterPaper` supplies the host printer's paper instead.
-- **Crystal summary fields** (group-level aggregates defined via the Crystal
-  UI): Not parsed from the binary. Numeric columns in group footers get a
-  `=Sum()` expression by heuristic; non-numeric columns are left empty.
-- **Cross-tab and OLAP grid objects**: Not supported. Reports that consist
-  primarily of cross-tab objects will produce an RDL with an empty body.
-- **Crystal variable declarations** (`Local NumberVar`, `Local StringVar`,
-  etc.) in formula fields: Cannot be translated to SSRS VB.NET and are
-  emitted as `=""`.
+- **Formulas that carry a value from one record to the next**: a Shared or Global
+  variable added to as the records print, read in a way RDL cannot follow, a
+  `For` loop or an array prints nothing. Straight-line variables, `if`
+  statements, padding `While` loops and the common print-time list and total
+  shapes are converted. In the private corpus nearly one formula in five with
+  text still converts to empty (#19).
+- **Charts and cross-tabs**: charts with several series, legends and axis titles
+  are not drawn as Crystal draws them (#16); a cross-tab prints totals Crystal
+  puts first at the end, and clips columns past the page edge where Crystal
+  moves them to another page.
+- **Large pushed data**: a render copies the pushed tables several times, and a
+  subreport in a repeated section copies its whole table for each instance;
+  BACKLOG.md has the measurements (#43), and #44-#46 the plan to remove the
+  copies.
+- **Native AOT and trimming**: not supported yet (#39).
 
 ## Other implementations
 
