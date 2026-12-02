@@ -589,6 +589,9 @@ public static class FormulaTranspiler
             ["crWhite"]   = "\"White\"",   ["crNoColor"]= "\"Transparent\"",
             // Crystal's currency symbol types
             ["crNoCurrencySymbol"] = "0", ["crFixedCurrencySymbol"] = "1", ["crFloatingCurrencySymbol"] = "2",
+            // Crystal's font styles and line styles (see RdlEmitter's map)
+            ["crRegular"] = "0", ["crBold"] = "1", ["crItalic"] = "2", ["crBoldItalic"] = "3",
+            ["crNoLine"] = "0", ["crSingleLine"] = "1", ["crDoubleLine"] = "2", ["crDashedLine"] = "3", ["crDottedLine"] = "4",
         };
         foreach (var (from, to) in bareMap)
         {

@@ -16,6 +16,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A field prints in the size, weight and rules its Font Size, Font Style and Line Style
+  formulas give each record, as Crystal prints it.** The formulas were not read, so a
+  statement whose rows carry their own look printed every line at the field's own 8pt,
+  regular, unruled, where Crystal prints its headings and totals at the size and in the bold
+  the row asks for, rules them above and below, and grows a heading's row to its taller line.
+  The four formulas are read from the field's font and border records; the size is written
+  as a choice among the em, line pitch and baseline padding worked out for every half point,
+  and a one-line field whose size a formula sets may grow.
+
 - **A label or field a group band's own cells do not hold prints at its depth in the band, as
   Crystal prints it.** Such an object was written into a spare cell of the band's row at the
   row's top, so a statement's "Total" and the group's name, drawn 120 twips down the footer,

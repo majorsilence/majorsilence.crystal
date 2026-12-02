@@ -207,6 +207,17 @@ public static class RdlEmitter
             ["crNoCurrencySymbol"]       = "0",
             ["crFixedCurrencySymbol"]    = "1",
             ["crFloatingCurrencySymbol"] = "2",
+            // Crystal's font styles and line styles, as Font Style and Line Style formulas
+            // return them; the runtime evaluates crBold to 1 and crDottedLine to 4.
+            ["crRegular"]       = "0",
+            ["crBold"]          = "1",
+            ["crItalic"]        = "2",
+            ["crBoldItalic"]    = "3",
+            ["crNoLine"]        = "0",
+            ["crSingleLine"]    = "1",
+            ["crDoubleLine"]    = "2",
+            ["crDashedLine"]    = "3",
+            ["crDottedLine"]    = "4",
             // Crystal's DayOfWeek constants, used as DatePart/DateDiff's optional
             // first-day-of-week argument (e.g. DatePart("ww", {X.Date}, crMonday)).
             // Crystal mirrors VB's own FirstDayOfWeek enum values exactly (documented in

@@ -102,6 +102,28 @@ public sealed record ObjectFormat
     /// </summary>
     public string? CurrencySymbolTypeFormula { get; init; }
 
+    /// <summary>
+    /// A field's Font Size formula, in Crystal syntax, giving the point size it prints in on
+    /// each record in place of <see cref="FontSize"/>. Null when the field has none.
+    /// </summary>
+    public string? FontSizeFormula { get; init; }
+
+    /// <summary>
+    /// A field's Font Style formula, in Crystal syntax, returning one of Crystal's font style
+    /// constants: 0 regular, 1 bold, 2 italic, 3 bold italic. Null when the field has none.
+    /// </summary>
+    public string? FontStyleFormula { get; init; }
+
+    /// <summary>
+    /// A field's Top and Bottom Line Style formulas, in Crystal syntax, returning one of
+    /// Crystal's line style constants, the codes of <see cref="BorderTop"/>: 0 none, 1 single,
+    /// 2 double, 3 dashed, 4 dotted. Null when the field has none.
+    /// </summary>
+    public string? BorderTopFormula { get; init; }
+
+    /// <inheritdoc cref="BorderTopFormula"/>
+    public string? BorderBottomFormula { get; init; }
+
     /// <summary>The symbol type the number's own format holds: 0 none, 1 fixed, 2 floating.</summary>
     public int CurrencySymbolType { get; init; }
 

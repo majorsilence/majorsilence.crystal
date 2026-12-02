@@ -2280,6 +2280,7 @@ public sealed partial class RptParser
         int maxLines = 0;
         bool interpretsHtml = false;
         var conditions = new List<ConditionalFormat>();
+        FormulaHook? sizeHook = null, styleHook = null, topHook = null, bottomHook = null;
         while (nextIndex < records.Count && records[nextIndex].Tag != TagFieldObjectEnd)
         {
             if (records[nextIndex].Tag == TagConditionalFormat
@@ -2288,7 +2289,11 @@ public sealed partial class RptParser
             if (records[nextIndex].Tag == TagFont)
                 format = ExtractFontFormat(records[nextIndex]);
             else if (records[nextIndex].Tag == TagFontColourProps)
+            {
                 foreColor = ExtractForeColor(records[nextIndex]);
+                sizeHook ??= NamedHook(records[nextIndex], TagFontColour, 1, "Font_Size");
+                styleHook ??= NamedHook(records[nextIndex], TagFontColour, 4, "Font_Style");
+            }
             else if (records[nextIndex].Tag == TagObjectProps)
                 (hAlign, canGrow) = ExtractObjectProps(records[nextIndex]);
             else if (records[nextIndex].Tag == TagCommonFormat)
@@ -2320,7 +2325,11 @@ public sealed partial class RptParser
                 if (numeric is not null) (numericFormat, numericHooks) = (numeric, hooks);
             }
             else if (records[nextIndex].Tag == TagObjectBorder)
+            {
                 borders ??= ExtractBorders(records[nextIndex]);
+                topHook ??= NamedHook(records[nextIndex], TagObjectBorder - 1, 2, "Top_Line_Style");
+                bottomHook ??= NamedHook(records[nextIndex], TagObjectBorder - 1, 3, "Bottom_Line_Style");
+            }
             nextIndex++;
         }
         if (nextIndex < records.Count) nextIndex++;
@@ -2505,6 +2514,8 @@ public sealed partial class RptParser
             section.ObjectDateOrderHooks[field] = h;
         if (formatsBySymbolType is not null && numericHooks is { } sh && section is not null)
             section.ObjectCurrencySymbolHooks[field] = sh;
+        if ((sizeHook ?? styleHook ?? topHook ?? bottomHook) is not null && section is not null)
+            section.ObjectFontAndLineHooks[field] = new FontAndLineHooks(sizeHook, styleHook, topHook, bottomHook);
         return field;
     }
 
@@ -4139,6 +4150,17 @@ public sealed partial class RptParser
 
     internal sealed record CurrencySymbolHooks(FormulaHook? Type, FormulaHook? Symbol);
 
+    // A field's Font Size and Font Style formulas, from the hooks after the tag-256 child of
+    // its font colour record (tag 257): entry 1 is @Font_Size and 4 @Font_Style (0 is
+    // @Font_Color, 3 @Font_Underline, 5 @Font_Name). Its Top and Bottom Line Style
+    // formulas are entries 2 and 3 after the tag-236 child of its border record (tag 237).
+    // A statement printing each line in the size and weight its row asks for carries all four.
+    internal static FormulaHook? NamedHook(TslvRecord rec, int childTag, int entry, string name) =>
+        ExtractFormulaHookEntries(rec, childTag).TryGetValue(entry, out var h)
+        && h.Name.Equals(name, StringComparison.OrdinalIgnoreCase) ? h : null;
+
+    internal sealed record FontAndLineHooks(FormulaHook? Size, FormulaHook? Style, FormulaHook? Top, FormulaHook? Bottom);
+
     // A date format's Date Order formula, from the record's first hook entry, with the format
     // for each order it can return, indexed by Crystal's constant: crYearMonthDay 0,
     // crDayMonthYear 1, crMonthDayYear 2 - the same codes as the record's own data[0]. Null
@@ -4879,6 +4901,7 @@ public sealed partial class RptParser
         public HashSet<Model.Objects.ReportObject> ObjectsSuppressedByBox { get; } = [];
         public Dictionary<Model.Objects.ReportObject, FormulaHook> ObjectDateOrderHooks { get; } = [];
         public Dictionary<Model.Objects.ReportObject, CurrencySymbolHooks> ObjectCurrencySymbolHooks { get; } = [];
+        public Dictionary<Model.Objects.ReportObject, FontAndLineHooks> ObjectFontAndLineHooks { get; } = [];
 
         public Section ToModel(Dictionary<string, string>? formulaTexts = null,
             List<(string Name, string Text)?>? formulasByOrdinal = null) => new()
@@ -4937,6 +4960,18 @@ public sealed partial class RptParser
                 {
                     CurrencySymbolTypeFormula = Text(hooks.Type),
                     CurrencySymbolFormula = Text(hooks.Symbol),
+                };
+            }
+            foreach (var (obj, hooks) in ObjectFontAndLineHooks)
+            {
+                string? Text(FormulaHook? hook) =>
+                    ResolveFormulaText(hook, formulaTexts, formulasByOrdinal) is { } t && !IsCommentsOnly(t) ? t : null;
+                obj.Format = obj.Format with
+                {
+                    FontSizeFormula = Text(hooks.Size),
+                    FontStyleFormula = Text(hooks.Style),
+                    BorderTopFormula = Text(hooks.Top),
+                    BorderBottomFormula = Text(hooks.Bottom),
                 };
             }
             return Objects;

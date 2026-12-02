@@ -4269,7 +4269,8 @@ public sealed class RdlConverter
         string? condBack = test is null ? null
             : ConditionalColor(rules, r => r.BackColor, fmt?.BackColor, "Transparent", test);
         bool hasBorders = fmt is not null &&
-            (fmt.BorderLeft != 0 || fmt.BorderRight != 0 || fmt.BorderTop != 0 || fmt.BorderBottom != 0);
+            (fmt.BorderLeft != 0 || fmt.BorderRight != 0 || fmt.BorderTop != 0 || fmt.BorderBottom != 0
+             || fmt.BorderTopFormula is not null || fmt.BorderBottomFormula is not null);
         bool needsCulture = _separatorCulture is not null
                          && NeedsSeparatorCulture(fmt?.FormatString);
         bool hasStyle = inset != default || needsCulture
@@ -4298,53 +4299,79 @@ public sealed class RdlConverter
         // A field Crystal interprets as HTML is laid out as a text object is, whatever it
         // holds: the runtime draws a no-printer report's Arial 8 field holding "a", set to
         // interpret HTML, 1.05pt lower than the plain field, level with a text object's line.
-        int drop = BaselineDropTwips(fmt is { InterpretsHtml: true, IsTextObject: false }
-            ? fmt with { IsTextObject = true } : fmt);
-        int topPadding = inset.Top + drop;
-        int bottomPadding = Math.Max(inset.Bottom, 0) - drop;
-
-        // The pitch Crystal sets the lines at, which the engine otherwise takes from the font's
-        // own ascent, descent and line gap; see LinePitchPoints.
-        //
-        // A growing box that holds any text is at least one line at the pitch tall in Crystal,
-        // however short it was drawn: a field of Arial 8 drawn 180 twips tall, with its 210-twip
-        // line, makes a section of 180 twips 210, and one drawn 187 twips tall 120 twips down
-        // a section of 307 makes it 330, through the runtime for fields and text objects, set
-        // for a printer and for none. A growing box of a height not known here keeps the
-        // engine's own line height.
-        string? lineHeight = null;
-        if (fmt is { FontSize: double fontSize }
-            && LinePitchPoints(fmt, fontSize) is { } pitch
-            && (!fmt.CanGrow || boxHeightTwips is not null))
+        var (drop, topPadding, bottomPadding, lineHeight) = Layout(fmt);
+        (int Drop, int Top, int Bottom, string? LineHeight) Layout(ObjectFormat? fmt)
         {
-            lineHeight = $"{pitch * fmt.LineSpacing:0.###}pt";
-            // Crystal grows a section to the bottom of the object that grew, not by what it
-            // grew: the room a plain cell has below its object is not kept under a grown one.
-            // A list's three-line addresses, 9.25pt boxes in 11.05pt rows, made rows of three
-            // lines, 27.75pt, where the room counted made them 29.05pt. So a plain cell's room
-            // below is no padding at all. The engine measures a growing box as its lines at the
-            // pitch, to the point, so nothing is allowed for its measure: a box of four 9.25pt
-            // lines is 37pt, and a list of them keeps Crystal's pitch down the page.
-            if (fmt.CanGrow && boxHeightTwips is not null && cellRoomBelow)
-                bottomPadding = -drop;
-            // A box that may not grow prints as many lines in Crystal as CrystalLinesIn says,
-            // where the engine prints every line whose letters, its ascent and descent, fit
-            // below the line before: two lines of Arial 10 at a 12pt pitch need 22pt there and
-            // 14.4pt in Crystal. The bottom padding leaves the engine room for Crystal's count
-            // and no more; only the count of the lines a box may not grow past reads it. The
-            // engine sets the lines at the pitch as it is written (WrittenPoints), which may be
-            // a hair more than the one worked out here. Lines holding bold words may be set further apart
-            // (TallerStyledPitch), and the room is left at their pitch, Crystal's count kept: a
-            // notice's four lines, three of them with bold words, lost the fourth.
-            if (!fmt.CanGrow && boxHeightTwips is int height && height > 0)
+            int drop = BaselineDropTwips(fmt is { InterpretsHtml: true, IsTextObject: false }
+                ? fmt with { IsTextObject = true } : fmt);
+            int topPadding = inset.Top + drop;
+            int bottomPadding = Math.Max(inset.Bottom, 0) - drop;
+
+            // The pitch Crystal sets the lines at, which the engine otherwise takes from the font's
+            // own ascent, descent and line gap; see LinePitchPoints.
+            //
+            // A growing box that holds any text is at least one line at the pitch tall in Crystal,
+            // however short it was drawn: a field of Arial 8 drawn 180 twips tall, with its 210-twip
+            // line, makes a section of 180 twips 210, and one drawn 187 twips tall 120 twips down
+            // a section of 307 makes it 330, through the runtime for fields and text objects, set
+            // for a printer and for none. A growing box of a height not known here keeps the
+            // engine's own line height.
+            string? lineHeight = null;
+            if (fmt is { FontSize: double fontSize }
+                && LinePitchPoints(fmt, fontSize) is { } pitch
+                && (!fmt.CanGrow || boxHeightTwips is not null))
             {
-                double pitchTwips = pitch * fmt.LineSpacing * 20;
-                double roomPitch = Math.Max(pitch, tallestRunPitch ?? 0) * fmt.LineSpacing;
-                double enginePitchTwips = Math.Max(roomPitch * 20, WrittenPoints(roomPitch) * 20);
-                int fit = (int)Math.Ceiling((CrystalLinesIn(height, pitchTwips) - 1) * enginePitchTwips
-                    + EngineLineTwips(fmt, fontSize)) + 1;
-                bottomPadding += height - fit;
+                lineHeight = $"{pitch * fmt.LineSpacing:0.###}pt";
+                // Crystal grows a section to the bottom of the object that grew, not by what it
+                // grew: the room a plain cell has below its object is not kept under a grown one.
+                // A list's three-line addresses, 9.25pt boxes in 11.05pt rows, made rows of three
+                // lines, 27.75pt, where the room counted made them 29.05pt. So a plain cell's room
+                // below is no padding at all. The engine measures a growing box as its lines at the
+                // pitch, to the point, so nothing is allowed for its measure: a box of four 9.25pt
+                // lines is 37pt, and a list of them keeps Crystal's pitch down the page.
+                if (fmt.CanGrow && boxHeightTwips is not null && cellRoomBelow)
+                    bottomPadding = -drop;
+                // A box that may not grow prints as many lines in Crystal as CrystalLinesIn says,
+                // where the engine prints every line whose letters, its ascent and descent, fit
+                // below the line before: two lines of Arial 10 at a 12pt pitch need 22pt there and
+                // 14.4pt in Crystal. The bottom padding leaves the engine room for Crystal's count
+                // and no more; only the count of the lines a box may not grow past reads it. The
+                // engine sets the lines at the pitch as it is written (WrittenPoints), which may be
+                // a hair more than the one worked out here. Lines holding bold words may be set further apart
+                // (TallerStyledPitch), and the room is left at their pitch, Crystal's count kept: a
+                // notice's four lines, three of them with bold words, lost the fourth.
+                if (!fmt.CanGrow && boxHeightTwips is int height && height > 0)
+                {
+                    double pitchTwips = pitch * fmt.LineSpacing * 20;
+                    double roomPitch = Math.Max(pitch, tallestRunPitch ?? 0) * fmt.LineSpacing;
+                    double enginePitchTwips = Math.Max(roomPitch * 20, WrittenPoints(roomPitch) * 20);
+                    int fit = (int)Math.Ceiling((CrystalLinesIn(height, pitchTwips) - 1) * enginePitchTwips
+                        + EngineLineTwips(fmt, fontSize)) + 1;
+                    bottomPadding += height - fit;
+                }
             }
+            return (drop, topPadding, bottomPadding, lineHeight);
+        }
+
+        // A Font Size formula sets the size record by record, and with it everything this sets
+        // by the size: the em, the pitch and the first baseline's padding. Each is written as a
+        // choice among its values at every half point to 48, worked out here as for a fixed
+        // size, and the object's own where the formula gives that size or one out of range.
+        // A statement's rows print in the size their data asks for: the runtime draws a field
+        // whose formula gives 17 at 15.2pt, 13 at 11.65pt and 5 at 4.45pt, and a growing one
+        // makes its section as tall as a 17pt line.
+        string? sizeExpr = fmt is { FontSize: double ownSize, FontSizeFormula: { } sizeFormula }
+            && TranspileSectionFormula(sizeFormula, "FontSize") is ['=', .. var se] && !ContainsRecordFunction(se)
+            ? se : null;
+        string? BySize(Func<ObjectFormat, string?> value)
+        {
+            if (sizeExpr is null || value(fmt!) is not string own) return null;
+            var sb = new System.Text.StringBuilder();
+            sb.Append($"=IIf(IsNothing({sizeExpr}), \"{own}\", IIf(({sizeExpr}) = {fmt!.FontSize!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}")
+              .Append($" Or ({sizeExpr}) < 1 Or ({sizeExpr}) > 48, \"{own}\", Choose(CInt(({sizeExpr}) * 2) - 1");
+            for (int half = 2; half <= 96; half++)
+                sb.Append($", \"{value(fmt with { FontSize = half / 2.0 }) ?? own}\"");
+            return sb.Append(")))").ToString();
         }
 
         // A field that prints more than one line is laid out as a text object is, its first
@@ -4357,7 +4384,7 @@ public sealed class RdlConverter
         // it prints holds one. A value that runs to a second line by wrapping is not seen.
         string? lineBreakTest = null;
         int lineBreakDrop = 0;
-        if (fmt is { IsTextObject: false } && IsWithoutFinalLineBreak(valueExpr)
+        if (fmt is { IsTextObject: false } && sizeExpr is null && IsWithoutFinalLineBreak(valueExpr)
             && !(!fmt.CanGrow && boxHeightTwips is int oneLineHeight && fmt.FontSize is double size
                  && LinePitchPoints(fmt, size) is { } boxPitch
                  && CrystalLinesIn(oneLineHeight, boxPitch * fmt.LineSpacing * 20) < 2))
@@ -4374,9 +4401,13 @@ public sealed class RdlConverter
             w.WriteElementString("PaddingLeft", RdlNs, TwipsToRdl(inset.Left));
         if (inset.Right > 0)
             w.WriteElementString("PaddingRight", RdlNs, TwipsToRdl(inset.Right));
-        if (topPadding != 0 || lineBreakDrop != 0)
+        if (BySize(f => TwipsToRdl(Layout(f).Top)) is { } topBySize)
+            w.WriteElementString("PaddingTop", RdlNs, topBySize);
+        else if (topPadding != 0 || lineBreakDrop != 0)
             w.WriteElementString("PaddingTop", RdlNs, Padding(topPadding, topPadding + lineBreakDrop));
-        if (bottomPadding != 0 || lineBreakDrop != 0)
+        if (BySize(f => TwipsToRdl(Layout(f).Bottom)) is { } bottomBySize)
+            w.WriteElementString("PaddingBottom", RdlNs, bottomBySize);
+        else if (bottomPadding != 0 || lineBreakDrop != 0)
             w.WriteElementString("PaddingBottom", RdlNs, Padding(bottomPadding, bottomPadding - lineBreakDrop));
         if (fmt is null)
         {
@@ -4396,11 +4427,22 @@ public sealed class RdlConverter
             string BorderStyle(byte code) => borderOnlyWithValue && valueExpr is ['=', ..]
                 ? $"=IIf(Len({valueExpr[1..]}) = 0, \"None\", \"{RdlBorderStyle(code)}\")"
                 : RdlBorderStyle(code);
+            // A Line Style formula's constant, the same codes, decides an edge record by record;
+            // one that gives nothing leaves the edge as the object has it. A statement rules
+            // its total lines above and below by the row's data.
+            string? ByFormula(string? formula, byte own) =>
+                formula is not null && TranspileSectionFormula(formula, "LineStyle") is ['=', .. var e]
+                && !ContainsRecordFunction(e)
+                    ? $"=IIf(IsNothing({e}), \"{(own == 0 ? "None" : RdlBorderStyle(own))}\", "
+                      + $"Choose(CInt({e}) + 1, \"None\", \"Solid\", \"Double\", \"Dashed\", \"Dotted\"))"
+                    : null;
             w.WriteStartElement("BorderStyle", RdlNs);
             if (fmt.BorderLeft != 0) w.WriteElementString("Left", RdlNs, BorderStyle(fmt.BorderLeft));
             if (fmt.BorderRight != 0) w.WriteElementString("Right", RdlNs, BorderStyle(fmt.BorderRight));
-            if (fmt.BorderTop != 0) w.WriteElementString("Top", RdlNs, BorderStyle(fmt.BorderTop));
-            if (fmt.BorderBottom != 0) w.WriteElementString("Bottom", RdlNs, BorderStyle(fmt.BorderBottom));
+            if (ByFormula(fmt.BorderTopFormula, fmt.BorderTop) is { } top) w.WriteElementString("Top", RdlNs, top);
+            else if (fmt.BorderTop != 0) w.WriteElementString("Top", RdlNs, BorderStyle(fmt.BorderTop));
+            if (ByFormula(fmt.BorderBottomFormula, fmt.BorderBottom) is { } bottom) w.WriteElementString("Bottom", RdlNs, bottom);
+            else if (fmt.BorderBottom != 0) w.WriteElementString("Bottom", RdlNs, BorderStyle(fmt.BorderBottom));
             w.WriteEndElement();
             // In the border's own colour: Crystal draws a text object's white bottom border as
             // white, which shows nothing on the page. In the default black, an invoice's empty
@@ -4430,13 +4472,31 @@ public sealed class RdlConverter
             w.WriteElementString("FontFamily", RdlNs, fmt.FontName);
         if (fmt.FontSize.HasValue)
             w.WriteElementString("FontSize", RdlNs,
-                $"{EmPointsFor(fmt.FontName, fmt.FontSize.Value, fmt.Bold, fmt.Italic):0.###}pt");
+                BySize(f => $"{EmPointsFor(f.FontName, f.FontSize!.Value, f.Bold, f.Italic):0.###}pt")
+                ?? $"{EmPointsFor(fmt.FontName, fmt.FontSize.Value, fmt.Bold, fmt.Italic):0.###}pt");
         if (lineHeight is not null)
-            w.WriteElementString("LineHeight", RdlNs, lineHeight);
-        if (fmt.Bold)
-            w.WriteElementString("FontWeight", RdlNs, "Bold");
-        if (fmt.Italic)
-            w.WriteElementString("FontStyle", RdlNs, "Italic");
+            w.WriteElementString("LineHeight", RdlNs, BySize(f => Layout(f).LineHeight) ?? lineHeight);
+        // A Font Style formula's constant decides the weight and slant record by record:
+        // crBold is 1 and crBoldItalic 3, crItalic 2. One that gives nothing leaves the
+        // object's own.
+        string? style = fmt.FontStyleFormula is { } styleFormula
+            && TranspileSectionFormula(styleFormula, "FontStyle") is ['=', .. var st] && !ContainsRecordFunction(st)
+            ? st : null;
+        if (style is not null)
+        {
+            string ownWeight = fmt.Bold ? "Bold" : "Normal", ownSlant = fmt.Italic ? "Italic" : "Normal";
+            w.WriteElementString("FontWeight", RdlNs,
+                $"=IIf(IsNothing({style}), \"{ownWeight}\", IIf(({style}) = 1 Or ({style}) = 3, \"Bold\", \"Normal\"))");
+            w.WriteElementString("FontStyle", RdlNs,
+                $"=IIf(IsNothing({style}), \"{ownSlant}\", IIf(({style}) = 2 Or ({style}) = 3, \"Italic\", \"Normal\"))");
+        }
+        else
+        {
+            if (fmt.Bold)
+                w.WriteElementString("FontWeight", RdlNs, "Bold");
+            if (fmt.Italic)
+                w.WriteElementString("FontStyle", RdlNs, "Italic");
+        }
         if (fmt.Underline)
             w.WriteElementString("TextDecoration", RdlNs, "Underline");
         if (fmt.FormatString is not null)
@@ -5111,9 +5171,12 @@ public sealed class RdlConverter
     // sets its lines at, or the engine's own for a family without one (its ascent, descent and
     // line gap, taken at Arial's); null for no limit. The baseline drop that pads its top
     // comes off its bottom, so it takes no room.
+    //
+    // A size set by a Font Size formula leaves no one height for the limit: the box grows as it
+    // did. A statement's one-line descriptions grow their rows to a 17pt line in Crystal.
     private int? LineLimitTwips(ObjectFormat? fmt)
     {
-        if (fmt is not { MaxLines: > 0, FontSize: double size })
+        if (fmt is not { MaxLines: > 0, FontSize: double size } || fmt.FontSizeFormula is not null)
             return null;
         double pitch = (LinePitchPoints(fmt, size)
                         ?? EmPointsFor(fmt.FontName, size, fmt.Bold, fmt.Italic) * (1854 + 434 + 67) / 2048.0)

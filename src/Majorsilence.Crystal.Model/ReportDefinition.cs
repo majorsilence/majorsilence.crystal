@@ -138,7 +138,8 @@ public sealed class ReportDefinition
                 section.NewPageAfterRecordsFormula, section.BackColorFormula]);
         foreach (var o in objects)
         {
-            texts.Add(o.SuppressFormula);
+            texts.AddRange([o.SuppressFormula, o.Format.FontSizeFormula, o.Format.FontStyleFormula,
+                o.Format.BorderTopFormula, o.Format.BorderBottomFormula]);
             if (o is FieldObject field) names.Add(field.FieldName);
             if (o is TextObject text) texts.Add(text.Text);
             if (o is SubreportObject sub) names.AddRange(sub.Links.Values);
