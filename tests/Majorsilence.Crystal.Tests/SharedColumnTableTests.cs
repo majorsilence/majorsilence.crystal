@@ -81,4 +81,24 @@ public class SharedColumnTableTests
 
         Assert.That(fields.Select(f => f.TableName), Is.EqualTo(new[] { "Header", "" }));
     }
+
+    // A letter's "Account: {Listing.Code}", a column the listing and the balances share and
+    // placed nowhere else: the embedded field takes the listing's table, as Crystal prints it.
+    [Test]
+    public void AFieldEmbeddedInATextObject_GivesItsTableToAFieldOfTheColumn()
+    {
+        var fields = new List<DatabaseField>
+        {
+            new() { Name = "Code", ColumnName = "Code" },
+            new() { Name = "Amount", ColumnName = "Amount", TableName = "Balances" },
+        };
+        var text = new Majorsilence.Crystal.Model.Objects.TextObject
+        {
+            Name = "Text1", Text = "Account: {Listing.Code}", Bounds = new(0, 0, 2000, 240),
+        };
+
+        RptParser.BackfillTableNamesFromSectionFormulas(fields, RptParser.TableNamingTexts([], [text]));
+
+        Assert.That(fields[0].TableName, Is.EqualTo("Listing"));
+    }
 }

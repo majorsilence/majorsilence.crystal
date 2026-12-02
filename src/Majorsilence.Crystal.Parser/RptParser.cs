@@ -651,7 +651,8 @@ public sealed partial class RptParser
             }
             i++;
         }
-        BackfillTableNamesFromSectionFormulas(report.Fields.OfType<DatabaseField>().ToList(), report.FormulaTexts.Values);
+        BackfillTableNamesFromSectionFormulas(report.Fields.OfType<DatabaseField>().ToList(),
+            TableNamingTexts(report.FormulaTexts.Values, report.Sections.SelectMany(s => s.Objects)));
 
         return report;
     }
@@ -1348,9 +1349,15 @@ public sealed partial class RptParser
     }
 
     // A column named with its table only in a section's or an object's formula (a suppress
-    // condition that tests one table's code against another's) takes its table from there.
-    // Read after the sections, so that a field object placed on the page, which names its
-    // table too, comes first.
+    // condition that tests one table's code against another's), or in a field embedded in a
+    // text object ("Account: {Listing.Code}"), takes its table from there. Read after the
+    // sections, so that a field object placed on the page, which names its table too, comes
+    // first. Crystal prints the embedded field from its table: a letter's account number,
+    // its column shared by two tables and placed nowhere else, printed empty here.
+    internal static IEnumerable<string?> TableNamingTexts(IEnumerable<string?> formulaTexts,
+        IEnumerable<Model.Objects.ReportObject> objects) =>
+        formulaTexts.Concat(objects.OfType<Model.Objects.TextObject>().Select(t => t.Text));
+
     internal static void BackfillTableNamesFromSectionFormulas(List<DatabaseField> dbFields, IEnumerable<string?> formulaTexts)
     {
         foreach (var text in formulaTexts)

@@ -16,6 +16,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A field embedded in a text object prints from the table the text names.** A column two
+  tables share, named with its table only inside a text object ("Account: {Listing.Code}"),
+  was left without a table, so the field read a column the data does not hold and a letter's
+  account number printed empty.
+
 - **Empty paragraphs at the start of a text object print as blank lines, as in Crystal.**
   They were dropped, so a column of names typed after three empty lines printed three lines
   higher than Crystal prints it.
