@@ -638,7 +638,7 @@ public class RptParserTests
     // PDF has a space glyph after "1101" and after "$14.50" alike.
     [TestCase("Product_ID", "0\"\u00A0\";(0)", TestName =
         "RptParser_FormatFlagOff_DropsBothTheSymbolAndTheGrouping")]
-    [TestCase("Price__SRP_", "\"$\"#,##0.00\"\u00A0\";\"$\"(#,##0.00)", TestName =
+    [TestCase("Price__SRP_", "\"$\"#,##0.00\"\u00A0\";(\"$\"#,##0.00)", TestName =
         "RptParser_FormatFlagOn_KeepsBothTheSymbolAndTheGrouping")]
     public void RptParser_NumericFormatFlag_DecidesSymbolAndGrouping(string field, string expected)
     {
@@ -686,7 +686,7 @@ public class RptParserTests
     // condition: Orders5-150's amount is bracketed; SalesByCustomer-Grouped's is on the
     // machine's formats, whose negative is "-$53.90"; CustomFunctions' ORDER_ID is on its
     // own formats with a leading minus, which leaves no room.
-    [TestCase("benbrahim777__Orders5-150", "Order Amount", "\"$\"#,##0.00\"\u00A0\";\"$\"(#,##0.00)",
+    [TestCase("benbrahim777__Orders5-150", "Order Amount", "\"$\"#,##0.00\"\u00A0\";(\"$\"#,##0.00)",
         TestName = "RptParser_OwnCurrencyFormat_EndsInASpace")]
     [TestCase("benbrahim777__SalesByCustomer-Grouped", "Order Amount", "\"$\"#,##0.00",
         TestName = "RptParser_MachineCurrencyFormat_EndsInNoSpace")]

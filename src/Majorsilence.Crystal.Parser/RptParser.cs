@@ -3777,9 +3777,10 @@ public sealed partial class RptParser
     ///              decimal places in all but 7 of 152,816 private records, and is not read
     ///   data[10] = the currency symbol: 0 none, 1 fixed, 2 floating
     ///   data[12] = one currency symbol per page
-    ///   data[13] = where the symbol goes: 0 leading inside the negative sign ("($1)"),
-    ///              1 leading outside ("$(1)"), 2 trailing inside ("(1$)"), 3 trailing
-    ///              outside ("(1)$")
+    ///   data[13] = where the symbol goes, and whether the negative sign goes inside it (next
+    ///              to the number) or outside it: 0 leading, sign inside ("$(1)", "$-1"),
+    ///              1 leading, sign outside ("($1)", "-$1"), 2 trailing, sign inside
+    ///              ("(1)$", "1-$"), 3 trailing, sign outside ("(1$)", "1$-")
     ///   from data[14], each a big-endian Int32 length and that many bytes, null-terminated:
     ///              the thousands separator, the decimal separator and the currency symbol;
     ///              then six bytes whose last is "reverse sign for display", set in none of
@@ -3866,9 +3867,13 @@ public sealed partial class RptParser
         // specifier; the symbol carries its own spacing ("kr. ").
         static string Quoted(string text) => "\"" + text.Replace("\"", string.Empty) + "\"";
         bool showSymbol = n.Symbol != 0 && n.Currency.Length > 0;
-        // The machine's formats put the sign before the symbol, as Windows' "-$53.90" does.
-        int position = machineFormats ? 0 : n.SymbolPosition;
-        bool leading = position is 0 or 1, inside = position is 0 or 2;
+        // "Inside" and "outside" are the negative sign's place against the symbol: with the
+        // sign inside, Crystal prints "$-4,258.03" and "$(4,258.03)", the symbol outermost;
+        // with it outside, "-$4,258.03" and "($4,258.03)". The runtime prints so for each of
+        // the four positions with each negative format, for a Number and a Currency value.
+        // The machine's formats put the sign outside, as Windows' "-$53.90" does.
+        int position = machineFormats ? 1 : n.SymbolPosition;
+        bool leading = position is 0 or 1, signOutside = position is 1 or 3;
         string symbol = Quoted(n.Currency);
         string WithSymbol(string body) => leading ? symbol + body : body + symbol;
 
@@ -3876,7 +3881,7 @@ public sealed partial class RptParser
         string room = reserveRoom && negative is 2 or 3 && !(showSymbol && !leading) ? "\"\u00A0\"" : string.Empty;
 
         string positive = showSymbol ? WithSymbol(number) : number;
-        string inner = showSymbol && inside ? WithSymbol(number) : number;
+        string inner = showSymbol && signOutside ? WithSymbol(number) : number;
         string signed = negative switch
         {
             1 => "-" + inner,
@@ -3884,7 +3889,7 @@ public sealed partial class RptParser
             3 => "(" + inner + ")",
             _ => inner,
         };
-        string negativeSection = showSymbol && !inside ? WithSymbol(signed) : signed;
+        string negativeSection = showSymbol && !signOutside ? WithSymbol(signed) : signed;
         string? zeroSection = n.SuppressZero ? "\"\""
             : n.ZeroText is { } zero ? Quoted(zero) + room
             : null;

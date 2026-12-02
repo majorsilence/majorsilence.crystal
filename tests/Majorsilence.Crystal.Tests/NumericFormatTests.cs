@@ -27,19 +27,54 @@ public class NumericFormatTests
         value.ToString(RptParser.BuildNumericFormat(record, machineFormats, reserveRoom),
             CultureInfo.GetCultureInfo("en-US"));
 
-    // Bracketed, with the symbol floating outside the brackets: Price (SRP)'s format.
+    // Bracketed, with the brackets outside the floating symbol: Price (SRP)'s format, whose
+    // negative the runtime prints "($4,258.03)".
     [TestCase(14.5, "$14.50" + Nbsp)]
-    [TestCase(-14.5, "$(14.50)")]
+    [TestCase(-14.5, "($14.50)")]
     [TestCase(0.0, "$0.00" + Nbsp)]
     public void Bracketed_LeavesRoomForTheBracket(double value, string expected) =>
         Assert.That(Print(Record(negative: 3, symbol: 2, position: 1), value), Is.EqualTo(expected));
+
+    // The position says where the symbol goes and whether the sign is inside it, next to the
+    // number, or outside it. Each is what the runtime prints for -4,258.03 with that position
+    // and negative format, the symbol floating.
+    [TestCase(1, 0, "$-4,258.03")]
+    [TestCase(1, 1, "-$4,258.03")]
+    [TestCase(1, 2, "-4,258.03$")]
+    [TestCase(1, 3, "-4,258.03$")]
+    [TestCase(2, 0, "$4,258.03-")]
+    [TestCase(2, 1, "$4,258.03-")]
+    [TestCase(2, 2, "4,258.03-$")]
+    [TestCase(2, 3, "4,258.03$-")]
+    [TestCase(3, 0, "$(4,258.03)")]
+    [TestCase(3, 1, "($4,258.03)")]
+    [TestCase(3, 2, "(4,258.03)$")]
+    [TestCase(3, 3, "(4,258.03$)")]
+    public void SymbolPosition_PlacesTheSignInsideOrOutsideTheSymbol(int negative, int position, string expected) =>
+        Assert.That(Print(Record(negative: negative, symbol: 2, position: position), -4258.03),
+            Is.EqualTo(expected));
+
+    // The public price list's Price (SRP) holds position 1, and the runtime prints its
+    // negative with the brackets outside the symbol.
+    [Test]
+    public void PriceList_NegativePrice_HasTheBracketsOutsideTheSymbol()
+    {
+        string path = Path.GetFullPath("../../../../rpt-corpus/benbrahim777__ProductPriceList.rpt",
+            AppContext.BaseDirectory);
+        Assume.That(File.Exists(path), Is.True, "Corpus file not found — run scripts/download-test-rpts.sh");
+
+        var field = RptParser.Parse(path).Report!.Sections.SelectMany(s => s.Objects)
+            .OfType<Majorsilence.Crystal.Model.Objects.FieldObject>().Single(o => o.Name == "PriceSRP1");
+        Assert.That((-4258.03).ToString(field.Format!.FormatString, CultureInfo.GetCultureInfo("en-US")),
+            Is.EqualTo("($4,258.03)"));
+    }
 
     // A leading minus leaves no room, symbol or none: a receipt's tendered amount ends flush.
     [TestCase(0.0, 2, "$0.00")]
     [TestCase(-53.9, 2, "-$53.90")]
     [TestCase(1234.5, 0, "1,234.50")]
     public void LeadingMinus_LeavesNoRoom(double value, int symbol, string expected) =>
-        Assert.That(Print(Record(negative: 1, symbol: symbol), value), Is.EqualTo(expected));
+        Assert.That(Print(Record(negative: 1, symbol: symbol, position: 1), value), Is.EqualTo(expected));
 
     [TestCase(3.0, "3.00" + Nbsp)]
     [TestCase(-3.0, "3.00-")]
@@ -48,8 +83,8 @@ public class NumericFormatTests
 
     // A symbol after the number takes the place the bracket would have had.
     [TestCase(3, 3.0, "3$")]
-    [TestCase(3, -3.0, "(3)$")]
-    [TestCase(2, -3.0, "(3$)")]
+    [TestCase(2, -3.0, "(3)$")]
+    [TestCase(3, -3.0, "(3$)")]
     public void TrailingSymbol_TakesTheBracketsPlace(int position, double value, string expected) =>
         Assert.That(Print(Record(negative: 3, symbol: 2, position: position, decimals: 0), value),
             Is.EqualTo(expected));

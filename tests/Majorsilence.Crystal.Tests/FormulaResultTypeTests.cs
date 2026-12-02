@@ -90,7 +90,7 @@ public class FormulaResultTypeTests
     [Test]
     public void ANumericFormula_GetsItsObjectsNumericFormat() =>
         Assert.That(FormatOf("benbrahim777__TenPct-DiscountDays", "@TenPct"),
-            Is.EqualTo("\"$\"#,##0.00\"\u00A0\";\"$\"(#,##0.00)"));
+            Is.EqualTo("\"$\"#,##0.00\"\u00A0\";(\"$\"#,##0.00)"));
 
     // Its record stores "kr. " and says not to show it; Crystal prints "341.326,67". It
     // also says to print a negative with no sign at all.

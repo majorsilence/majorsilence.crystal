@@ -16,6 +16,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A negative amount with a currency symbol puts its sign where Crystal does.** A format
+  whose sign goes inside the symbol prints "$-4,258.03" and "$(4,258.03)", one whose sign
+  goes outside "-$4,258.03" and "($4,258.03)". The format record's symbol position was read
+  the other way round, so every negative with a symbol had its sign on the wrong side of it;
+  the runtime prints all four positions with each negative format as now written.
+
 - **A field embedded in a text object prints from the table the text names.** A column two
   tables share, named with its table only inside a text object ("Account: {Listing.Code}"),
   was left without a table, so the field read a column the data does not hold and a letter's
