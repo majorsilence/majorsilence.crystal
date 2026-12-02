@@ -14,6 +14,16 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
   and GC pauses. It never runs with the suite; BACKLOG.md has the first numbers and how to
   rerun it.
 
+**Fixed**
+
+- **A formula that pads a string with a While loop prints what Crystal prints** (#19): a
+  time kept as hours and minutes, `while Length(t) < 4 do t := '0' + t`, prints "09:30" for
+  930 as the Crystal runtime does. Every loop made a formula give up and print nothing, and
+  so did a variable declared inside one branch of an "if", even where it was used only
+  there. A loop adding one character until a fixed length now reads as the padding it
+  amounts to, and a variable declared in a branch is dropped after it. 39 formulas in 11
+  public reports print where they printed nothing; nothing changes in the other corpora.
+
 ## v0.5.0
 
 **Fixed**

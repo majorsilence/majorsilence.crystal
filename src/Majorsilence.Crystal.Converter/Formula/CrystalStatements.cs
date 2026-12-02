@@ -17,7 +17,8 @@ namespace Majorsilence.Crystal.Converter.Formula;
 /// It gives up, and the formula keeps its empty value, when the formula:
 /// - reads a variable that is not Local before writing it, the value then being whatever an
 ///   earlier evaluation left (see PrintTimeVariables for the case of that which is handled);
-/// - loops (For, While, Do), uses arrays, or uses Select as a statement;
+/// - loops (For, Do, and While other than a string padded to a fixed length), uses arrays,
+///   or uses Select as a statement;
 /// - uses a Date, DateTime or Time variable before assigning it (their defaults have no
 ///   expression here);
 /// - ends in an "if" with no else, or grows past a size worth emitting.
@@ -169,8 +170,9 @@ internal static class CrystalStatements
                 var elseEnv = new Dictionary<string, Variable>(env, StringComparer.OrdinalIgnoreCase);
                 string? thenValue = Run(i.Then, thenEnv);
                 string? elseValue = i.Else is null ? null : Run(i.Else, elseEnv);
-                // A variable first declared inside a branch has no value on the other path.
-                if (thenEnv.Keys.Concat(elseEnv.Keys).Any(k => !env.ContainsKey(k))) throw new GiveUp();
+                // A variable first declared inside a branch has no value on the other path, so
+                // it is not carried past the "if": a read of it after this gives up (it is
+                // declared, and holds nothing here), and the branch's own value stands.
                 foreach (var name in env.Keys.ToList())
                 {
                     string? a = thenEnv[name].Value, b = elseEnv[name].Value;
@@ -365,7 +367,8 @@ internal static class CrystalStatements
         {
             var t = Peek();
             if (t is null) return null;
-            foreach (var word in new[] { "For", "While", "Do", "ReDim", "Exit" })
+            if (IsWord(t, "While")) return WhileStatement();
+            foreach (var word in new[] { "For", "Do", "ReDim", "Exit" })
                 if (IsWord(t, word)) throw new GiveUp();
             // When to evaluate, not what: no value of its own.
             if (IsWord(t, "WhilePrintingRecords") || IsWord(t, "WhileReadingRecords") || IsWord(t, "BeforeReadingRecords"))
@@ -438,6 +441,55 @@ internal static class CrystalStatements
                 return expr.Count == 0 ? null : new Expr(expr);
             }
             return new If(condition, thenBlock, elseBlock);
+        }
+
+        // "while c do S". The one loop followed is a string padded to a fixed length, one
+        // character at a time: "while Length(t) < 4 do t := '0' + t" (or "t := t + '0'").
+        // Each pass adds one character and the loop stops at N, so it runs N - Length(t)
+        // times when t is shorter and not at all otherwise, which is
+        // "if Length(t) < 4 then t := Left('0000', 4 - Length(t)) + t". The Crystal runtime
+        // prints 930 padded that way as "0930", 5 as "0005", and leaves 12345 as it is. Any
+        // other loop gives up.
+        private Stmt WhileStatement()
+        {
+            _pos++;
+            var condition = ReadUntilWord("Do");
+            if (condition is null) throw new GiveUp();
+            _pos++; // Do
+            if (Branch(out _) is not [Assign body]) throw new GiveUp();
+
+            var c = condition;
+            while (c.Count > 2 && c[0].Text == "(" && c[^1].Text == ")") c = c[1..^1];
+            if (c is not [{ Kind: Kind.Ident } length, { Text: "(" }, { Kind: Kind.Ident } name, { Text: ")" },
+                    { Text: "<" }, { Kind: Kind.Number } limit]
+                || !(IsWord(length, "Length") || IsWord(length, "Len"))
+                || !name.Text.Equals(body.Name, StringComparison.OrdinalIgnoreCase)
+                || !int.TryParse(limit.Text, out int n) || n < 1 || n > 1000)
+                throw new GiveUp();
+
+            bool prepend;
+            Token piece;
+            if (body.Value is [{ Kind: Kind.Str } p1, { Text: "+" or "&" }, { Kind: Kind.Ident } v1]
+                && v1.Text.Equals(body.Name, StringComparison.OrdinalIgnoreCase))
+                (prepend, piece) = (true, p1);
+            else if (body.Value is [{ Kind: Kind.Ident } v2, { Text: "+" or "&" }, { Kind: Kind.Str } p2]
+                     && v2.Text.Equals(body.Name, StringComparison.OrdinalIgnoreCase))
+                (prepend, piece) = (false, p2);
+            else throw new GiveUp();
+            // One character, not a quote: the padding is that character repeated.
+            if (piece.Text.Length != 3 || piece.Text[1] == piece.Text[0]) throw new GiveUp();
+
+            var pad = new List<Token>
+            {
+                new(Kind.Ident, "Left"), new(Kind.Op, "("),
+                new(Kind.Str, piece.Text[0] + new string(piece.Text[1], n) + piece.Text[0]), new(Kind.Op, ","),
+                new(Kind.Number, limit.Text), new(Kind.Op, "-"),
+                new(Kind.Ident, "Length"), new(Kind.Op, "("), name, new(Kind.Op, ")"), new(Kind.Op, ")"),
+            };
+            var padded = prepend
+                ? pad.Concat([new Token(Kind.Op, "+"), name]).ToList()
+                : new List<Token> { name, new(Kind.Op, "+") }.Concat(pad).ToList();
+            return new If(condition, [new Assign(body.Name, padded)], null);
         }
 
         // A branch: a bracketed block of statements, or one statement.

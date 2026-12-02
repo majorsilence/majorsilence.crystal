@@ -73,4 +73,81 @@ public class StatementFormulaTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    // A time kept as a number of hours and minutes (930 for half past nine), padded to four
+    // digits by a While loop and printed with a colon; the same inside a branch, its variable
+    // declared there; and a string padded on the right. The Crystal runtime, given these
+    // loops, pads 930 to "0930" ("09:30" with the colon), 5 to "0005", leaves 12345 as it is,
+    // and pads "ab" to six with stars as "ab****". All three printed nothing before: a loop
+    // gave up.
+    private const string PaddedTime = """
+        stringvar timeString := ToText({T.Time}, '#');
+        while(Length(timeString) < 4) do timeString := '0'+timeString;
+        timeString[1]+timeString[2]+':'+timeString[3]+timeString[4];
+        """;
+
+    private const string PaddedInABranch = """
+        IF({T.Flag} = 'Y') THEN
+        (
+            stringvar timeString := ToText({T.Time}, '#');
+            while(Length(timeString) < 4) do timeString := '0'+timeString;
+            'at ' + timeString;
+        )
+        ELSE
+        '--:--'
+        """;
+
+    private const string PaddedRight = """
+        Local StringVar s := {T.Code};
+        while Length(s) < 6 do s := s + '*';
+        s
+        """;
+
+    [Test]
+    public async Task AStringPaddedByAWhileLoop_Prints()
+    {
+        var report = new ReportDefinition
+        {
+            ReportTitle = "Padded",
+            Fields = [
+                new DatabaseField { Name = "Time", ColumnName = "Time", TableName = "T", DataType = "Int32" },
+                new DatabaseField { Name = "Flag", ColumnName = "Flag", TableName = "T", DataType = "String" },
+                new DatabaseField { Name = "Code", ColumnName = "Code", TableName = "T", DataType = "String" },
+                new FormulaField { Name = "Clock", FormulaText = PaddedTime, ResultType = "String" },
+                new FormulaField { Name = "Branch", FormulaText = PaddedInABranch, ResultType = "String" },
+                new FormulaField { Name = "Stars", FormulaText = PaddedRight, ResultType = "String" }],
+            Sections = [
+                new Section { Type = SectionType.Details, HeightTwips = 240, Objects = [
+                    new FieldObject { Name = "ClockField", FieldName = "@Clock", Bounds = new(0, 0, 1440, 240) },
+                    new FieldObject { Name = "BranchField", FieldName = "@Branch", Bounds = new(1440, 0, 1440, 240) },
+                    new FieldObject { Name = "StarsField", FieldName = "@Stars", Bounds = new(2880, 0, 1440, 240) }] }]
+        };
+        var t = new DataTable();
+        t.Columns.Add("Time", typeof(int));
+        t.Columns.Add("Flag", typeof(string));
+        t.Columns.Add("Code", typeof(string));
+        t.Rows.Add(930, "Y", "ab");
+        t.Rows.Add(5, "N", "abcdef");
+        t.Rows.Add(12345, "Y", "abcdefgh");
+
+        string dir = Path.Combine(Path.GetTempPath(), "stmtformula-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var engine = await ReportEngine.LoadAsync(report, new RuntimeOverrides { Data = t }, dir, []);
+            using var pages = await engine.BuildPages();
+            var printed = pages.Cast<Page>().SelectMany(p => p.Cast<PageItem>()).OfType<PageText>().Select(x => x.Text).ToList();
+
+            Assert.That(printed, Is.SupersetOf(new[]
+            {
+                "09:30", "00:05", "12:34",
+                "at 0930", "--:--", "at 12345",
+                "ab****", "abcdef", "abcdefgh",
+            }), string.Join(" | ", printed));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }
