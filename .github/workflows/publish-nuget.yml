@@ -62,11 +62,19 @@ jobs:
         with:
           user: ${{ vars.NUGET_USER }}
 
+      # The CLI tool package carries the engine's native libraries for two target frameworks
+      # and runs to tens of megabytes; the default 300-second push timeout cancelled it twice.
+      # The libraries go first, so a slow CLI push can never leave a library on nuget.org
+      # whose dependency (Majorsilence.Crystal.Model) did not make it.
+      # --skip-duplicate lets a re-run carry on past the packages that already went up.
       - name: Push to nuget.org
         shell: bash
         run: |
           set -euo pipefail
-          dotnet nuget push "nupkg/*.nupkg" \
-            --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" \
-            --source https://api.nuget.org/v3/index.json \
-            --skip-duplicate
+          for pkg in $(ls nupkg/*.nupkg | grep -v '/Majorsilence\.Crystal\.Cli\.') nupkg/Majorsilence.Crystal.Cli.*.nupkg; do
+            dotnet nuget push "$pkg" \
+              --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" \
+              --source https://api.nuget.org/v3/index.json \
+              --timeout 1800 \
+              --skip-duplicate
+          done
