@@ -3864,7 +3864,8 @@ public sealed class RdlConverter
             case TextObject text:
                 // Same leading-"=" hazard as in ResolveTextWithFieldRefs.
                 WriteTableCell(w, text.Text.StartsWith('=') || text.Text.Contains('\n') ? $"={QuoteLiteral(text.Text)}" : text.Text,
-                    text.Format, lineBreak: TableCellLineBreak(text, report, cellWidthTwips),
+                    text.Format, inset: QueuedCellInset(text), boxHeightTwips: text.Bounds.Height,
+                    lineBreak: TableCellLineBreak(text, report, cellWidthTwips),
                     oneLine: PrintsOnOneLine(text, report));
                 return true;
             case ChartObject chart:
@@ -3875,6 +3876,7 @@ public sealed class RdlConverter
                 for (int gi = 0; gi < report.Groups.Count; gi++)
                     groupNames[$"Group #{gi + 1} Name"] = GroupNameExpression(report.Groups[gi]);
                 WriteTableCell(w, PlacedFieldValue(fo, report, BuildKnownFieldsMap(report), groupNames, BuildParameterMap(report)), fo.Format,
+                    inset: QueuedCellInset(fo), boxHeightTwips: fo.Bounds.Height,
                     lineBreak: TableCellLineBreak(fo, report, cellWidthTwips),
                     oneLine: PrintsOnOneLine(fo, report));
                 return true;
@@ -3882,6 +3884,12 @@ public sealed class RdlConverter
                 return false;
         }
     }
+
+    // A queued object prints at its own depth in its band, as the band's other cells do: a
+    // statement's "Total" label and the group's name, drawn 120 twips down the footer, print
+    // level with the totals beside them in Crystal, where the cell set them at the row's top.
+    // The row is as tall as the band, so the object's top is its depth in the cell.
+    private static CellInset QueuedCellInset(ReportObject obj) => new(0, 0, Math.Max(0, obj.Bounds.Top), 0);
 
     /// <summary>
     /// What a placed field object shows, resolved the way the free-form layout always has:

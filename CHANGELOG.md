@@ -16,6 +16,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A label or field a group band's own cells do not hold prints at its depth in the band, as
+  Crystal prints it.** Such an object was written into a spare cell of the band's row at the
+  row's top, so a statement's "Total" and the group's name, drawn 120 twips down the footer,
+  printed 6pt above the totals beside them. The cell now sets the object at its own top.
+
 - **A date plus or minus a number prints the date that many days on or back, as Crystal
   prints it.** A formula such as a notice date plus 60 days was written as the date plus the
   number, which the engine cannot add, so the field printed blank; it is now written as
