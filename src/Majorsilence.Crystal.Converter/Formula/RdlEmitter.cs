@@ -562,6 +562,9 @@ public static class RdlEmitter
             if (opStr is "\\" or "MOD")
                 return $"({RoundHalfAwayFromZero(left, "0")} {op} {RoundHalfAwayFromZero(right, "0")})";
 
+            if (opStr is "+" or "-" && DateArithmetic(node.ChildNodes[0], opStr, node.ChildNodes[2], left, right) is { } dated)
+                return dated;
+
             // Crystal compares strings as if the shorter were padded with spaces: "ab" = "ab   "
             // and "" = " " are true, and "a" < "a " is not. So a comparison with a string on
             // either side ignores trailing spaces: a literal loses its own here, anything else
@@ -638,6 +641,38 @@ public static class RdlEmitter
         if (n == 1) return EmitNode(node.ChildNodes[0]);
 
         return string.Join(" ", node.ChildNodes.Select(EmitNode));
+    }
+
+    // A date plus or minus a number is the date that many days on or back: Crystal prints a
+    // notice's date of 19 November 2024 plus 60 as January 18, 2025. The engine cannot add a
+    // number to a date, and the field printed blank, so it is written as DateAdd. A number
+    // plus a date is the same; a date minus a date stays a number of days.
+    private static string? DateArithmetic(ParseTreeNode leftNode, string op, ParseTreeNode rightNode,
+        string left, string right)
+    {
+        if (IsDate(leftNode) && InferKind(rightNode) == ValueKind.Number)
+            return $"DateAdd(\"d\", {(op == "-" ? $"-({right})" : right)}, {left})";
+        if (op == "+" && IsDate(rightNode) && InferKind(leftNode) == ValueKind.Number)
+            return $"DateAdd(\"d\", {left}, {right})";
+        return null;
+    }
+
+    private static readonly HashSet<string> DateFunctions = new(StringComparer.OrdinalIgnoreCase)
+        { "CurrentDate", "CurrentDateTime", "Date", "DateTime", "CDate", "CDateTime", "DateSerial", "DateValue", "DateAdd" };
+
+    // Whether a node is a date or a date and time: a field the report types so, or a call
+    // that makes one.
+    private static bool IsDate(ParseTreeNode node)
+    {
+        while (node.ChildNodes.Count == 1 && node.Term.Name == CrystalFormulaGrammar.ExprRule)
+            node = node.ChildNodes[0];
+        return node.Term.Name switch
+        {
+            CrystalFormulaGrammar.FieldRefTerm => FormulaTranspiler.DateReference is { } date
+                && date(node.Token.ValueString.Trim().TrimStart('{').TrimEnd('}').Trim()),
+            CrystalFormulaGrammar.FuncCallRule => DateFunctions.Contains(node.ChildNodes[0].Token?.ValueString ?? ""),
+            _ => false,
+        };
     }
 
     // Where the report's "Database Server is Case-Insensitive" option is on (it is in nearly
@@ -880,6 +915,10 @@ public static class RdlEmitter
             string op = node.ChildNodes[1].Token?.ValueString ?? node.ChildNodes[1].Term.Name;
             if (BooleanOps.Contains(op)) return ValueKind.Boolean;
             if (op == "&") return ValueKind.String;
+            // A date moved by a number of days is a date (see DateArithmetic).
+            if (op == "+" && (IsDate(node.ChildNodes[0]) || IsDate(node.ChildNodes[2]))
+                || op == "-" && IsDate(node.ChildNodes[0]) && !IsDate(node.ChildNodes[2]))
+                return ValueKind.Unknown;
             if (op == "+")
             {
                 var l = InferKind(node.ChildNodes[0]);

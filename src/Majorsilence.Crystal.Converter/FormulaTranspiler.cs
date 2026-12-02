@@ -671,6 +671,12 @@ public static class FormulaTranspiler
     /// </summary>
     [ThreadStatic] internal static Func<string, bool>? NumericReference;
 
+    /// <summary>
+    /// Whether a "Table.Column", "@Formula" or "?Parameter" is a date or a date and time; set
+    /// for the length of one conversion, null outside one (see RdlEmitter.DateArithmetic).
+    /// </summary>
+    [ThreadStatic] internal static Func<string, bool>? DateReference;
+
     /// <summary>The DataSet field a database column is read from.</summary>
     internal static string ColumnFieldName(string column, string? table = null)
     {

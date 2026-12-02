@@ -16,6 +16,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A date plus or minus a number prints the date that many days on or back, as Crystal
+  prints it.** A formula such as a notice date plus 60 days was written as the date plus the
+  number, which the engine cannot add, so the field printed blank; it is now written as
+  DateAdd. A date minus a date is still a number of days.
+
 - **A negative amount with a currency symbol puts its sign where Crystal does.** A format
   whose sign goes inside the symbol prints "$-4,258.03" and "$(4,258.03)", one whose sign
   goes outside "-$4,258.03" and "($4,258.03)". The format record's symbol position was read

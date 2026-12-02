@@ -228,6 +228,8 @@ public sealed class RdlConverter
         FormulaTranspiler.NullKeepingColumns = report.ConvertDatabaseNulls ? DatabaseImageFieldNames(report) : null;
         var outerGroupingOnField = FormulaTranspiler.GroupingOnField;
         FormulaTranspiler.GroupingOnField = field => GroupOnField(report, field) is int g ? $"Group{g}" : null;
+        var outerDateReference = FormulaTranspiler.DateReference;
+        FormulaTranspiler.DateReference = DateReferences(report).Contains;
         try
         {
             using var writer = XmlWriter.Create(sb, settings);
@@ -243,6 +245,7 @@ public sealed class RdlConverter
             FormulaTranspiler.CaseInsensitiveStrings = outerCaseInsensitive;
             FormulaTranspiler.NullKeepingColumns = outerNullKeeping;
             FormulaTranspiler.GroupingOnField = outerGroupingOnField;
+            FormulaTranspiler.DateReference = outerDateReference;
         }
         string rdl = ScopeRecordFunctionsInTables(AddTrailingRoom(AddNoRowsPass(sb.ToString())));
         rdl = report.Fields.OfType<DatabaseField>().Any() ? InlineFormulasInPageBands(rdl) : InlineFormulasOutsideDataRegions(rdl);
@@ -8314,6 +8317,21 @@ public sealed class RdlConverter
     private static readonly System.Text.RegularExpressions.Regex FieldChangeTest = new(
         @"^\s*\(?\s*(?:\{(?<a>[^{}]+)\}\s*<>\s*Previous\s*\(\s*\{\k<a>\}\s*\)|Previous\s*\(\s*\{(?<b>[^{}]+)\}\s*\)\s*<>\s*\{\k<b>\})\s*\)?\s*$",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// The report's dates and dates and times, as a formula names them: "Table.Column",
+    /// "@Formula" and "?Parameter" (see RdlEmitter.DateArithmetic).
+    /// </summary>
+    private static HashSet<string> DateReferences(ReportDefinition report) =>
+        report.Fields.Select(f => f switch
+            {
+                DatabaseField db when db.DataType is "DateTime" or "Date" => $"{db.TableName}.{db.ColumnName}",
+                ParameterField p when p.DataType is "DateTime" or "Date" => "?" + p.Name.TrimStart('?'),
+                FormulaField fo when fo.ResultType is "DateTime" or "Date" => "@" + fo.Name.TrimStart('@'),
+                _ => null,
+            })
+            .OfType<string>()
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// The first group, numbered from 1, that starts a new group on each value of a field
