@@ -16,6 +16,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **An object's own Suppress formula hides it in a table, as Crystal leaves it out.** A
+  field or text whose formula is true printed anyway where it was written as a cell of the
+  details' table: a group header or footer laid out in the details' columns, or the
+  details themselves. Only objects placed freely in a section followed the formula, so a
+  statement's header totals meant for one level printed on every header line. The cell is
+  now hidden where the formula is true, and the row keeps its height, as Crystal keeps the
+  object's room.
+
 - **A field prints in the size, weight and rules its Font Size, Font Style and Line Style
   formulas give each record, as Crystal prints it.** The formulas were not read, so a
   statement whose rows carry their own look printed every line at the field's own 8pt,

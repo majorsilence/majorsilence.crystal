@@ -2093,7 +2093,7 @@ public sealed class RdlConverter
                                 WriteTableCell(w, BuildSummaryExpression(ghFo.SummaryFunction, ghField, PercentageScope(ghFo, gi)), ghFo.Format,
                                     frame: ghFoFrame,
                                     lineBreak: TableCellLineBreak(ghFo, report, ghFoFrame is null ? colWidths[ci] : null),
-                                    oneLine: PrintsOnOneLine(ghFo, report));
+                                    oneLine: PrintsOnOneLine(ghFo, report), hidden: CellSuppressed(ghFo, report));
                                 continue;
                             }
                             // A label belonging to this column - the other half of the caption
@@ -2107,7 +2107,7 @@ public sealed class RdlConverter
                                     BuildParameterMap(report)), ghLabel.Format,
                                     frame: ghLabelFrame,
                                     lineBreak: TableCellLineBreak(ghLabel, report, ghLabelFrame is null ? colWidths[ci] : null),
-                                    oneLine: PrintsOnOneLine(ghLabel, report));
+                                    oneLine: PrintsOnOneLine(ghLabel, report), hidden: CellSuppressed(ghLabel, report));
                             }
                             else if (!TryWriteQueuedObjectCell(w, ghExtras, report, consumedExtras, colWidths[ci]))
                             {
@@ -2225,7 +2225,7 @@ public sealed class RdlConverter
                             WriteTableCell(w, cellValue, fo?.Format,
                                 frame: gfFrame,
                                 lineBreak: TableCellLineBreak(fo, report, gfFrame is null ? colWidths[ci] : null),
-                                oneLine: PrintsOnOneLine(fo, report));
+                                oneLine: PrintsOnOneLine(fo, report), hidden: CellSuppressed(fo, report));
                         }
                         for (int ci = columns.Count; ci < totalCols; ci++)
                         {
@@ -2363,13 +2363,14 @@ public sealed class RdlConverter
                 {
                     WriteTableCell(w, cellVal, fo.Format, frame: CellFrameTwips(fo, columnStarts[ci]),
                         lineBreak: TableCellLineBreak(fo, report), oneLine: true,
-                        hidden: DetailDuplicateHidden(fo, cellVal, report));
+                        hidden: EitherHidden(DetailDuplicateHidden(fo, cellVal, report), CellSuppressed(fo, report)));
                     continue;
                 }
                 WriteTableCell(w, cellVal, fo?.Format,
                     inset: new CellInset(0, padRight, padTop, padBottom), boxHeightTwips: fo?.Bounds.Height,
                     lineBreak: ci < colWidths.Count ? TableCellLineBreak(fo, report, colWidths[ci] - padRight) : default,
-                    oneLine: PrintsOnOneLine(fo, report), hidden: DetailDuplicateHidden(fo, cellVal, report));
+                    oneLine: PrintsOnOneLine(fo, report),
+                    hidden: EitherHidden(DetailDuplicateHidden(fo, cellVal, report), CellSuppressed(fo, report)));
             }
             foreach (var img in detailImageObjects)
                 WriteImageTableCell(w, img);
@@ -3866,7 +3867,7 @@ public sealed class RdlConverter
                 WriteTableCell(w, text.Text.StartsWith('=') || text.Text.Contains('\n') ? $"={QuoteLiteral(text.Text)}" : text.Text,
                     text.Format, inset: QueuedCellInset(text), boxHeightTwips: text.Bounds.Height,
                     lineBreak: TableCellLineBreak(text, report, cellWidthTwips),
-                    oneLine: PrintsOnOneLine(text, report));
+                    oneLine: PrintsOnOneLine(text, report), hidden: CellSuppressed(text, report));
                 return true;
             case ChartObject chart:
                 WriteChartTableCell(w, chart, report);
@@ -3878,7 +3879,7 @@ public sealed class RdlConverter
                 WriteTableCell(w, PlacedFieldValue(fo, report, BuildKnownFieldsMap(report), groupNames, BuildParameterMap(report)), fo.Format,
                     inset: QueuedCellInset(fo), boxHeightTwips: fo.Bounds.Height,
                     lineBreak: TableCellLineBreak(fo, report, cellWidthTwips),
-                    oneLine: PrintsOnOneLine(fo, report));
+                    oneLine: PrintsOnOneLine(fo, report), hidden: CellSuppressed(fo, report));
                 return true;
             default:
                 return false;
@@ -7016,6 +7017,14 @@ public sealed class RdlConverter
         }
         return sb.ToString();
     }
+
+    // An object's own Suppress formula, for a table cell holding it. Crystal leaves the object
+    // out where the formula is true and keeps its room: a statement's group header totals,
+    // suppressed "{?level} <> 1", printed on every header line, and a trial balance's opening
+    // and net columns, suppressed by a parameter, printed beside the period's. The cell's
+    // textbox is hidden and the row keeps its height.
+    private static string? CellSuppressed(ReportObject? obj, ReportDefinition report) =>
+        obj is { SuppressOverride: null } ? ObjectSuppressExpression(obj, report) : null;
 
     // Hidden where either is.
     private static string? EitherHidden(string? a, string? b) => (a, b) switch
