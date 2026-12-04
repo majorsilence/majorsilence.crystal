@@ -16,6 +16,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A paragraph in a report set for no printer breaks its lines where Crystal breaks them.**
+  Crystal measures each line in the screen's hinted pixel widths, glyph by glyph, and the
+  converter took one average ratio for the font, so a line whose own hinting came out a
+  percent wider than the average kept a word Crystal moves to the next line, and every line
+  below it, and the signature under a letter, moved down by one. The converter now breaks a
+  text object's own text as Crystal does, from a table of the hinted widths, and gives the
+  engine the room that makes the same breaks.
+
 - **A number written with a picture of digits, `ToText(x, "####")`, prints as Crystal
   prints it.** Crystal prints the whole part, cut toward zero, against the right of the
   picture, a space for each `#` and a zero for each `0` the digits do not reach, and a minus

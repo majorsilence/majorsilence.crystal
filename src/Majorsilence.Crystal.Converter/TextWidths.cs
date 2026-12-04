@@ -32,6 +32,19 @@ internal static class TextWidths
         return units * points / UnitsPerEm;
     }
 
+    /// <summary>
+    /// A character's advance width in units of a 2048-unit em, in the face Points takes for
+    /// that style; null where the table has no face or no such character.
+    /// </summary>
+    internal static int? Units(string family, bool bold, bool italic, char c)
+    {
+        if (!Advances.TryGetValue(family, out var styles))
+            return null;
+        var widths = styles[(bold ? 1 : 0) + (italic ? 2 : 0)] ?? styles[bold ? 1 : 0] ?? styles[0];
+        int i = Index(c);
+        return widths is null || i < 0 || widths[i] == 0 ? null : widths[i];
+    }
+
     // A character's place in a table: Windows-1252's characters from the space to y with
     // diaeresis, in code page order; -1 for any other.
     private static int Index(char c)

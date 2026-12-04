@@ -2171,11 +2171,14 @@ public class ConverterTests
     // at a printer's 600, against the 6.95 drawn. The room comes off the side away from
     // the alignment, so the text still sits against its own edge; for justified text it is a
     // WrapInset, so the spread lines still reach the right edge (see JustifiedLineBreak).
-    [TestCase(null, HorizontalAlignment.Right, "9.95pt", null, null)]
-    [TestCase(null, HorizontalAlignment.Left, null, "9.95pt", null)]
-    [TestCase(null, HorizontalAlignment.Default, null, "9.95pt", null)]
-    [TestCase(null, HorizontalAlignment.Justify, null, null, "9.95pt")]
-    [TestCase(null, HorizontalAlignment.Center, "4.95pt", "5pt", null)]
+    // In a report set for no printer the heading's own hinted widths say where it breaks
+    // (CrystalLineBreaksRoom): "Amount Still" is 67 of the box's 78 pixels and "Amount Still
+    // Owing" 105, and the engine is given the middle of the room between the two, 6pt short.
+    [TestCase(null, HorizontalAlignment.Right, "6pt", null, null)]
+    [TestCase(null, HorizontalAlignment.Left, null, "6pt", null)]
+    [TestCase(null, HorizontalAlignment.Default, null, "6pt", null)]
+    [TestCase(null, HorizontalAlignment.Justify, null, null, "6pt")]
+    [TestCase(null, HorizontalAlignment.Center, "3pt", "3pt", null)]
     [TestCase("Office Laser", HorizontalAlignment.Right, "7.95pt", null, null)]
     public void RdlConverter_TextObject_IsGivenTheRoomCrystalBreaksItsLinesIn(string? printer,
         HorizontalAlignment align, string? paddingLeft, string? paddingRight, string? wrapInset)
@@ -2228,7 +2231,7 @@ public class ConverterTests
     // at all: Crystal sets it on the one line and cuts it off at the box's edge. So it keeps
     // the whole box, where one that holds two lines is given Crystal's room to break them in.
     [TestCase(200, null, TestName = "RdlConverter_TextInABoxOfOneLine_KeepsTheWholeBox")]
-    [TestCase(480, "9.95pt", TestName = "RdlConverter_TextInABoxOfTwoLines_IsGivenCrystalsRoom")]
+    [TestCase(480, "6pt", TestName = "RdlConverter_TextInABoxOfTwoLines_IsGivenCrystalsRoom")]
     public void RdlConverter_TextThatMayNotGrow_IsBrokenOnlyInABoxOfMoreThanOneLine(int heightTwips, string? paddingRight)
     {
         var report = new ReportDefinition

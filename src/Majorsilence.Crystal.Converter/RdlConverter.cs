@@ -4908,7 +4908,9 @@ public sealed class RdlConverter
                     w.WriteElementString("CanGrow", RdlNs, textGrows && !_detailCellsFixed ? "true" : "false");
                     var (textBreak, textWrapInset) = JustifiedLineBreak(text.Format,
                         BreaksIntoLines(text, report) || runsHtml is not null
-                            ? LineBreakInset(runsHtml is null ? text.Format : RunsFormat(text), textRoom.Width) : default);
+                            ? runsHtml is null ? LineBreakInset(text.Format, textRoom.Width, text: text.Text)
+                                : LineBreakInset(RunsFormat(text), textRoom.Width)
+                            : default);
                     // Paragraphs aligned apart are each aligned against the object's own edges,
                     // where padding on the side away from one alignment would move the others:
                     // the room the lines break short by goes to the engine as WrapInset instead.
@@ -5226,7 +5228,7 @@ public sealed class RdlConverter
     /// 7% narrower than their design widths and its lower case 1% wider - so a given line
     /// can still break a word away from where Crystal breaks it.
     /// </summary>
-    private CellInset LineBreakInset(ObjectFormat? fmt, int widthTwips, int? roomTwips = null)
+    private CellInset LineBreakInset(ObjectFormat? fmt, int widthTwips, int? roomTwips = null, string? text = null)
     {
         if (fmt?.FontName is not string family || fmt.FontSize is not double size || size <= 0
             || widthTwips <= 0 || !WinMetrics.ContainsKey(family))
@@ -5235,7 +5237,8 @@ public sealed class RdlConverter
         double measured = _printerBound
             ? Math.Round(size * 600 / 72, MidpointRounding.AwayFromZero) * 72 / 600
             : ppem * 0.75 * GdiWidthHints.Ratio(family, fmt.Bold, fmt.Italic, ppem);
-        double room = widthTwips * EmPointsFor(family, size, fmt.Bold, fmt.Italic) / measured;
+        double room = (_printerBound || text is null ? null : CrystalLineBreaksRoom(fmt, family, size, ppem, widthTwips, text))
+            ?? widthTwips * EmPointsFor(family, size, fmt.Bold, fmt.Italic) / measured;
         int pad = (int)Math.Round((roomTwips ?? widthTwips) - room);
         if (pad <= 0)
             return default;
@@ -5245,6 +5248,85 @@ public sealed class RdlConverter
             HorizontalAlignment.Center => new CellInset(pad / 2, pad - pad / 2, 0, 0),
             _ => new CellInset(0, pad, 0, 0),
         };
+    }
+
+    /// <summary>
+    /// The room, in twips of the drawn font, that has the engine break a text object's own
+    /// text where Crystal breaks it, in a report set for no printer; null where it cannot be
+    /// worked out, and the room then comes from the font's average hinting.
+    ///
+    /// Crystal breaks a line where its width, in GDI's hinted whole-pixel advances at the
+    /// screen's em (GdiAdvances), would pass the object's width rounded to whole pixels: in
+    /// Arial 10pt (13 pixels) a line 576 pixels wide holds text of 576 hinted pixels and
+    /// breaks before a word that takes it to 582. (Crystal also kerns, which moves a line a
+    /// pixel at these sizes now and then; the table leaves kerning out.) A
+    /// single ratio for the font cannot say this, as each glyph is hinted its own way and a
+    /// line's hinted width can be a percent off the average: a letter's paragraph kept the
+    /// next word on a line Crystal ends before it, and every line below moved down by one.
+    /// So the converter breaks the text as Crystal does, then takes the middle of the room
+    /// the engine, measuring design widths at the drawn em, needs to make the same breaks:
+    /// at least each line's width, less than each line with the next word. Only for text it
+    /// knows in full, with no embedded field and no word longer than the line; paragraphs set
+    /// by tab stops are left out.
+    /// </summary>
+    private double? CrystalLineBreaksRoom(ObjectFormat fmt, string family, double size, int ppem, int widthTwips, string text)
+    {
+        if (text.Contains('{'))
+            return null;
+        int boxPixels = (int)Math.Round(widthTwips * 96 / 1440.0, MidpointRounding.AwayFromZero);
+        double em = EmPointsFor(family, size, fmt.Bold, fmt.Italic);
+        var fits = new List<double>();
+        var breaks = new List<double>();
+        foreach (var paragraph in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+        {
+            // A paragraph with a tab is set by tab stops, which these widths do not hold.
+            if (paragraph.Contains('\t'))
+                continue;
+            var words = paragraph.Split(' ');
+            int start = 0;
+            while (start < words.Length)
+            {
+                int end = start + 1;
+                while (end < words.Length
+                       && GdiAdvances.Pixels(family, fmt.Bold, fmt.Italic, ppem, Line(words, start, end + 1)) is int px
+                       && px <= boxPixels)
+                    end++;
+                string line = Line(words, start, end);
+                if (GdiAdvances.Pixels(family, fmt.Bold, fmt.Italic, ppem, line) is not int linePx || linePx > boxPixels
+                    || TextWidths.Points(family, em, fmt.Bold, fmt.Italic, line) is not double lineWidth)
+                    return null;
+                fits.Add(lineWidth * 20);
+                if (end < words.Length)
+                {
+                    if (TextWidths.Points(family, em, fmt.Bold, fmt.Italic, Line(words, start, end + 1)) is not double withNext)
+                        return null;
+                    breaks.Add(withNext * 20);
+                }
+                // The spaces a line breaks at do not start the next one.
+                start = end;
+                while (start < words.Length - 1 && words[start].Length == 0)
+                    start++;
+            }
+        }
+        if (breaks.Count == 0)
+            return null;
+        // The design widths are not hinted, so now and then no one room makes every break:
+        // the room is then the one that makes the most of them.
+        double bestLow = 0, bestHigh = 0;
+        int fewest = int.MaxValue;
+        foreach (double low in fits.Concat(breaks).Append(0).Distinct().Order())
+        {
+            double high = breaks.Where(b => b > low).DefaultIfEmpty(low + 20 * size).Min();
+            int wrong = fits.Count(f => f > low) + breaks.Count(b => b <= low);
+            if (wrong < fewest)
+            {
+                fewest = wrong;
+                (bestLow, bestHigh) = (low, high);
+            }
+        }
+        return (bestLow + bestHigh) / 2;
+
+        static string Line(string[] words, int start, int end) => string.Join(' ', words, start, end - start).TrimEnd(' ');
     }
 
     // Whether Crystal breaks an object's text into lines by its font: a text object in one
