@@ -484,6 +484,13 @@ public static class FormulaTranspiler
                 formula = formula[..close] + ", \",\"" + formula[close..];
                 continue;
             }
+            if (commas == 1 && WholeNumberPicture.Match(formula[(lastComma + 1)..close]) is { Success: true } picture)
+            {
+                formula = formula[..calls[m].Index]
+                          + PictureText(formula[(open + 1)..lastComma].Trim(), picture.Groups["p"].Value)
+                          + formula[(close + 1)..];
+                continue;
+            }
             if (commas > 0) continue;
             if (IsDateCall(formula[(open + 1)..close].Trim()))
             {
@@ -506,6 +513,27 @@ public static class FormulaTranspiler
                 formula = formula[..close] + ", \"d\"" + formula[close..];
         }
         return formula;
+    }
+
+    private static readonly Regex WholeNumberPicture = new(@"^\s*([""'])(?<p>[#0]+)\1\s*$");
+
+    /// <summary>
+    /// Crystal's ToText(x, "####"): a picture of '#' and '0' and nothing else prints the whole
+    /// part of x, cut toward zero, its digits against the right of the picture, each place
+    /// they do not reach a space for '#' and a zero for '0', the units always a digit, more
+    /// digits than places running on to the left, and a minus sign before it all: -1 prints
+    /// "-   1", 0 "   0", 1.6 "   1", -0.4 "-   0", 123456 "123456", and 5 in "#0#" " 05".
+    /// The engine's CStr formats it as .NET does, where "####" prints 0 as nothing, -1 as
+    /// "-1" and 1.6 as "2", so a certificate's year labels built from a year parameter came
+    /// out "/1" and "-1/" where Crystal printed "0/1" and "-   1/0". So the call is written as
+    /// those pieces, in what both formula syntaxes have.
+    /// </summary>
+    private static string PictureText(string x, string picture)
+    {
+        string digits = $"ToText(Truncate(Abs({x})), \"0\")";
+        string pad = picture.Replace('#', ' ');
+        return $"(IIf(({x}) < 0, \"-\", \"\") + IIf(Len({digits}) >= {picture.Length}, {digits}, "
+               + $"Left(\"{pad}\", {picture.Length} - Len({digits})) + {digits}))";
     }
 
     private static readonly Regex ColumnReference = new(@"\{([^{}@?#%]+)\}");

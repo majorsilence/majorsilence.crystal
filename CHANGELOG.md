@@ -16,6 +16,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A number written with a picture of digits, `ToText(x, "####")`, prints as Crystal
+  prints it.** Crystal prints the whole part, cut toward zero, against the right of the
+  picture, a space for each `#` and a zero for each `0` the digits do not reach, and a minus
+  sign first: -1 is "-   1", 0 "   0", 1.6 "   1", and 5 in "#0#" " 05". The engine's
+  .NET formatting printed "-1", nothing, "2" and "5", so year labels built this way came
+  out short or empty.
+
 - **An object's own Suppress formula hides it in a table, as Crystal leaves it out.** A
   field or text whose formula is true printed anyway where it was written as a cell of the
   details' table: a group header or footer laid out in the details' columns, or the

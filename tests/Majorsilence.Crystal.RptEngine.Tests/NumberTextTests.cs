@@ -80,4 +80,46 @@ public class NumberTextTests
             Assert.That(printed, Does.Contain("Due " + date), all);
         });
     }
+
+    // Crystal's ToText with a picture of '#' and '0' prints the whole part, cut toward zero,
+    // against the right of the picture, spaces for '#' and zeros for '0' where the digits do
+    // not reach, the units always a digit and a minus sign first, as the runtime prints them:
+    // -1 "-   1", 0 "   0", 1.6 "   1", -0.4 "-   0", 2023 "2023", 123456 "123456", and 5 in
+    // "#0#" " 05", 0 " 00". The engine's .NET formatting printed "-1", "", "2", "-0" and "5".
+    [Test]
+    public async Task ANumberInAPicture_PrintsAsCrystalsToText()
+    {
+        var report = new ReportDefinition
+        {
+            Fields = [
+                new DatabaseField { Name = "Year", ColumnName = "Year", TableName = "T", DataType = "Float64" },
+                new FormulaField { Name = "Label", ResultType = "String",
+                    FormulaText = "'[' + ToText({T.Year}, '####') + '|' + ToText({T.Year}, \"#0#\") + ']'" }],
+            Sections = [new Section { Type = SectionType.Details, HeightTwips = 240, Objects = [
+                new FieldObject { Name = "LabelField", FieldName = "@Label", Bounds = new(0, 0, 4320, 240) }] }]
+        };
+        var t = new DataTable();
+        t.Columns.Add("Year", typeof(double));
+        foreach (double year in new[] { -1, 0, 1.6, -0.4, 2023, 123456, 5 })
+            t.Rows.Add(year);
+
+        string dir = Path.Combine(Path.GetTempPath(), "numberpicture-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        List<string> printed;
+        try
+        {
+            using var loaded = await ReportEngine.LoadAsync(report, new RuntimeOverrides { Data = t }, dir, []);
+            using var pages = await loaded.BuildPages();
+            printed = pages.Cast<Page>().SelectMany(p => p.Cast<PageItem>()).OfType<PageText>().Select(x => x.Text).ToList();
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+
+        Assert.That(printed, Is.EqualTo(new[]
+        {
+            "[-   1|- 01]", "[   0| 00]", "[   1| 01]", "[-   0|- 00]", "[2023|2023]", "[123456|123456]", "[   5| 05]",
+        }), string.Join(" | ", printed));
+    }
 }
