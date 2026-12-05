@@ -7,6 +7,16 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Added**
 
+- **The viewer ships on nuget.org as `Majorsilence.Crystal.UI`**, with the other packages
+  and at their version. It was `Majorsilence.Crystal.UI.Avalonia` and was never packaged,
+  so this is its first release under the new name; it is built, tested and packed with the
+  main solution now.
+
+- **`ReportEngine.PrepareAsync`**, for a host whose viewer parses the RDL itself: the
+  overrides applied, the parameters coerced and the RDL converted as an export does, with a
+  `PreparedReport` that pushes the data and subreport data onto the engine report the
+  viewer builds.
+
 - **A measurement of what a render costs in memory and time, stage by stage, for large
   pushed data** (#43): an Explicit test, `MemoryMeasurement`, renders made-up rows to PDF
   for four shapes of report (one table, two tables joined, a top N group, a subreport in a
@@ -14,7 +24,22 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
   and GC pauses. It never runs with the suite; BACKLOG.md has the first numbers and how to
   rerun it.
 
+**Changed**
+
+- **The viewer shows reports in Majorsilence.Reporting's Majorsilence.Forms viewer**
+  (`Majorsilence.Reporting.RdlViewer` 27.0.0-alpha.13 on Majorsilence.Forms 26.11.20,
+  hosted in Avalonia), in place of `Majorsilence.Reporting.UI.RdlAvalonia`.
+  `RptReportViewer` keeps `SetReportAsync`, `ReloadAsync` and `ReportLoaded`; `CurrentPages`
+  is gone, and `PageCount`, `SaveAsAsync`, `Warnings` and `FormsViewer` (the inner
+  viewer) are new.
+
 **Fixed**
+
+- **The viewer shows the data pushed to it, as an export prints it.** It handed the pushed
+  table to the engine as given, but the converted report reads table-qualified columns
+  (`Customer.Customer ID`), so every row came out empty; it also skipped the top N ranking,
+  the typed parameters and the subreport data. It now loads the report through the same
+  steps as `ReportEngine`.
 
 - **A paragraph in a report set for no printer breaks its lines where Crystal breaks them.**
   Crystal measures each line in the screen's hinted pixel widths, glyph by glyph, and the

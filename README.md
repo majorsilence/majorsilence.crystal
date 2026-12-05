@@ -43,11 +43,11 @@ up between the two ("ink agreement", 0 to 100).
 | `Majorsilence.Crystal.Runtime` | Runtime overrides (data, parameters, formulas, object suppress/resize/move), applied to the parsed model before conversion; engine-agnostic |
 | `Majorsilence.Crystal.RptEngine` | Renders an `.rpt` with pushed data to PDF, CSV, Excel or RTF on the Majorsilence.Reporting engine, with no database access |
 | `Majorsilence.Crystal.Cli` | `dotnet tool` for converting files and verifying a corpus |
-| `Majorsilence.Crystal.UI.Avalonia` | Interactive viewer with a Crystal-Reports-like API (not packaged) |
+| `Majorsilence.Crystal.UI` | Interactive viewer with a Crystal-Reports-like API, Majorsilence.Reporting's Majorsilence.Forms viewer hosted in Avalonia |
 
 ## Packages
 
-Each project above except the viewer ships as a NuGet package of the same name. A tag
+Each project above ships as a NuGet package of the same name. A tag
 `vX.Y.Z` builds and tests them at version `X.Y.Z` and drafts a GitHub release holding them;
 publishing that release pushes them to nuget.org (`publish-nuget.yml`, Trusted Publishing,
 no stored key). Which to reference:
@@ -58,6 +58,8 @@ no stored key). Which to reference:
   `Majorsilence.Crystal.Converter` (which brings `Parser` and `Model`).
 - **To read the structure only** (fields, parameters, subreports, object positions),
   `Majorsilence.Crystal.Parser`.
+- **To show an `.rpt` on screen** with page navigation, zoom, find, print and export,
+  `Majorsilence.Crystal.UI`; it brings `RptEngine`.
 
 ```csharp
 using System.Data;
@@ -104,35 +106,34 @@ what is planned and [BACKLOG.md](BACKLOG.md) what was measured.
 
 ## Report Viewer / Compat Layer
 
-`Majorsilence.Crystal.UI.Avalonia` provides an interactive viewer with a
+`Majorsilence.Crystal.UI` provides an interactive viewer with a
 Crystal-Reports-like API (report document in, `ReportLoaded` event out),
-backed by push-model in-memory data and rendered with the published
-`Majorsilence.Reporting.UI.RdlAvalonia` package on Avalonia 12. It builds from
-`Majorsilence.Crystal.UI.slnx` and is not packaged:
+backed by push-model in-memory data. It loads a report as
+`Majorsilence.Crystal.RptEngine` does for an export (overrides, parameters, data,
+subreports), so the screen shows the pages an export prints, and shows them in
+Majorsilence.Reporting's Majorsilence.Forms report viewer (`RdlViewer` and its toolstrip),
+hosted in Avalonia 12. `RptReportViewer.FormsViewer` is that viewer, for what the wrapper
+does not surface itself:
 
 ```mermaid
 flowchart TB
     RPT[".rpt file"] & Data["Pushed DataTable\n(RuntimeOverrides)"] --> Doc["RptReportDocument"]
 
-    subgraph UI["Majorsilence.Crystal.UI.Avalonia — compat layer"]
-        Doc --> Viewer["RptReportViewer"]
+    subgraph UI["Majorsilence.Crystal.UI — compat layer"]
+        Doc --> Viewer["RptReportViewer\n(Avalonia control)"]
         Manager["RptReportManager"] -.shows window with.-> Viewer
     end
 
-    subgraph Core["Majorsilence.Crystal.* (engine-agnostic)"]
-        Viewer --> RptParser["Parser.RptParser"]
-        RptParser --> Prep["Runtime.RenderPrep"]
-        Prep -->|"RDL XML"| Bridge
+    subgraph Core["Majorsilence.Crystal.*"]
+        Viewer --> Prepare["RptEngine.ReportEngine.PrepareAsync"]
+        Prepare -->|"RDL + PreparedReport"| Viewer
     end
 
-    subgraph Reporting["Majorsilence.Reporting.*"]
-        Bridge(("RDLParser.Parse")) --> Report["Report\n.DataSets[x].SetData(...)"]
-        Viewer -->|"SetReportAsync(report)"| AVR["AvaloniaReportViewer\n(+SetReportAsync/ReportLoaded/CurrentPages)"]
-        AVR --> Report
-        AVR --> Canvas["ReportCanvas\n(toolbar, zoom, pages, export)"]
+    subgraph Reporting["Majorsilence.Reporting.* on Majorsilence.Forms"]
+        Viewer -->|"SourceRdl, PushDataAsync, Rebuild"| RdlViewer["RdlViewer + ViewerToolstrip\n(pages, zoom, find, print, export)"]
     end
 
-    Canvas --> Screen["Rendered pages on screen"]
+    RdlViewer --> Screen["Rendered pages on screen"]
 ```
 
 ## Requirements
@@ -147,7 +148,8 @@ The repository holds two solutions, so name the one to build:
 dotnet build Majorsilence.Crystal.slnx
 ```
 
-`Majorsilence.Crystal.UI.slnx` adds the Avalonia viewer and its demo.
+The viewer is in `Majorsilence.Crystal.slnx`; `Majorsilence.Crystal.UI.slnx` adds its demo
+and the visual regression tests.
 
 ## Usage
 

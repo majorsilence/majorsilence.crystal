@@ -1,10 +1,11 @@
 using System.Data;
 using Avalonia;
 using Avalonia.Headless;
+using Avalonia.Threading;
 using Majorsilence.Crystal.Runtime;
-using Majorsilence.Reporting.UI.RdlAvalonia.Viewer;
+using Majorsilence.Reporting.Rdl;
 
-namespace Majorsilence.Crystal.UI.Avalonia.Demo;
+namespace Majorsilence.Crystal.UI.Demo;
 
 internal class Program
 {
@@ -16,7 +17,13 @@ internal class Program
             BuildAvaloniaApp()
                 .UseHeadless(new AvaloniaHeadlessPlatformOptions())
                 .SetupWithoutStarting();
-            RunHeadlessVerification().GetAwaiter().GetResult();
+            // Pump the dispatcher rather than blocking on the task: the Majorsilence.Forms viewer
+            // installs a UI synchronization context, and the load's continuations run on it.
+            using var done = new CancellationTokenSource();
+            var verification = Dispatcher.UIThread.InvokeAsync(RunHeadlessVerification);
+            verification.ContinueWith(_ => done.Cancel(), TaskScheduler.Default);
+            Dispatcher.UIThread.MainLoop(done.Token);
+            verification.GetAwaiter().GetResult();
             return;
         }
 
@@ -32,7 +39,7 @@ internal class Program
         Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../tests/rpt-corpus", name));
 
     // Runs the same load path a real window would (RptReportViewer.SetReportAsync ->
-    // AvaloniaReportViewer.SetReportAsync -> RunGetData/BuildPages/ReportCanvas.SetReport),
+    // RdlViewer.Report/DataSets[..].SetData/Rebuild),
     // just under Avalonia's headless platform instead of a real display, so it can run in
     // this shell and still exercise the actual control stack rather than a stand-in.
     private static async Task RunHeadlessVerification()
@@ -57,13 +64,12 @@ internal class Program
         var viewer = new RptReportViewer();
         await viewer.SetReportAsync(document);
 
-        Console.WriteLine($"Page count: {viewer.CurrentPages?.PageCount ?? -1}");
+        Console.WriteLine($"Page count: {viewer.PageCount}");
 
-        string? outPath = Environment.GetEnvironmentVariable("DEMO_PNG_OUT");
-        if (!string.IsNullOrEmpty(outPath) && viewer.CurrentPages is { PageCount: > 0 } pages)
+        string? outPath = Environment.GetEnvironmentVariable("DEMO_PDF_OUT");
+        if (!string.IsNullOrEmpty(outPath) && viewer.PageCount > 0)
         {
-            var bitmap = ReportCanvas.RenderPageThumbnail(pages, 0, 900, dpi: 150.0);
-            bitmap?.Save(outPath);
+            await viewer.SaveAsAsync(outPath, OutputPresentationType.PDF);
             Console.WriteLine($"Wrote {outPath}");
         }
     }

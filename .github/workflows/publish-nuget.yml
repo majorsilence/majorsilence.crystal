@@ -49,7 +49,8 @@ jobs:
           tag="${{ github.event.release.tag_name }}"
           echo "PACK_VERSION=${tag#v}" >> "$GITHUB_ENV"
 
-      # Every packable project in the solution; the UI and the tests opt out (Directory.Build.props).
+      # Every packable project in the solution, the Majorsilence.Crystal.UI viewer among them;
+      # the tests, tools and samples are not packable (Directory.Build.props).
       - name: Pack
         run: dotnet pack Majorsilence.Crystal.slnx -c Release -o nupkg -p:Version=${{ env.PACK_VERSION }}
 

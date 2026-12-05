@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Majorsilence.Crystal.RptEngine\Majorsilence.Crystal.RptEngine.csproj" />
+  </ItemGroup>
+
+  <!-- The report viewer is Majorsilence.Reporting's Majorsilence.Forms one (RdlViewer and its
+       ViewerToolstrip); Majorsilence.Forms.Avalonia hosts it in an Avalonia window. -->
+  <ItemGroup>
+    <PackageReference Include="Majorsilence.Reporting.RdlViewer" Version="27.0.0-alpha.13" />
+    <PackageReference Include="Majorsilence.Forms" Version="26.11.20" />
+    <PackageReference Include="Majorsilence.Forms.Avalonia" Version="26.11.20" />
+    <PackageReference Include="Avalonia" Version="12.1.1" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageTags>crystal-reports;rpt;report-viewer;avalonia;majorsilence-forms</PackageTags>
+    <Description>Avalonia viewer for Crystal Reports .rpt files, with an API shaped like a typical WinForms report viewer (a report-document abstraction, a viewer control, ReportLoaded event) — backed by push-model in-memory data loaded as Majorsilence.Crystal.RptEngine loads it and shown with Majorsilence.Reporting's Majorsilence.Forms report viewer.</Description>
+  </PropertyGroup>
+
+</Project>

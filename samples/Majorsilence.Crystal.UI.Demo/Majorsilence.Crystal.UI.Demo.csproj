@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Majorsilence.Crystal.UI.Avalonia\Majorsilence.Crystal.UI.Avalonia.csproj" />
+    <ProjectReference Include="..\..\src\Majorsilence.Crystal.UI\Majorsilence.Crystal.UI.csproj" />
   </ItemGroup>
 
   <ItemGroup>

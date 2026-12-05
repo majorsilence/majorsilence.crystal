@@ -90,6 +90,29 @@ public sealed class ReportEngine
     internal static async Task<Report> LoadAsync(ReportDefinition report, RuntimeOverrides overrides, string tempDir,
         List<string> warnings)
     {
+        var prepared = await PrepareAsync(report, overrides, tempDir, warnings);
+
+        var rdlp = new RDLParser(prepared.Rdl) { Folder = tempDir, SkipDatabaseSchemaValidation = true };
+        var engineReport = await rdlp.Parse();
+        RenderStages.Mark(RenderStages.Convert);
+
+        await prepared.PushDataAsync(engineReport);
+
+        await engineReport.RunGetData(prepared.Parameters);
+        RenderStages.Mark(RenderStages.Fetch);
+        return engineReport;
+    }
+
+    /// <summary>
+    /// The first half of <see cref="LoadAsync"/>: the overrides applied, the parameters
+    /// coerced, the RDL converted and its subreport companions written to
+    /// <paramref name="tempDir"/>. <see cref="PreparedReport.PushDataAsync"/> is the second
+    /// half, for whichever engine report is parsed from that RDL, here or in a viewer that
+    /// parses the RDL itself.
+    /// </summary>
+    internal static async Task<PreparedReport> PrepareAsync(ReportDefinition report, RuntimeOverrides overrides,
+        string tempDir, List<string> warnings)
+    {
         warnings.AddRange(RenderPrep.ApplyBakeTimeOverrides(report, overrides));
         var (parms, parameterWarnings) = ParameterCoercion.Coerce(report, overrides.Parameters);
         warnings.AddRange(parameterWarnings);
@@ -97,7 +120,7 @@ public sealed class ReportEngine
 
         // Rendered offline, twice over. The template names its own database, and a host
         // rendering uploaded templates must never open a connection one asks for: the RDL is
-        // written without the connection string, and the engine's skip flag below makes its
+        // written without the connection string, and the engine's skip flag makes its
         // connect path return before opening anything, so neither change alone is load-bearing.
         // Data comes from SetData; a dataset given none renders empty.
         var (mainRdl, subreportRdls) = RenderPrep.ConvertWithSubreports(report, omitConnections: true, keyedDescriptions: true, rowSentinel: true);
@@ -118,65 +141,36 @@ public sealed class ReportEngine
                     subreportData[stem] = await SelectionProbe.RankAsync(sub, subRdl, subreportData[stem], null);
         }
 
-        var rdlp = new RDLParser(mainRdl) { Folder = tempDir, SkipDatabaseSchemaValidation = true };
-        var engineReport = await rdlp.Parse();
-        RenderStages.Mark(RenderStages.Convert);
-
-        // The main report's data: per-table data joined here with the file's links, or one
-        // table the caller joined already, given the qualified column names the RDL reads.
-        DataTable? mainData = null;
-        if (overrides.TableData.Count > 0)
-        {
-            if (overrides.Data is not null)
-                warnings.Add("Data: ignored, since TableData was given.");
-            mainData = TableJoiner.Join(report, overrides.TableData, warnings);
-        }
-        else if (overrides.Data is not null)
-        {
-            mainData = TableJoiner.QualifyColumns(report, overrides.Data);
-        }
-        RenderStages.Mark(RenderStages.Join);
-        if (mainData is not null)
-        {
-            mainData = await SelectionProbe.RankAsync(report, mainRdl, mainData, parms);
-            await engineReport.DataSets["DataSet1"].SetData(mainData);
-        }
-        RenderStages.Mark(RenderStages.SetData);
-
-        // A subreport's data. The engine raises SubreportDataRetrieval as each subreport is
-        // about to fetch its data, with the report switched to that subreport's definition, so
-        // a table set on its dataset then is what it renders from; its Description is the
-        // companion's stem, written for this. Each companion also carries a dataset no data
-        // region reads, given one row here, because the engine draws a subreport's body only
-        // when some dataset of it has a row: Crystal prints a subreport's headers and footers
-        // however few rows it has (#38). With a handler attached the engine stops caching a
-        // subreport's data between its instances, since the handler might change it.
-        if (subreportRdls.Count > 0)
-        {
-            engineReport.SubreportDataRetrieval += (_, e) =>
-            {
-                RenderStages.Mark(RenderStages.SubreportDataStart);
-                if (e.Report.DataSets?[RdlConverter.RowSentinelDataSetName] is { } sentinel)
-                    sentinel.SetData(SentinelRow()).GetAwaiter().GetResult();
-                if (e.Report.Description is string stem && subreportData.TryGetValue(stem, out var table)
-                    && e.Report.DataSets?["DataSet1"] is { } dataSet)
-                    dataSet.SetData(table).GetAwaiter().GetResult();
-                RenderStages.Mark(RenderStages.SubreportDataEnd);
-            };
-        }
-
-        await engineReport.RunGetData(parms);
-        RenderStages.Mark(RenderStages.Fetch);
-        return engineReport;
+        return new PreparedReport(report, overrides, warnings, mainRdl, parms, subreportData, subreportRdls.Count > 0);
     }
 
     // The one row a subreport's sentinel dataset gets (see RdlConverter.RowSentinel).
-    private static DataTable SentinelRow()
+    internal static DataTable SentinelRow()
     {
         var table = new DataTable();
         table.Columns.Add("Row", typeof(int));
         table.Rows.Add(1);
         return table;
+    }
+
+    /// <summary>
+    /// For a host that shows the report in a viewer which parses the RDL itself, such as
+    /// Majorsilence.Crystal.UI: the overrides applied and the RDL converted as
+    /// <see cref="ExportAsync"/> converts it, its subreport companions written to
+    /// <paramref name="folder"/> (the viewer's folder; the caller deletes it when done), and
+    /// the data and parameters ready to push onto the report the viewer parses from
+    /// <see cref="PreparedReport.Rdl"/>.
+    /// </summary>
+    public async Task<PreparedReport> PrepareAsync(Stream rptFile, RuntimeOverrides overrides, string folder)
+    {
+        if (!s_initialized)
+            throw new InvalidOperationException($"Call {nameof(ReportEngine)}.{nameof(Init)}() once before use.");
+
+        var result = RptParser.Parse(rptFile);
+        if (!result.Success || result.Report is null)
+            throw new ReportExportException($"Failed to parse .rpt: {string.Join("; ", result.Errors)}");
+
+        return await PrepareAsync(result.Report, overrides, folder, []);
     }
 
     public async Task<ExportResult> ExportWithWarningsAsync(Stream rptFile, RuntimeOverrides overrides, ExportFormat format)

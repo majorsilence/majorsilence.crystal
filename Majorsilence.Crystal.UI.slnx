@@ -10,12 +10,12 @@
 -->
 <Solution>
   <Folder Name="/src/">
-    <Project Path="src/Majorsilence.Crystal.UI.Avalonia/Majorsilence.Crystal.UI.Avalonia.csproj" />
+    <Project Path="src/Majorsilence.Crystal.UI/Majorsilence.Crystal.UI.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Majorsilence.Crystal.VisualRegression.Tests/Majorsilence.Crystal.VisualRegression.Tests.csproj" />
   </Folder>
   <Folder Name="/samples/">
-    <Project Path="samples/Majorsilence.Crystal.UI.Avalonia.Demo/Majorsilence.Crystal.UI.Avalonia.Demo.csproj" />
+    <Project Path="samples/Majorsilence.Crystal.UI.Demo/Majorsilence.Crystal.UI.Demo.csproj" />
   </Folder>
 </Solution>

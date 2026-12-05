@@ -1,6 +1,6 @@
 using Majorsilence.Crystal.Runtime;
 
-namespace Majorsilence.Crystal.UI.Avalonia;
+namespace Majorsilence.Crystal.UI;
 
 /// <summary>
 /// The "report document" a caller hands to <see cref="RptReportViewer"/> or

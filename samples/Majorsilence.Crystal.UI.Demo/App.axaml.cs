@@ -2,7 +2,7 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 
-namespace Majorsilence.Crystal.UI.Avalonia.Demo;
+namespace Majorsilence.Crystal.UI.Demo;
 
 public partial class App : Application
 {

@@ -1,6 +1,6 @@
 using Avalonia.Controls;
 
-namespace Majorsilence.Crystal.UI.Avalonia;
+namespace Majorsilence.Crystal.UI;
 
 /// <summary>
 /// Static entry point in the style of a <c>ReportManager.ShowReport</c> helper,

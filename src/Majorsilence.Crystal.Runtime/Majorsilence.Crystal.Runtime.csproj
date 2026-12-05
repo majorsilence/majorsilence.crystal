@@ -13,7 +13,7 @@
 
   <PropertyGroup>
     <IsPackable>true</IsPackable>
-    <Description>Engine-agnostic runtime-override application and render preparation for a parsed Crystal Reports .rpt (RuntimeOverrides, ReportAnalysis, RenderPrep) — no dependency on any specific RDL render engine, so it can be shared between headless (Majorsilence.Crystal.RptEngine) and interactive (Majorsilence.Crystal.UI.Avalonia) consumers.</Description>
+    <Description>Engine-agnostic runtime-override application and render preparation for a parsed Crystal Reports .rpt (RuntimeOverrides, ReportAnalysis, RenderPrep) — no dependency on any specific RDL render engine, so it can be shared between headless (Majorsilence.Crystal.RptEngine) and interactive (Majorsilence.Crystal.UI) consumers.</Description>
   </PropertyGroup>
 
 </Project>

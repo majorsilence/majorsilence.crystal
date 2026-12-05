@@ -6,6 +6,7 @@
     <Project Path="src/Majorsilence.Crystal.Parser/Majorsilence.Crystal.Parser.csproj" />
     <Project Path="src/Majorsilence.Crystal.RptEngine/Majorsilence.Crystal.RptEngine.csproj" />
     <Project Path="src/Majorsilence.Crystal.Runtime/Majorsilence.Crystal.Runtime.csproj" />
+    <Project Path="src/Majorsilence.Crystal.UI/Majorsilence.Crystal.UI.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Majorsilence.Crystal.RptEngine.Tests/Majorsilence.Crystal.RptEngine.Tests.csproj" />

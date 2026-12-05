@@ -3,9 +3,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Majorsilence.Crystal.Runtime;
-using Majorsilence.Reporting.UI.RdlAvalonia.Viewer;
+using Majorsilence.Reporting.Rdl;
 
-namespace Majorsilence.Crystal.UI.Avalonia.Demo;
+namespace Majorsilence.Crystal.UI.Demo;
 
 public partial class MainWindow : Window
 {
@@ -57,12 +57,9 @@ public partial class MainWindow : Window
 
         await Viewer.SetReportAsync(document);
 
-        string? outPath = Environment.GetEnvironmentVariable("DEMO_PNG_OUT");
-        if (!string.IsNullOrEmpty(outPath) && Viewer.CurrentPages is { PageCount: > 0 } pages)
-        {
-            var bitmap = ReportCanvas.RenderPageThumbnail(pages, 0, 900, dpi: 150.0);
-            bitmap?.Save(outPath);
-        }
+        string? outPath = Environment.GetEnvironmentVariable("DEMO_PDF_OUT");
+        if (!string.IsNullOrEmpty(outPath) && Viewer.PageCount > 0)
+            await Viewer.SaveAsAsync(outPath, OutputPresentationType.PDF);
 
         // Only exit automatically when explicitly asked to (scripted/CI use) — a normal
         // interactive run must stay open so there's a window to actually look at.
