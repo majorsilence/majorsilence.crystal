@@ -35,6 +35,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A box is drawn beneath the text, fields and pictures around it, as Crystal draws it.**
+  Crystal draws boxes first, whatever their place among their section's objects: text
+  listed before a filled box prints over it, and a picture in a section that underlays the
+  next one covers that section's boxes. The engine draws items in order of their top, so a
+  grey band below an address that grows down into it was drawn over the address's last
+  lines, and a bill's grey panels were drawn over the watermark Crystal prints across them.
+  Boxes are now written beneath everything else on the page, except in a report where a
+  section has a background colour, which is drawn at the ordinary level and would hide them.
+
 - **The viewer shows the data pushed to it, as an export prints it.** It handed the pushed
   table to the engine as given, but the converted report reads table-qualified columns
   (`Customer.Customer ID`), so every row came out empty; it also skipped the top N ranking,

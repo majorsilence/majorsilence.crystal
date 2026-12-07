@@ -38,6 +38,17 @@ public sealed class RdlConverter
     private HashSet<Section> _drawnBeneath = new(ReferenceEqualityComparer.Instance);
     private bool _writingBeneath;
 
+    // Crystal draws a box beneath everything else on the page, whatever its place in its
+    // section's objects and whichever section it is in: text listed before a filled box prints
+    // over it, and a picture in a section that underlays the next one covers that section's
+    // boxes. The engine draws items in order of their top, so a box below the top of a field
+    // that grows into it was drawn over the field's last lines. A box is written at a ZIndex
+    // below the others' and below an underlaying section's (-1). Not where a section has a
+    // background colour: that is drawn as a filled band or cell at the ordinary ZIndex, and a
+    // box beneath it would vanish where Crystal draws it over the colour.
+    private const string BoxZIndex = "-2";
+    private bool _boxesBeneath;
+
     // Prefix prepended to subreport ReportName references so they match the
     // companion .rdl filenames a batch caller writes (e.g. "ParentStem_").
     private string _subreportNamePrefix = string.Empty;
@@ -199,6 +210,7 @@ public sealed class RdlConverter
     {
         _subreportNamePrefix = subreportNamePrefix;
         _printerBound = (Root ?? report).PrinterName is not null;
+        _boxesBeneath = !HasSectionBackground(Root ?? report);
         var sb = new StringBuilder();
         var settings = new XmlWriterSettings
         {
@@ -5908,16 +5920,22 @@ public sealed class RdlConverter
         w.WriteEndElement(); // Rectangle
     }
 
-    private void WriteObjectPosition(XmlWriter w, ObjectBounds bounds, int leftOffsetTwips = 0, int topOffsetTwips = 0)
+    private void WriteObjectPosition(XmlWriter w, ObjectBounds bounds, int leftOffsetTwips = 0, int topOffsetTwips = 0,
+        string? zIndex = null)
     {
         w.WriteElementString("Top", RdlNs, TwipsToRdl(bounds.Top + topOffsetTwips));
         w.WriteElementString("Left", RdlNs, TwipsToRdl(Math.Max(0, bounds.Left - leftOffsetTwips)));
         w.WriteElementString("Width", RdlNs, TwipsToRdl(bounds.Width));
         w.WriteElementString("Height", RdlNs, TwipsToRdl(bounds.Height));
         // An object of a section drawn beneath the ones after it is drawn beneath them too.
-        if (_writingBeneath)
-            w.WriteElementString("ZIndex", RdlNs, "-1");
+        if ((zIndex ?? (_writingBeneath ? "-1" : null)) is { } z)
+            w.WriteElementString("ZIndex", RdlNs, z);
     }
+
+    // Some section of the report or of a subreport in it has a background colour.
+    private static bool HasSectionBackground(ReportDefinition report) =>
+        report.Sections.Any(s => s.BackColor is not null || !string.IsNullOrWhiteSpace(s.BackColorFormula)
+            || s.Objects.OfType<SubreportObject>().Any(o => o.Report is { } sub && HasSectionBackground(sub)));
 
     private void WritePageHeader(XmlWriter w, ReportDefinition report, List<Section> consumedByTable)
     {
@@ -8001,7 +8019,7 @@ public sealed class RdlConverter
 
         w.WriteStartElement("Rectangle", RdlNs);
         w.WriteAttributeString("Name", SanitizeName(shape.Name.Length > 0 ? shape.Name : $"box_{++_textboxCounter}"));
-        WriteObjectPosition(w, bounds, leftOffsetTwips, topOffsetTwips);
+        WriteObjectPosition(w, bounds, leftOffsetTwips, topOffsetTwips, _boxesBeneath ? BoxZIndex : null);
         WriteItemVisibility(w, hiddenExpr);
         w.WriteStartElement("Style", RdlNs);
         if (shape.Format.BackColor is { } fill)
