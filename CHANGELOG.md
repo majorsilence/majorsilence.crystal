@@ -35,6 +35,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A subreport is as tall as Crystal prints it where it ends with an empty report footer.**
+  Crystal prints a section that holds nothing at its height unless it is suppressed, and
+  the subreport's object grows to hold it: a bill's usage chart, in a 115.2pt group footer
+  followed by an empty 30pt report footer, stands in a frame 145.2pt tall. The empty
+  footer was left out, and the frame was drawn 20pt short. The empty report footers a
+  subreport ends with are now its last row. A footer that is suppressed, by its box, a
+  formula or Suppress Blank Section, takes no room, as before.
 - **A box is drawn beneath the text, fields and pictures around it, as Crystal draws it.**
   Crystal draws boxes first, whatever their place among their section's objects: text
   listed before a filled box prints over it, and a picture in a section that underlays the

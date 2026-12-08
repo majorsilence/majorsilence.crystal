@@ -259,7 +259,7 @@ public sealed class RdlConverter
             FormulaTranspiler.GroupingOnField = outerGroupingOnField;
             FormulaTranspiler.DateReference = outerDateReference;
         }
-        string rdl = ScopeRecordFunctionsInTables(AddTrailingRoom(AddNoRowsPass(sb.ToString())));
+        string rdl = ScopeRecordFunctionsInTables(AddTrailingRoom(AddNoRowsPass(sb.ToString()), report));
         rdl = report.Fields.OfType<DatabaseField>().Any() ? InlineFormulasInPageBands(rdl) : InlineFormulasOutsideDataRegions(rdl);
         return PrintsInAPageFooter(report) ? OwnPageNumbers(rdl) : rdl;
     }
@@ -2837,9 +2837,17 @@ public sealed class RdlConverter
 
     // TrailingRoomTwips as a last, empty row of the last table's footer: a subreport ends
     // where its last table does.
-    private string AddTrailingRoom(string rdl)
+    //
+    // So do the empty report footers a subreport ends with. Crystal prints a section that
+    // holds nothing at its height unless it is suppressed, and the subreport's object, with
+    // any frame it has, grows to hold it: a bill's usage chart, in a 115.2pt group footer
+    // followed by an empty 30pt report footer, stands in a frame 145.2pt tall.
+    private string AddTrailingRoom(string rdl, ReportDefinition report)
     {
-        if (TrailingRoomTwips <= 0) return rdl;
+        int room = TrailingRoomTwips + (Root is not null && !ReferenceEquals(Root, report)
+            ? EmptyLastReportFootersTwips(report)
+            : 0);
+        if (room <= 0) return rdl;
         System.Xml.Linq.XNamespace ns = RdlNs;
         var doc = System.Xml.Linq.XDocument.Parse(rdl, System.Xml.Linq.LoadOptions.PreserveWhitespace);
         var table = doc.Root?.Element(ns + "Body")?.Element(ns + "ReportItems")?.Elements(ns + "Table").LastOrDefault();
@@ -2853,7 +2861,7 @@ public sealed class RdlConverter
             new System.Xml.Linq.XElement(ns + "Textbox", new System.Xml.Linq.XAttribute("Name", $"Textbox_{++_textboxCounter}_Room"),
                 new System.Xml.Linq.XElement(ns + "Value", ""))));
         var row = new System.Xml.Linq.XElement(ns + "TableRow",
-            new System.Xml.Linq.XElement(ns + "Height", TwipsToRdl(TrailingRoomTwips)),
+            new System.Xml.Linq.XElement(ns + "Height", TwipsToRdl(room)),
             new System.Xml.Linq.XElement(ns + "TableCells", cell));
 
         var footer = table.Element(ns + "Footer");
@@ -2869,6 +2877,13 @@ public sealed class RdlConverter
         footerRows.Add(row);
         return doc.Declaration + doc.ToString(System.Xml.Linq.SaveOptions.DisableFormatting);
     }
+
+    // The height of the report footers a report ends with that hold nothing and print: not
+    // suppressed, by their box, a formula or Suppress Blank Section.
+    internal static int EmptyLastReportFootersTwips(ReportDefinition report) =>
+        report.Sections.Where(s => s.Type == SectionType.ReportFooter).Reverse()
+            .TakeWhile(s => s.Objects.Count == 0 && !s.Suppress && s.SuppressFormula is null && !s.SuppressBlank)
+            .Sum(s => Math.Max(0, s.HeightTwips));
 
     // A name an expression refers to: a scope in quotes, or a report item.
     private static readonly System.Text.RegularExpressions.Regex NoRowsReference =

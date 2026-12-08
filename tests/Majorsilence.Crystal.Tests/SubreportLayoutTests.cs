@@ -1,6 +1,7 @@
 using System.Xml.Linq;
 using Majorsilence.Crystal.Converter;
 using Majorsilence.Crystal.Model;
+using Majorsilence.Crystal.Model.Fields;
 using Majorsilence.Crystal.Model.Objects;
 using Majorsilence.Crystal.Parser;
 using NUnit.Framework;
@@ -217,5 +218,57 @@ public class SubreportLayoutTests
             .Select(r => r.Element(ns + "Top")!.Value).ToList();
 
         Assert.That(tops, Is.EqualTo(new[] { "0pt", "30pt" }));
+    }
+
+    private static ReportDefinition Usage(params Section[] reportFooters) => new()
+    {
+        ReportTitle = "Usage",
+        Fields = [new DatabaseField { Name = "Amount", ColumnName = "Amount", DataType = "Float64" }],
+        Sections = [
+            new Section { Type = SectionType.Details, HeightTwips = 240, Objects = [
+                new FieldObject { Name = "Amt", FieldName = "Amount", Bounds = new(0, 0, 1440, 240) }] },
+            .. reportFooters]
+    };
+
+    private static List<string> RoomRows(RdlConverter converter, ReportDefinition report)
+    {
+        var doc = XDocument.Parse(converter.Convert(report));
+        var ns = doc.Root!.Name.Namespace;
+        return doc.Descendants(ns + "TableRow")
+            .Where(r => r.Descendants(ns + "Textbox").Any(t => ((string?)t.Attribute("Name"))?.EndsWith("_Room") == true))
+            .Select(r => r.Element(ns + "Height")!.Value).ToList();
+    }
+
+    // Crystal prints a section that holds nothing at its height unless it is suppressed, and a
+    // subreport's object grows to hold all it prints: the Crystal runtime draws a bill's usage
+    // chart, in a 115.2pt group footer followed by an empty 30pt report footer, in a frame
+    // 145.2pt tall. The empty report footers a subreport ends with are its last row; the 2pt
+    // Crystal holds under a subreport with a bottom border is added to them.
+    [Test]
+    public void ASubreportsEmptyLastReportFooters_TakeTheirRoom()
+    {
+        static Section Footer(int height, bool suppress = false, bool suppressBlank = false, string? formula = null,
+            params ReportObject[] objects) => new()
+        {
+            Type = SectionType.ReportFooter, HeightTwips = height, Suppress = suppress, SuppressBlank = suppressBlank,
+            SuppressFormula = formula, Objects = [.. objects]
+        };
+        var parent = new ReportDefinition();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(RoomRows(new RdlConverter { Root = parent }, Usage(Footer(220, suppress: true), Footer(600))),
+                Is.EqualTo(new[] { "30pt" }), "the empty footer after a suppressed one");
+            Assert.That(RoomRows(new RdlConverter { Root = parent }, Usage(Footer(200), Footer(600))),
+                Is.EqualTo(new[] { "40pt" }), "both");
+            Assert.That(RoomRows(new RdlConverter { Root = parent, TrailingRoomTwips = 40 }, Usage(Footer(600))),
+                Is.EqualTo(new[] { "32pt" }), "with the room under a bottom border");
+            Assert.That(RoomRows(new RdlConverter { Root = parent }, Usage(Footer(600, suppress: true))), Is.Empty, "suppressed");
+            Assert.That(RoomRows(new RdlConverter { Root = parent }, Usage(Footer(600, suppressBlank: true))), Is.Empty, "suppressed when blank");
+            Assert.That(RoomRows(new RdlConverter { Root = parent }, Usage(Footer(600, formula: "{?Hide}"))), Is.Empty, "a suppress formula");
+            Assert.That(RoomRows(new RdlConverter { Root = parent }, Usage(Footer(600), Footer(300, objects:
+                new TextObject { Name = "End", Text = "End", Bounds = new(0, 0, 1440, 240) }))), Is.Empty, "not the last");
+            Assert.That(RoomRows(new RdlConverter(), Usage(Footer(600))), Is.Empty, "a report of its own ends where it ends");
+        });
     }
 }
