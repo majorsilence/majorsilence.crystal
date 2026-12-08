@@ -135,8 +135,8 @@ public class TableLinkTests
         return [0xF8, (byte)tag, (byte)(schema >> 8), (byte)schema, .. Int(data.Length), .. data.Select(b => (byte)(b ^ tag))];
     }
 
-    private static byte[] Field(int id, string name, int valueType, int length, int schema) =>
-        Rec(4, schema, Int(id), Str(name), Int(0), [1], Int(valueType), Int(length), new byte[24]);
+    private static byte[] Field(int id, string name, int valueType, int length, int schema, string second = "") =>
+        Rec(4, schema, Int(id), Str(name), Str(second), Int(valueType), Int(length), new byte[24]);
 
     private static byte[] Table(int id, string name, string alias, int fieldSchema, params (int Id, string Name, int Type)[] fields) =>
         Rec(3, 0x0905,
@@ -178,6 +178,51 @@ public class TableLinkTests
             (30, 11, 21, 2),
             (31, 12, 22, 1)
         }));
+    }
+
+    [Test]
+    public void GraphReader_ReadsTheValueType_AfterAFieldsSecondString()
+    {
+        // Empty through ODBC; the column's name through ADO.NET; a .NET type name on a table
+        // named after a class; an Access column's description through DAO.
+        byte[] table = Rec(3, 0x0905,
+            [.. Int(10), .. Str("Sales"), .. Int(0), 1, .. Str("Sales"),
+             .. Int(0), .. Int(1), .. Str("Sales"), .. Int(1), .. Int(4)],
+            Field(11, "Region", 11, 50, 0x0905),
+            Field(12, "Year", 4, 4, 0x0905, "Year"),
+            Field(13, "Amount", 6, 8, 0x0906, "System.Double"),
+            Field(14, "Employee ID", 4, 4, 0x0905, "Number automatically assigned to new employee."));
+        byte[] payload = Rec(1, 0x0902, Rec(2, 0x0902,
+            Int(0), Str("crdb_adoplus.dll"), Str("ADO.NET (XML)"), Str("Sales.xml"), table));
+
+        var graph = Majorsilence.Crystal.Parser.Sections.QeDependencyGraphReader.Read(payload);
+
+        Assert.That(graph.Tables.Single().Fields.Select(f => (f.Name, f.ValueType, f.Length)), Is.EqualTo(new[]
+        {
+            ("Region", 11, 50), ("Year", 4, 4), ("Amount", 6, 8), ("Employee ID", 4, 4)
+        }));
+    }
+
+    [Test]
+    public void DaoColumnsWithAnAccessDescription_KeepTheirStoredType()
+    {
+        var employee = Parse("benbrahim777__Orders10k.rpt").DataSources[0].Tables.Single(t => t.Name == "Employee");
+
+        Assert.That(employee.Columns.Single(c => c.Name == "Employee ID").DataType, Is.EqualTo("Int32"));
+        Assert.That(employee.Columns.Single(c => c.Name == "Reports To").DataType, Is.EqualTo("Int32"));
+    }
+
+    [Test]
+    public void AdoNetColumns_KeepTheirStoredType()
+    {
+        string path = Path.GetFullPath("../../../../rpt-corpus-external/synthetic__chart_baseline.rpt", AppContext.BaseDirectory);
+        Assume.That(File.Exists(path), Is.True, "run scripts/download-test-rpts.sh --with-rpt-rs");
+        var result = RptParser.Parse(path);
+        Assert.That(result.Success, Is.True, string.Join("; ", result.Errors));
+        var sales = result.Report!.DataSources[0].Tables.Single(t => t.Name == "Sales");
+
+        Assert.That(sales.Columns.Where(c => c.Name is "Year" or "Units" or "Amount").Select(c => (c.Name, c.DataType)),
+            Is.EquivalentTo(new[] { ("Year", "Int32"), ("Units", "Int32"), ("Amount", "Float64") }));
     }
 
     [Test]
