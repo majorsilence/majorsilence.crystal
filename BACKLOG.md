@@ -2558,7 +2558,7 @@ records it needs by their headers and decodes those four:
 |---|---|---|
 | data source | 2, 0x0902 | int32, driver library, database type, database (DSN, path or server) |
 | table | 3, 0x0905 | id, name, int32, byte, qualified name, a counted list of qualifier parts, int32, alias, int32, field count, then the fields |
-| field | 4, 0x0905 or 0x0906 | id, name, int32, byte, value type, length |
+| field | 4, 0x0905 or 0x0906 | id, name, a second string, value type, length |
 | link | 10, 0x0901 | id, source field id, target field id, operator, join type, flag |
 
 Strings are a big-endian length that counts the terminating null. A link joins one field

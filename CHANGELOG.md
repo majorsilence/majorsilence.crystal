@@ -35,6 +35,16 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A table's columns keep their stored type when read through ADO.NET (XML), or through
+  DAO with an Access description** ([#47](https://github.com/majorsilence/majorsilence.crystal/issues/47)).
+  A field record in the QESession stream holds a second string after the column's name:
+  empty through ODBC, OLE DB and JDBC, the column's description through DAO, and the
+  column's name (or a .NET type name) through ADO.NET. It was stepped over as five bytes,
+  so a non-empty one put the value type in its text and the column came out `String`:
+  a DataSet's `Int32` and `Float64` columns, an Access table's `Employee ID`. The string is
+  read now. A database field the parser adds for such a column, and a sort field added at
+  run time, get the stored type.
+
 - **A box with rounded corners is drawn with them, as Crystal draws it.** A box's Rounding
   is kept in its border record as the width and height of the ellipse each corner is a
   quarter of, and Crystal draws the corner half that width along the top and bottom edges

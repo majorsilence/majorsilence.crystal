@@ -87,7 +87,8 @@ public sealed class QeLink
 ///   <item>tag 2, schema 0x0902: the data source, opening with the driver, type and database;</item>
 ///   <item>tag 3, schema 0x0905: a table: id, name, qualified name, the qualifier's parts as a
 ///     counted list, the alias, then its fields;</item>
-///   <item>tag 4, schema 0x0905 or 0x0906: a field: id, name, value type, length;</item>
+///   <item>tag 4, schema 0x0905 or 0x0906: a field: id, name, a second string, value type,
+///     length;</item>
 ///   <item>tag 10, schema 0x0901: a link: id, source field id, target field id, operator,
 ///     join type, flag.</item>
 /// </list>
@@ -184,7 +185,11 @@ public static class QeDependencyGraphReader
             int fieldId = ReadInt(child.Data, ref q);
             string? fieldName = ReadString(child.Data, ref q);
             if (fieldName is null) continue;
-            q += 5;
+            // A second string: empty through ODBC, OLE DB and JDBC; the Access column's
+            // description, where it has one, through DAO; the column's name (or, on a table
+            // named after a .NET class, the member's .NET type) through ADO.NET. Stepping over
+            // it as five bytes read the value type out of its text whenever it was not empty.
+            if (ReadString(child.Data, ref q) is null) q += 5;
             int valueType = ReadInt(child.Data, ref q);
             int length = ReadInt(child.Data, ref q);
             fields.Add(new QeField { Id = fieldId, Name = fieldName, ValueType = valueType, Length = length });
