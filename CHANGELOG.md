@@ -35,6 +35,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A box with rounded corners is drawn with them, as Crystal draws it.** A box's Rounding
+  is kept in its border record as the width and height of the ellipse each corner is a
+  quarter of, and Crystal draws the corner half that width along the top and bottom edges
+  and half that height down the sides, up to half the box, where it becomes an ellipse.
+  It was not read, so every box printed square: a title's rounded frame, a list's rounded
+  heading band, the panels of a bill. The box is written with the engine's `CornerRadius`
+  style, which needs Majorsilence.Reporting 27.0.0-alpha.14. A piece of a box drawn across
+  sections has an open edge and keeps square corners.
+
 - **A subreport is as tall as Crystal prints it where it ends with an empty report footer.**
   Crystal prints a section that holds nothing at its height unless it is suppressed, and
   the subreport's object grows to hold it: a bill's usage chart, in a 115.2pt group footer

@@ -8040,6 +8040,15 @@ public sealed class RdlConverter
         if (shape.Format.BackColor is { } fill)
             w.WriteElementString("BackgroundColor", RdlNs, fill);
         WriteShapeBorder(w, shape.Format, shape.Format.BorderTop, openTop, openBottom);
+        // Crystal rounds a box's corners as quarters of its corner ellipse: half the ellipse's
+        // width along the top and bottom edges, half its height down the sides, and no more
+        // than half the box, where it becomes an ellipse. A piece of a box drawn across
+        // sections has an open edge and keeps square corners.
+        if (shape is BoxObject { CornerEllipseWidthTwips: > 0, CornerEllipseHeightTwips: > 0 } box && !openTop && !openBottom)
+        {
+            string across = $"{box.CornerEllipseWidthTwips / 40.0:0.###}pt", down = $"{box.CornerEllipseHeightTwips / 40.0:0.###}pt";
+            w.WriteElementString("CornerRadius", RdlNs, across == down ? across : $"{across} {down}");
+        }
         w.WriteEndElement();
         w.WriteEndElement();
     }

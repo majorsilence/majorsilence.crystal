@@ -118,6 +118,11 @@ Record and byte positions are within the record's payload. Each is documented in
   4 maximum, 5 minimum, 6 count, 9 distinct count, 15 and 16 the Nth largest and smallest;
   then N as a big-endian Int16. It agrees with the runtime for every running total in the
   corpora.
+- **Border record (tag 236 inside 237):** [0..3] edge styles; [9] drop shadow; [10..13]
+  border colour; [14..17] background; [18..21] line width; and for a box, [26..27] the
+  width and [28..29] the height of its corner ellipse, big-endian twips (0 is square).
+  Crystal draws each corner as a quarter of that ellipse: half the width along the top and
+  bottom edges, half the height down the sides, at most half the box.
 - **Section (area) tag 254:** New Page After N Visible Records is an Int16 at bytes 49..50,
   with its formula hook 12; Suppress Blank Section is bytes 15..16 of its child record.
   Keep Together and Keep Group Together are read into `Section.KeepTogether` and

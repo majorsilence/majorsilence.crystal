@@ -7,7 +7,7 @@
   <!-- The report viewer is Majorsilence.Reporting's Majorsilence.Forms one (RdlViewer and its
        ViewerToolstrip); Majorsilence.Forms.Avalonia hosts it in an Avalonia window. -->
   <ItemGroup>
-    <PackageReference Include="Majorsilence.Reporting.RdlViewer" Version="27.0.0-alpha.13" />
+    <PackageReference Include="Majorsilence.Reporting.RdlViewer" Version="27.0.0-alpha.14" />
     <PackageReference Include="Majorsilence.Forms" Version="26.11.20" />
     <PackageReference Include="Majorsilence.Forms.Avalonia" Version="26.11.20" />
     <PackageReference Include="Avalonia" Version="12.1.1" />

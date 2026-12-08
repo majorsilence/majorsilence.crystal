@@ -2104,6 +2104,9 @@ public sealed partial class RptParser
                             DropShadow = b.Shadow, BackColor = b.BackColor, BorderWidthTwips = b.WidthTwips,
                             BorderColor = b.Color,
                         };
+                    if (shape is Model.Objects.BoxObject box && records[i].Tag == TagObjectBorder
+                        && ExtractCornerEllipse(records[i]) is { } corner)
+                        (box.CornerEllipseWidthTwips, box.CornerEllipseHeightTwips) = corner;
                     i++;
                 }
                 if (shape is not null) ReadObjectSuppression(shape, shapeStart, i);
@@ -3663,6 +3666,25 @@ public sealed partial class RptParser
         if (d[0] == 0 && d[1] == 0 && d[2] == 0 && d[3] == 0 && d[9] == 0 && back is null)
             return null;
         return (d[0], d[1], d[2], d[3], d[9] != 0, back, width, color);
+    }
+
+    /// <summary>
+    /// A box's Rounding, in the tag-236 border record after the line width:
+    ///   data[26..27] = width of the ellipse each corner is a quarter of, big-endian twips
+    ///   data[28..29] = that ellipse's height
+    /// Both are 0 for square corners. Set through the runtime's object model to a width of 500
+    /// and a height of 200, a box stored 01 F4 and 00 C8 there and changed nothing else, and
+    /// Crystal drew its corners 250 twips along the top and bottom edges and 100 down the
+    /// sides: half the ellipse each way. The runtime reports the same sizes for every rounded
+    /// box of the public corpora.
+    /// </summary>
+    private static (int WidthTwips, int HeightTwips)? ExtractCornerEllipse(TslvRecord borderProps)
+    {
+        var ch = borderProps.ParseChildren().FirstOrDefault(c => c.Tag == TagObjectBorder - 1 && c.Data.Length >= 30);
+        if (ch is null) return null;
+        int width = BinaryPrimitives.ReadInt16BigEndian(ch.Data.AsSpan(26));
+        int height = BinaryPrimitives.ReadInt16BigEndian(ch.Data.AsSpan(28));
+        return width > 0 && height > 0 ? (width, height) : null;
     }
 
     /// <summary>

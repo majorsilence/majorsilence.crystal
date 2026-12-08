@@ -20,4 +20,14 @@ public abstract class ShapeObject : ReportObject
 public sealed class LineObject : ShapeObject;
 
 /// <summary>A drawn box/frame; maps to an RDL &lt;Rectangle&gt; report item.</summary>
-public sealed class BoxObject : ShapeObject;
+public sealed class BoxObject : ShapeObject
+{
+    /// <summary>
+    /// Crystal's Rounding: the width, in twips, of the ellipse each corner is a quarter of; 0 for
+    /// square corners. The corner's radius along the top and bottom edges is half of it.
+    /// </summary>
+    public int CornerEllipseWidthTwips { get; set; }
+
+    /// <summary>The height of that ellipse, in twips; the corner's radius down the sides is half of it.</summary>
+    public int CornerEllipseHeightTwips { get; set; }
+}
