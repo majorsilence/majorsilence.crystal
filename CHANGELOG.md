@@ -35,6 +35,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A 32-bit integer column is read as one.** The field dictionary stores each column's
+  type in the Crystal runtime's own numbering, where 0 to 5 are the signed and unsigned 8,
+  16 and 32-bit integers. Code 4, the signed 32-bit integer of an identity column, a
+  document number or a year, was read as a 32-bit float and typed `Single` in the RDL, a
+  type that holds seven digits; the 8-bit codes were read as a Boolean and as text. They
+  are read as `Int32` and `Int16`. The runtime gives every column of the corpora the type
+  its code names.
+
 - **A table's columns keep their stored type when read through ADO.NET (XML), or through
   DAO with an Access description** ([#47](https://github.com/majorsilence/majorsilence.crystal/issues/47)).
   A field record in the QESession stream holds a second string after the column's name:

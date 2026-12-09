@@ -881,6 +881,24 @@ public class RptParserTests
             "the report should still expose its genuine user formulas");
     }
 
+    // The field dictionary stores a column's type in the Crystal runtime's own numbering, where
+    // 2 is a 16-bit integer and 4 a 32-bit one. The runtime reports each of these columns as
+    // the integer named here; code 4 was read as a 32-bit float.
+    [TestCase("benbrahim777__InventoryStatus.rpt", "Units in Stock", "Int32")]
+    [TestCase("benbrahim777__InventoryStatus.rpt", "Reorder Level", "Int32")]
+    [TestCase("benbrahim777__CustomerList.rpt", "Customer ID", "Int32")]
+    [TestCase("boyum__B1Budget_M.rpt", "SalesEmployeeCode", "Int32")]
+    [TestCase("boyum__B1Budget_M.rpt", "BudgetYear", "Int16")]
+    public void ADatabaseFieldsType_IsTheOneTheRuntimeReports(string file, string column, string type)
+    {
+        string path = Path.Combine(CorpusDir, file);
+        Assume.That(File.Exists(path), Is.True, $"{file} not found — run scripts/download-test-rpts.sh");
+
+        var field = RptParser.Parse(path).Report!.Fields.OfType<DatabaseField>()
+            .FirstOrDefault(f => f.ColumnName == column);
+        Assert.That(field?.DataType, Is.EqualTo(type));
+    }
+
     [Test]
     public void RptParser_ParameterField_LargePickList_ParsedCorrectly()
     {

@@ -117,12 +117,21 @@ public sealed partial class RptParser
     // left boolean columns non-boolean to the engine — "AND/OR operations require both
     // sides to be boolean expressions" for `{active} And {other}` — and code 15 fell
     // through to String, hiding real dates from the date-function overloads.
+    //
+    // The codes are the Crystal runtime's own value types: 0 and 1 the signed and unsigned
+    // 8-bit integers, 2 and 3 the 16-bit, 4 and 5 the 32-bit, 6 Number, 7 Currency, 8
+    // Boolean, 9 Date, 10 Time, 11 String, 12 and 13 the memos, 14 Blob, 15 DateTime. The
+    // runtime gives every column of the corpora the type its code names here. There is no
+    // 32-bit float among them: code 4, an identity column or a year, read as one, and was
+    // typed Single in the RDL. An unsigned 32-bit integer stays a double, which holds it.
+    // (The names for 6 and 7 are older than this and are read with DatabaseField.Currency.)
     private static string MapCrValueType(int code) => code switch
     {
-        1  => "Boolean",
+        0  => "Int16",
+        1  => "Int16",
         2  => "Int16",
         3  => "Int32",
-        4  => "Float32",
+        4  => "Int32",
         5  => "Float64",
         6  => "Currency",
         7  => "Float64",   // "Number" in Crystal UI (double-precision float)
