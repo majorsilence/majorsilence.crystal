@@ -347,6 +347,19 @@ public class ChartTests
         });
     }
 
+    // Crystal picks a value axis's ends and interval from the data (241 runs 0 to 280 by 40);
+    // the value axis asks the engine for that scale, the category axis has none to ask for.
+    [Test]
+    public void AChartsValueAxis_AsksForCrystalsScale()
+    {
+        var chart = RdlChart(Convert(Corpus("benbrahim777__Canada-CrossTab.rpt")), "Graph1");
+        Assert.Multiple(() =>
+        {
+            Assert.That(chart.Element(Rdl + "ValueAxis")!.Element(Rdl + "Axis")!.Element(Rdl + "Scale")?.Value, Is.EqualTo("Crystal"));
+            Assert.That(chart.Element(Rdl + "CategoryAxis")!.Element(Rdl + "Axis")!.Element(Rdl + "Scale"), Is.Null);
+        });
+    }
+
     // A one-series chart in the older template stays one series: Crystal draws all its bars
     // in one colour and no legend.
     [Test]

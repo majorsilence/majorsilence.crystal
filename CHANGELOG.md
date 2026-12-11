@@ -40,6 +40,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A chart's value axis has the scale Crystal gives it.** Crystal picks the axis's ends and
+  interval from the data: an interval of 1, 2, 4 or 5 times a power of ten, zero always on
+  the axis, and each end the first interval at or beyond the data, so a largest value of 241
+  runs 0 to 280 by 40. The engine's own scale took about ten intervals of 1, 2 or 5 (0 to
+  260 by 20), so the gridlines, labels and every point sat at other heights. The value axis
+  is written with the engine's `Scale` set to `Crystal`, which needs Majorsilence.Reporting
+  27.0.0-alpha.15.
+
 - **A 32-bit integer column is read as one.** The field dictionary stores each column's
   type in the Crystal runtime's own numbering, where 0 to 5 are the signed and unsigned 8,
   16 and 32-bit integers. Code 4, the signed 32-bit integer of an identity column, a

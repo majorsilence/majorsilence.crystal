@@ -6822,7 +6822,7 @@ public sealed class RdlConverter
             WriteChartAxis(w, "CategoryAxis", chart.CategoryAxisTitle, chart.CategoryAxisTitleFont,
                 chart.CategoryLabelFont, chart.CategoryAxisGridLines, verticalTitle: false);
             WriteChartAxis(w, "ValueAxis", chart.ValueAxisTitle, chart.ValueAxisTitleFont,
-                chart.ValueLabelFont, chart.ValueAxisGridLines, verticalTitle: true);
+                chart.ValueLabelFont, chart.ValueAxisGridLines, verticalTitle: true, crystalScale: true);
 
             // Crystal frames the plot area of every axis chart in the references.
             w.WriteStartElement("PlotArea", RdlNs);
@@ -6926,7 +6926,7 @@ public sealed class RdlConverter
     // An axis with Crystal's title, label size and gridlines. Without an axis element the
     // engine draws no axis at all: no labels, no scale, no title.
     private static void WriteChartAxis(XmlWriter w, string element, string title, ChartFont titleFont,
-        ChartFont labelFont, bool gridLines, bool verticalTitle)
+        ChartFont labelFont, bool gridLines, bool verticalTitle, bool crystalScale = false)
     {
         w.WriteStartElement(element, RdlNs);
         w.WriteStartElement("Axis", RdlNs);
@@ -6950,6 +6950,12 @@ public sealed class RdlConverter
             w.WriteEndElement(); // Style
             w.WriteEndElement(); // MajorGridLines
         }
+        // Crystal picks a value axis's ends and interval from the data: an interval of 1, 2, 4
+        // or 5 times a power of ten, with zero on the axis and each end the first interval at or
+        // beyond the data (241 runs 0 to 280 by 40). The engine's own scale takes about ten
+        // intervals of 1, 2 or 5 (0 to 260 by 20); Scale asks it for Crystal's.
+        if (crystalScale)
+            w.WriteElementString("Scale", RdlNs, "Crystal");
         w.WriteEndElement(); // Axis
         w.WriteEndElement(); // element
     }
