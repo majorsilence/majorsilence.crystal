@@ -438,6 +438,20 @@ public class ChartTests
         });
     }
 
+    // Crystal draws a line chart's lines 0.75 points wide, as heavy as its grid lines: one of
+    // the engine's chart pixels, its Small line.
+    [Test]
+    public void ALineChartsLines_AreOnePixelWide()
+    {
+        var doc = Convert(External("meridian_executive__15_executive_dashboard.rpt"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(RdlChart(doc, "MonthRevenueLine").Descendants(Rdl + "ChartSeries").Single().Element(Rdl + "LineSize")?.Value,
+                Is.EqualTo("Small"));
+            Assert.That(RdlChart(doc, "RegionRevenueBar").Descendants(Rdl + "LineSize"), Is.Empty);
+        });
+    }
+
     // Crystal draws a chart's plot frame, grid lines and legend frame one screen pixel wide;
     // 1pt is the width the engine draws as one.
     [Test]

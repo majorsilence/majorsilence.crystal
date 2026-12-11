@@ -3,6 +3,15 @@
 Release notes, newest first. [BACKLOG.md](BACKLOG.md) has the measurements behind each
 line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
+## Unreleased
+
+**Fixed**
+
+- **A line chart's lines are as thin as Crystal draws them.** Crystal strokes a line
+  chart's lines 0.75 points wide, one screen pixel, as heavy as its grid lines. They were
+  drawn at the engine's own width, two pixels, twice as heavy; a series' line is now
+  written as the engine's Small line, one pixel.
+
 ## v0.6.0
 
 **Added**

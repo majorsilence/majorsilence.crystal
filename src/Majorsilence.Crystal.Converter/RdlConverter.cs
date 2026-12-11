@@ -6892,6 +6892,11 @@ public sealed class RdlConverter
         }
         w.WriteEndElement(); // DataPoint
         w.WriteEndElement(); // DataPoints
+        // Crystal draws a line chart's lines 0.75 points wide, one screen pixel, as heavy as
+        // its grid lines; the engine's own width is two of its pixels, which are 0.75 points
+        // each, and Small is one.
+        if (chart.Kind == ChartKind.Line)
+            w.WriteElementString("LineSize", RdlNs, "Small");
         w.WriteEndElement(); // ChartSeries
         w.WriteEndElement(); // ChartData
     }
