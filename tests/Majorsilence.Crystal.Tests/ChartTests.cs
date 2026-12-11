@@ -286,7 +286,114 @@ public class ChartTests
     public void APie_HasNoPlotAreaBounds()
     {
         var pie = RdlChart(Convert(Corpus("benbrahim777__Top5USA-piechart.rpt")), "Graph1");
-        Assert.That(pie.Descendants(Rdl + "Bounds"), Is.Empty);
+        Assert.That(pie.Elements(Rdl + "PlotArea").Elements(Rdl + "Bounds"), Is.Empty);
+    }
+
+    // A template's position record for the legend's area (object 0x07F1), on the same square
+    // as the plot frame's: -7121, -12830, 4398, -16000 is the area a line chart's legend is
+    // centred on, below its plot area and to the left of the chart's middle.
+    [Test]
+    public void TemplateLegendArea_IsReadAsFractionsOfTheChart()
+    {
+        var data = new byte[0x100 + 4 + 12];
+        "TIFFGRAPH"u8.CopyTo(data);
+        var record = data.AsSpan(0x100);
+        BinaryPrimitives.WriteUInt16LittleEndian(record, 0x232E);
+        BinaryPrimitives.WriteUInt16LittleEndian(record[2..], 12);
+        short[] payload = [-1, 0x07F1, -7121, -12830, 4398, -16000];
+        for (int i = 0; i < payload.Length; i++)
+            BinaryPrimitives.WriteInt16LittleEndian(record[(4 + 2 * i)..], payload[i]);
+
+        var template = ChartTemplateReader.Parse(data)!;
+        var area = template.LegendArea!.Value;
+        Assert.Multiple(() =>
+        {
+            Assert.That(template.PlotFrame, Is.Null);
+            Assert.That(area.Left, Is.EqualTo(0.283).Within(0.001));
+            Assert.That(area.Top, Is.EqualTo(0.892).Within(0.001));
+            Assert.That(area.Right, Is.EqualTo(0.634).Within(0.001));
+            Assert.That(area.Bottom, Is.EqualTo(0.988).Within(0.001));
+        });
+    }
+
+    // The cross-tab chart's template gives its legend the area at the chart's right edge;
+    // Crystal centres the legend on it.
+    [Test]
+    public void AChartsLegendArea_IsRead_AndWrittenAsTheLegendsBounds()
+    {
+        var chart = Chart(Corpus("benbrahim777__Canada-CrossTab.rpt"), "Graph1");
+        Assert.That(chart.LegendArea, Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(chart.LegendArea!.Value.Left, Is.EqualTo(0.857).Within(0.001));
+            Assert.That(chart.LegendArea!.Value.Top, Is.EqualTo(0.379).Within(0.001));
+            Assert.That(chart.LegendArea!.Value.Right, Is.EqualTo(0.988).Within(0.001));
+            Assert.That(chart.LegendArea!.Value.Bottom, Is.EqualTo(0.599).Within(0.001));
+        });
+
+        var rdl = RdlChart(Convert(Corpus("benbrahim777__Canada-CrossTab.rpt")), "Graph1");
+        Assert.That(rdl.Element(Rdl + "Legend")!.Element(Rdl + "Bounds")?.Value, Is.EqualTo("85.72% 37.9% 98.83% 59.92%"));
+
+        // Crystal's frame stands clear of the entries: 3 points at either end, 1.5 above and below.
+        var style = rdl.Element(Rdl + "Legend")!.Element(Rdl + "Style")!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(style.Element(Rdl + "PaddingLeft")?.Value, Is.EqualTo("3pt"));
+            Assert.That(style.Element(Rdl + "PaddingRight")?.Value, Is.EqualTo("3pt"));
+            Assert.That(style.Element(Rdl + "PaddingTop")?.Value, Is.EqualTo("1.5pt"));
+            Assert.That(style.Element(Rdl + "PaddingBottom")?.Value, Is.EqualTo("1.5pt"));
+        });
+    }
+
+    // Crystal sets a legend below the chart out in a row, and one beside it in a column.
+    [TestCase(ChartLegendPosition.Bottom, "Row")]
+    [TestCase(ChartLegendPosition.Right, "Column")]
+    [TestCase(ChartLegendPosition.Left, "Column")]
+    public void ALegendBelowTheChart_IsARow(ChartLegendPosition position, string layout)
+    {
+        var report = new ReportDefinition
+        {
+            Fields = [
+                new DatabaseField { Name = "Region", ColumnName = "Region", DataType = "String" },
+                new DatabaseField { Name = "Amount", ColumnName = "Amount", DataType = "Float64" }
+            ],
+            Sections =
+            [
+                new Section { Type = SectionType.ReportHeader, HeightTwips = 4400,
+                    Objects =
+                    [
+                        new ChartObject
+                        {
+                            Name = "Bars", Bounds = new(0, 0, 7200, 4320), Kind = ChartKind.Column,
+                            CategoryFields = ["Region"], SeriesField = "Amount",
+                            ShowLegend = true, LegendPosition = position, ColorByCategory = true
+                        }
+                    ] }
+            ]
+        };
+
+        var legend = RdlChart(XDocument.Parse(new RdlConverter().Convert(report)), "Bars").Element(Rdl + "Legend")!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(legend.Element(Rdl + "Layout")?.Value, Is.EqualTo(layout));
+            Assert.That(legend.Element(Rdl + "Style")!.Element(Rdl + "PaddingLeft"), Is.Null, "no area, no room inside the frame");
+            Assert.That(legend.Element(Rdl + "Bounds"), Is.Null, "no template, no area");
+        });
+    }
+
+    // Crystal marks every series of a line chart with a small square in the series' colour;
+    // a bar chart has no points to mark.
+    [Test]
+    public void ALineChartsPoints_AreSmallSquares()
+    {
+        var doc = Convert(External("meridian_executive__15_executive_dashboard.rpt"));
+        var marker = RdlChart(doc, "MonthRevenueLine").Descendants(Rdl + "DataPoint").Single().Element(Rdl + "Marker");
+        Assert.Multiple(() =>
+        {
+            Assert.That(marker?.Element(Rdl + "Type")?.Value, Is.EqualTo("Square"));
+            Assert.That(marker?.Element(Rdl + "Size")?.Value, Is.EqualTo("3.75pt"));
+            Assert.That(RdlChart(doc, "RegionRevenueBar").Descendants(Rdl + "Marker"), Is.Empty);
+        });
     }
 
     // ---------------------------------------------------------------------------------

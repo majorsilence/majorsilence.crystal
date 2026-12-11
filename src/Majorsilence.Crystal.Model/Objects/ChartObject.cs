@@ -53,9 +53,15 @@ public sealed class ChartObject : ReportObject
     /// <summary>
     /// Where the plot area's frame sits in the chart: its left, top, right and bottom edges as
     /// fractions of the chart's width and height from the top left corner. Null when the
-    /// chart's template does not place one.
+    /// chart's template does not place one (a pie has no frame).
     /// </summary>
     public (double Left, double Top, double Right, double Bottom)? PlotFrame { get; set; }
+
+    /// <summary>
+    /// The area the legend is centred on, as fractions of the chart's width and height from
+    /// the top left corner. Null when the chart's template does not place one.
+    /// </summary>
+    public (double Left, double Top, double Right, double Bottom)? LegendArea { get; set; }
 
     /// <summary>Major gridlines across the category axis.</summary>
     public bool CategoryAxisGridLines { get; init; }

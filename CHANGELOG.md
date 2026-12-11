@@ -40,6 +40,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A line chart's points are Crystal's small squares, and a chart's legend sits where
+  Crystal draws it.** Crystal marks every series of a line chart with a square half as wide
+  as the marker the engine drew, in the series' colour; ours were a large circle for the first
+  series, a square for the second and so on. Its legend is centred on the area the chart's
+  template gives it, set out in a row when it is below the chart, and framed with room around
+  its entries; ours was centred on the chart, always a column, and framed tight. The marker is
+  written as the data point's `Marker`, the area as the legend's `Bounds` and the room as its
+  padding; all three need Majorsilence.Reporting 27.0.0-alpha.15.
+
 - **A chart's plot area sits where Crystal draws it.** A chart's template places each of
   its parts, the frame of the plot area among them, as a rectangle on the chart. It was not
   read, and the engine gave the plot area all the room the title, labels and legend left:

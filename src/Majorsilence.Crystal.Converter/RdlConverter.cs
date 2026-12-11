@@ -6784,9 +6784,19 @@ public sealed class RdlConverter
                 ChartLegendPosition.Bottom => "BottomCenter",
                 _ => "RightCenter"
             });
-            w.WriteElementString("Layout", RdlNs, "Column");
-            // Crystal frames its legend with a thin line, in both the references.
-            WriteChartFontStyle(w, chart.LegendFont, border: true);
+            // Crystal sets a legend below the chart out in a row, one beside it in a column.
+            w.WriteElementString("Layout", RdlNs, chart.LegendPosition == ChartLegendPosition.Bottom ? "Row" : "Column");
+            // Crystal frames its legend with a thin line, in both the references, and leaves
+            // room between the frame and the entries: its frame is 10.5 points tall around
+            // one row of 5.25 point text, and stands clear of them at either end. The engine
+            // frames a legend around its padding when the legend is given its place.
+            WriteChartFontStyle(w, chart.LegendFont, border: true,
+                padding: chart.LegendArea is null ? null : ("3pt", "1.5pt"));
+            // Crystal centres the legend, as wide as its entries make it, on the area the
+            // chart's template gives it.
+            if (chart.LegendArea is { } a)
+                w.WriteElementString("Bounds", RdlNs, string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"{a.Left * 100:0.##}% {a.Top * 100:0.##}% {a.Right * 100:0.##}% {a.Bottom * 100:0.##}%"));
             w.WriteEndElement(); // Legend
         }
 
@@ -6856,6 +6866,15 @@ public sealed class RdlConverter
         w.WriteElementString("Value", RdlNs, valueExpr);
         w.WriteEndElement(); // DataValue
         w.WriteEndElement(); // DataValues
+        if (chart.Kind == ChartKind.Line)
+        {
+            // Crystal marks every series' points with a small square in the series' colour;
+            // the engine otherwise gives each series its own shape, twice the size.
+            w.WriteStartElement("Marker", RdlNs);
+            w.WriteElementString("Type", RdlNs, "Square");
+            w.WriteElementString("Size", RdlNs, "3.75pt");
+            w.WriteEndElement(); // Marker
+        }
         w.WriteEndElement(); // DataPoint
         w.WriteEndElement(); // DataPoints
         w.WriteEndElement(); // ChartSeries
@@ -6966,7 +6985,7 @@ public sealed class RdlConverter
     }
 
     private static void WriteChartFontStyle(XmlWriter w, ChartFont font, bool border = false,
-        string? writingMode = null)
+        string? writingMode = null, (string Across, string Down)? padding = null)
     {
         w.WriteStartElement("Style", RdlNs);
         if (border)
@@ -6982,6 +7001,13 @@ public sealed class RdlConverter
             w.WriteElementString("FontStyle", RdlNs, "Italic");
         if (writingMode is not null)
             w.WriteElementString("WritingMode", RdlNs, writingMode);
+        if (padding is { } pad)
+        {
+            w.WriteElementString("PaddingLeft", RdlNs, pad.Across);
+            w.WriteElementString("PaddingRight", RdlNs, pad.Across);
+            w.WriteElementString("PaddingTop", RdlNs, pad.Down);
+            w.WriteElementString("PaddingBottom", RdlNs, pad.Down);
+        }
         w.WriteEndElement(); // Style
     }
 

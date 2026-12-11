@@ -39,7 +39,8 @@ namespace Majorsilence.Crystal.Parser;
 /// left, top, right and bottom as signed 16-bit values on a square of -16383 to 16383 with
 /// its origin at the chart's centre and y upwards. Object 0x07EC is the frame of the plot
 /// area: a line chart's -12944, 10097, 10222, -4832 is the frame Crystal's export draws from
-/// 10.5% to 81.2% of the chart's width and 19.2% to 64.7% of its height.</para>
+/// 10.5% to 81.2% of the chart's width and 19.2% to 64.7% of its height. Object 0x07F1 is the
+/// legend's area: Crystal draws the legend, however wide its entries make it, centred on it.</para>
 /// </summary>
 internal static class ChartTemplateReader
 {
@@ -47,6 +48,7 @@ internal static class ChartTemplateReader
     private const int RecordFill = 0x2329;
     private const int RecordPosition = 0x232E;
     private const int ObjectPlotFrame = 0x07EC;
+    private const int ObjectLegendArea = 0x07F1;
     private const double PositionHalfRange = 16383.5;
     private const int ObjectSeriesFill = 0x0854;
     private const int HeightScale = 32767;
@@ -62,6 +64,9 @@ internal static class ChartTemplateReader
     {
         /// <summary>The plot area's frame as fractions of the chart from its top left corner, where the template places one.</summary>
         public (double Left, double Top, double Right, double Bottom)? PlotFrame { get; init; }
+
+        /// <summary>The area the legend is centred on, as fractions of the chart from its top left corner.</summary>
+        public (double Left, double Top, double Right, double Bottom)? LegendArea { get; init; }
     }
 
     /// <summary>
@@ -97,6 +102,7 @@ internal static class ChartTemplateReader
     internal static void ApplyTemplate(ChartObject chart, Template t)
     {
         chart.PlotFrame = t.PlotFrame;
+        chart.LegendArea = t.LegendArea;
         double heightPt = chart.Bounds.Height / 20.0;
         void Size(ChartFont font, int id)
         {
@@ -164,7 +170,7 @@ internal static class ChartTemplateReader
 
         var heights = new Dictionary<int, int>();
         var fills = new SortedDictionary<int, string>();
-        (double Left, double Top, double Right, double Bottom)? plotFrame = null;
+        (double Left, double Top, double Right, double Bottom)? plotFrame = null, legendArea = null;
         bool flagged = false;
         int off = 0x100;
         while (off + 4 <= data.Length)
@@ -185,16 +191,19 @@ internal static class ChartTemplateReader
                 fills.TryAdd(index, $"#{p[11]:X2}{p[13]:X2}{p[15]:X2}");
                 if (p[4] != 0) flagged = true;
             }
-            else if (id == RecordPosition && len >= 12 && plotFrame is null
-                && BinaryPrimitives.ReadUInt16LittleEndian(p[2..]) == ObjectPlotFrame)
+            else if (id == RecordPosition && len >= 12)
             {
+                int obj = BinaryPrimitives.ReadUInt16LittleEndian(p[2..]);
                 double left = Across(BinaryPrimitives.ReadInt16LittleEndian(p[4..])), right = Across(BinaryPrimitives.ReadInt16LittleEndian(p[8..]));
                 double top = Down(BinaryPrimitives.ReadInt16LittleEndian(p[6..])), bottom = Down(BinaryPrimitives.ReadInt16LittleEndian(p[10..]));
-                if (left >= 0 && left < right && right <= 1 && top >= 0 && top < bottom && bottom <= 1)
+                bool inChart = left >= 0 && left < right && right <= 1 && top >= 0 && top < bottom && bottom <= 1;
+                if (obj == ObjectPlotFrame && plotFrame is null && inChart)
                     plotFrame = (left, top, right, bottom);
+                else if (obj == ObjectLegendArea && legendArea is null && inChart)
+                    legendArea = (left, top, right, bottom);
             }
             off += 4 + len;
         }
-        return new Template(heights, fills.Values.ToList(), PaletteDescribesFills: !flagged) { PlotFrame = plotFrame };
+        return new Template(heights, fills.Values.ToList(), PaletteDescribesFills: !flagged) { PlotFrame = plotFrame, LegendArea = legendArea };
     }
 }
