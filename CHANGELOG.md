@@ -40,6 +40,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A chart's frames and grid lines are as heavy as Crystal's.** Crystal draws the frame of
+  the plot area, the grid lines and the legend's frame one screen pixel wide, 0.75pt, in
+  black. Ours were written half a point wide, which the engine draws as a hairline a third
+  of that. They are written at the width the engine draws as one pixel. With
+  Majorsilence.Reporting 27.0.0-alpha.15 a legend with more entries than its row holds is
+  also drawn in rows, as Crystal draws it, where it ran off the chart.
+
 - **A line chart's points are Crystal's small squares, and a chart's legend sits where
   Crystal draws it.** Crystal marks every series of a line chart with a square half as wide
   as the marker the engine drew, in the series' colour; ours were a large circle for the first

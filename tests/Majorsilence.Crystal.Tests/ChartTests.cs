@@ -396,6 +396,21 @@ public class ChartTests
         });
     }
 
+    // Crystal draws a chart's plot frame, grid lines and legend frame one screen pixel wide;
+    // 1pt is the width the engine draws as one.
+    [Test]
+    public void AChartsFramesAndGridLines_AreOnePixelWide()
+    {
+        var doc = Convert(External("meridian_executive__15_executive_dashboard.rpt"));
+        var chart = RdlChart(doc, "MonthRevenueLine");
+        var widths = chart.Descendants(Rdl + "BorderWidth").Select(b => b.Element(Rdl + "Default")?.Value).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(chart.Element(Rdl + "PlotArea")?.Descendants(Rdl + "BorderWidth"), Is.Not.Empty);
+            Assert.That(widths, Is.All.EqualTo("1pt"));
+        });
+    }
+
     // ---------------------------------------------------------------------------------
     // Converter
     // ---------------------------------------------------------------------------------

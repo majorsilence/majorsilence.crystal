@@ -7011,6 +7011,8 @@ public sealed class RdlConverter
         w.WriteEndElement(); // Style
     }
 
+    // Crystal draws a chart's frames and grid lines one screen pixel wide, 0.75pt. The engine
+    // draws them in whole pixels, rounding the width down, and 1pt is the width that gives one.
     private static void WriteThinBorder(XmlWriter w)
     {
         w.WriteStartElement("BorderStyle", RdlNs);
@@ -7020,7 +7022,7 @@ public sealed class RdlConverter
         w.WriteElementString("Default", RdlNs, "Black");
         w.WriteEndElement();
         w.WriteStartElement("BorderWidth", RdlNs);
-        w.WriteElementString("Default", RdlNs, "0.5pt");
+        w.WriteElementString("Default", RdlNs, "1pt");
         w.WriteEndElement();
     }
 
