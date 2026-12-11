@@ -6748,7 +6748,14 @@ public sealed class RdlConverter
         string GroupExprFor(string field) => DateGroupFor(field) is { } g
             ? "=" + GroupNameExpression(g)
             : $"=Fields!{field}.Value";
-        string LabelFor(string field) => GroupExprFor(field);
+        // Crystal prints a group on a whole-number column with thousands separators and no
+        // decimals, in the legend and along the category axis: 2,018 for a year, 70,000.
+        bool IsWholeNumber(string field) => report?.Fields.OfType<DatabaseField>().FirstOrDefault(f =>
+            string.Equals(SanitizeName(f.ColumnName), field, StringComparison.OrdinalIgnoreCase))
+            ?.DataType is "Int16" or "Int32";
+        string LabelFor(string field) => DateGroupFor(field) is null && IsWholeNumber(field)
+            ? $"=Format(Fields!{field}.Value, \"#,##0.##\")"
+            : GroupExprFor(field);
         string? SortFor(string field) => rankExpr is not null && field == levels[0] ? rankExpr
             : DateGroupFor(field) is { } g ? "=" + IntervalStart($"Fields!{field}.Value", g.Condition) : null;
 

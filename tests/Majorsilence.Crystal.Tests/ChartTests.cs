@@ -345,6 +345,46 @@ public class ChartTests
         });
     }
 
+    // Crystal prints a group on a whole-number column with thousands separators and no
+    // decimals, along the category axis and in the legend (2,018 for a year); a group on a
+    // text column prints as it is.
+    [TestCase("Int32", "Int16", true)]
+    [TestCase("Int16", "Int32", true)]
+    [TestCase("String", "String", false)]
+    [TestCase("Float64", "Currency", false)]
+    public void AWholeNumberGroupsLabels_AreGroupedInThousands(string categoryType, string seriesType, bool grouped)
+    {
+        var report = new ReportDefinition
+        {
+            Fields = [
+                new DatabaseField { Name = "Period", ColumnName = "Period", DataType = categoryType },
+                new DatabaseField { Name = "Year", ColumnName = "Year", DataType = seriesType },
+                new DatabaseField { Name = "Amount", ColumnName = "Amount", DataType = "Float64" }
+            ],
+            Sections =
+            [
+                new Section { Type = SectionType.ReportHeader, HeightTwips = 4400,
+                    Objects =
+                    [
+                        new ChartObject
+                        {
+                            Name = "Lines", Bounds = new(0, 0, 7200, 4320), Kind = ChartKind.Line,
+                            CategoryFields = ["Period", "Year"], SeriesField = "Amount", ShowLegend = true
+                        }
+                    ] }
+            ]
+        };
+
+        var chart = RdlChart(XDocument.Parse(new RdlConverter().Convert(report)), "Lines");
+        string? category = chart.Descendants(Rdl + "DynamicCategories").First().Element(Rdl + "Label")?.Value;
+        string? series = chart.Descendants(Rdl + "DynamicSeries").First().Element(Rdl + "Label")?.Value;
+        Assert.Multiple(() =>
+        {
+            Assert.That(category, Is.EqualTo(grouped ? "=Format(Fields!Period.Value, \"#,##0.##\")" : "=Fields!Period.Value"));
+            Assert.That(series, Is.EqualTo(grouped ? "=Format(Fields!Year.Value, \"#,##0.##\")" : "=Fields!Year.Value"));
+        });
+    }
+
     // Crystal sets a legend below the chart out in a row, and one beside it in a column.
     [TestCase(ChartLegendPosition.Bottom, "Row")]
     [TestCase(ChartLegendPosition.Right, "Column")]

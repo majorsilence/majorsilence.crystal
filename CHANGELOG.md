@@ -40,6 +40,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A chart's whole-number labels are grouped in thousands.** Crystal prints a chart's
+  group on a whole-number column with thousands separators and no decimals, in the legend
+  and along the category axis: a year reads 2,018. Ours printed the bare value, 2018. The
+  label is written through `Format`.
+
 - **A legend below a chart is set out as Crystal sets it out.** Crystal sizes a row of
   legend entries from the legend's font: every entry has a cell as wide as the widest label
   needs, holding the series' line with its marker on it and the label a pixel after; the
