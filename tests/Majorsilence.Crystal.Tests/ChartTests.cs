@@ -376,6 +376,8 @@ public class ChartTests
         Assert.Multiple(() =>
         {
             Assert.That(legend.Element(Rdl + "Layout")?.Value, Is.EqualTo(layout));
+            // A row's entries are set out with Crystal's measures, which the engine has for a row.
+            Assert.That(legend.Element(Rdl + "Metrics")?.Value, Is.EqualTo(layout == "Row" ? "Crystal" : null));
             Assert.That(legend.Element(Rdl + "Style")!.Element(Rdl + "PaddingLeft"), Is.Null, "no area, no room inside the frame");
             Assert.That(legend.Element(Rdl + "Bounds"), Is.Null, "no template, no area");
         });

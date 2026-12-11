@@ -40,6 +40,16 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A legend below a chart is set out as Crystal sets it out.** Crystal sizes a row of
+  legend entries from the legend's font: every entry has a cell as wide as the widest label
+  needs, holding the series' line with its marker on it and the label a pixel after; the
+  frame is a row taller than its rows, and a legend wider than the chart is broken into
+  rows that grow upward. Ours gave each entry its own width, a shorter line and the label
+  further from it, so the label sat some 3.6 points to the right of Crystal's on a bill's
+  usage chart. The legend is written with the engine's `Metrics` set to `Crystal`, in
+  place of the padding a row was given, which needs Majorsilence.Reporting
+  27.0.0-alpha.15.
+
 - **A chart's frames and grid lines are as heavy as Crystal's.** Crystal draws the frame of
   the plot area, the grid lines and the legend's frame one screen pixel wide, 0.75pt, in
   black. Ours were written half a point wide, which the engine draws as a hairline a third

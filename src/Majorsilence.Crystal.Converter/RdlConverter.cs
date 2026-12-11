@@ -6785,18 +6785,26 @@ public sealed class RdlConverter
                 _ => "RightCenter"
             });
             // Crystal sets a legend below the chart out in a row, one beside it in a column.
-            w.WriteElementString("Layout", RdlNs, chart.LegendPosition == ChartLegendPosition.Bottom ? "Row" : "Column");
+            bool row = chart.LegendPosition == ChartLegendPosition.Bottom;
+            w.WriteElementString("Layout", RdlNs, row ? "Row" : "Column");
             // Crystal frames its legend with a thin line, in both the references, and leaves
             // room between the frame and the entries: its frame is 10.5 points tall around
             // one row of 5.25 point text, and stands clear of them at either end. The engine
-            // frames a legend around its padding when the legend is given its place.
+            // frames a legend around its padding when the legend is given its place; a row
+            // with Crystal's metrics (below) has that room already.
             WriteChartFontStyle(w, chart.LegendFont, border: true,
-                padding: chart.LegendArea is null ? null : ("3pt", "1.5pt"));
+                padding: chart.LegendArea is null || row ? null : ("3pt", "1.5pt"));
             // Crystal centres the legend, as wide as its entries make it, on the area the
             // chart's template gives it.
             if (chart.LegendArea is { } a)
                 w.WriteElementString("Bounds", RdlNs, string.Create(System.Globalization.CultureInfo.InvariantCulture,
                     $"{a.Left * 100:0.##}% {a.Top * 100:0.##}% {a.Right * 100:0.##}% {a.Bottom * 100:0.##}%"));
+            // Crystal sizes a row's entries from the legend's font: equal cells as wide as the
+            // widest label, each with the series' line and its marker, the label a pixel after
+            // it at 5.25 points; a row wider than the chart is broken into rows that grow
+            // upward. The engine sets a row out so when its Metrics are Crystal's.
+            if (row)
+                w.WriteElementString("Metrics", RdlNs, "Crystal");
             w.WriteEndElement(); // Legend
         }
 
