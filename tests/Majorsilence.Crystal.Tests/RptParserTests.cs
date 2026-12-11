@@ -2218,6 +2218,10 @@ public class RptParserTests
             "Corpus directory not found - run scripts/download-test-rpts.sh");
         var files = Directory.GetFiles(CorpusDir, "*.rpt");
         Assume.That(files, Is.Not.Empty, "Corpus is empty");
+        // The counts below are of the whole public corpus. On part of it they say nothing
+        // about the parser, so a short corpus is reported as what it is.
+        Assert.That(files, Has.Length.EqualTo(88),
+            "the public corpus is incomplete - run scripts/download-test-rpts.sh again");
 
         int total = 0, grown = 0, reportsWithAny = 0;
         foreach (var file in files)

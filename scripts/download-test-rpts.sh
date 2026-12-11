@@ -116,6 +116,12 @@ fi
 
 mkdir -p "$CORPUS_DIR"
 
+# An incomplete corpus ends the script with an error once everything has been tried: the
+# tests that count across the corpus are wrong on part of it, and the ones that name a
+# report skip without a word.
+DOWNLOAD_FAILED=false
+declare -a MISSING=()
+
 if $DOWNLOAD; then
     echo "=== Downloading RPT corpus ==="
     for entry in "${SOURCES[@]}"; do
@@ -127,7 +133,7 @@ if $DOWNLOAD; then
             continue
         fi
         echo -n "  Downloading $label ... "
-        if curl -fsSL --retry 3 --retry-delay 2 -o "$dest" "$url" 2>/dev/null; then
+        if curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors -o "$dest" "$url" 2>/dev/null; then
             size=$(wc -c < "$dest")
             echo "OK (${size} bytes)"
             # Sanity-check: Crystal Reports files start with OLE compound header D0 CF 11 E0
@@ -139,6 +145,9 @@ if $DOWNLOAD; then
         else
             echo "FAILED (HTTP error or not found)"
             rm -f "$dest"
+        fi
+        if [[ ! -f "$dest" ]]; then
+            MISSING+=("$label")
         fi
     done
     echo ""
@@ -192,29 +201,97 @@ fi
 
 # ---------------------------------------------------------------------------
 # Boyum IT SAP Business One sample reports (ZIP)
+#
+# Half of the public corpus comes out of this one archive, and the tests that need a
+# Boyum report skip themselves when it is absent - so an archive that did not unpack must
+# stop the script, not pass as "installed". (It did pass for a while: `unzip` is not in
+# every Git for Windows, its "command not found" was filtered away, and CI went on with
+# 44 of the 88 reports.) The archive is therefore unpacked with whichever tool is there,
+# and the count of reports it yields is checked.
 # ---------------------------------------------------------------------------
 BOYUM_ZIP_URL="https://support.boyum-it.com/hc/en-us/article_attachments/360005864978"
 BOYUM_SENTINEL="$CORPUS_DIR/.boyum-downloaded"
+BOYUM_EXPECTED=44
+
+# A path a native Windows program can open; unchanged elsewhere.
+native_path() {
+    if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else echo "$1"; fi
+}
+
+# extract_zip <zip> <dir>: unpack with the first tool that manages it. Each tool's own
+# messages are left on stderr so a failure says why.
+extract_zip() {
+    local zip="$1" dir="$2" tool
+    if command -v unzip >/dev/null 2>&1; then
+        echo "  (unpacking with unzip)"
+        unzip -q -o "$zip" -d "$dir" && return 0
+    fi
+    # Windows ships bsdtar, which reads ZIP; the GNU tar of Git Bash does not.
+    tool="${SYSTEMROOT:-${WINDIR:-}}"
+    if [[ -n "$tool" ]] && command -v cygpath >/dev/null 2>&1; then
+        tool="$(cygpath -u "$tool")/System32/tar.exe"
+        if [[ -x "$tool" ]]; then
+            echo "  (unpacking with Windows tar)"
+            "$tool" -xf "$(native_path "$zip")" -C "$(native_path "$dir")" && return 0
+        fi
+    fi
+    for tool in python3 python; do
+        # Not a bare `command -v`: on Windows `python3` can be a Store stub that runs nothing.
+        if "$tool" -c "import zipfile" >/dev/null 2>&1; then
+            echo "  (unpacking with $tool)"
+            "$tool" -m zipfile -e "$(native_path "$zip")" "$(native_path "$dir")" && return 0
+        fi
+    done
+    for tool in pwsh powershell; do
+        if command -v "$tool" >/dev/null 2>&1; then
+            echo "  (unpacking with $tool)"
+            ZIP_SRC="$(native_path "$zip")" ZIP_DEST="$(native_path "$dir")" "$tool" -NoProfile -NonInteractive -Command \
+                'Expand-Archive -LiteralPath $env:ZIP_SRC -DestinationPath $env:ZIP_DEST -Force' && return 0
+        fi
+    done
+    echo "  [ERROR] No tool here could unpack the archive (tried unzip, Windows tar, python, PowerShell)." >&2
+    return 1
+}
 
 if $DOWNLOAD && [[ ! -f "$BOYUM_SENTINEL" ]]; then
     echo "=== Downloading Boyum IT RPT ZIP ==="
-    TMP_ZIP=$(mktemp /tmp/boyum-rpts-XXXXXX.zip)
-    if curl -fsSL --retry 3 --retry-delay 2 -o "$TMP_ZIP" "$BOYUM_ZIP_URL" 2>/dev/null; then
-        unzip -j "$TMP_ZIP" "Crystal Report Sample Files/*.rpt" -d "$CORPUS_DIR/" 2>&1 | grep inflating || true
-        # Rename to boyum__ prefix, normalise spaces
-        for f in "$CORPUS_DIR"/*.rpt; do
-            base=$(basename "$f")
-            if [[ "$base" != *__* ]]; then
-                newname="boyum__$(echo "$base" | tr ' ' '_')"
-                mv "$f" "$CORPUS_DIR/$newname"
+    # Under the corpus directory rather than /tmp, which a native Windows tool reads as
+    # another place than Git Bash does.
+    BOYUM_TMP="$CORPUS_DIR/.boyum-tmp"
+    rm -rf "$BOYUM_TMP"
+    mkdir -p "$BOYUM_TMP/out"
+    TMP_ZIP="$BOYUM_TMP/boyum.zip"
+    boyum_ok=false
+    if curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors -o "$TMP_ZIP" "$BOYUM_ZIP_URL"; then
+        magic=$(xxd -p -l 4 "$TMP_ZIP" 2>/dev/null || true)
+        if [[ "$magic" != "504b0304" ]]; then
+            echo "  [ERROR] The download is not a ZIP archive (first bytes: $magic)." >&2
+        elif extract_zip "$TMP_ZIP" "$BOYUM_TMP/out"; then
+            # Flatten "Crystal Report Sample Files/<name>.rpt" to boyum__<name>.rpt, spaces
+            # to underscores.
+            installed=0
+            while IFS= read -r f; do
+                base=$(basename "$f")
+                mv -f "$f" "$CORPUS_DIR/boyum__$(echo "$base" | tr ' ' '_')"
+                installed=$((installed + 1))
+            done < <(find "$BOYUM_TMP/out" -path "*Crystal Report Sample Files*" -name "*.rpt")
+            if [[ $installed -ge $BOYUM_EXPECTED ]]; then
+                boyum_ok=true
+                echo "  Boyum IT RPTs installed ($installed reports)."
+            else
+                echo "  [ERROR] The archive gave $installed report(s) where $BOYUM_EXPECTED are expected." >&2
             fi
-        done
-        touch "$BOYUM_SENTINEL"
-        echo "  Boyum IT RPTs installed."
+        fi
     else
-        echo "  [WARN] Failed to download Boyum IT ZIP — skipping."
+        echo "  [ERROR] Failed to download the Boyum IT ZIP." >&2
     fi
-    rm -f "$TMP_ZIP"
+    rm -rf "$BOYUM_TMP"
+    if $boyum_ok; then
+        touch "$BOYUM_SENTINEL"
+    else
+        echo "  [ERROR] The Boyum IT reports are missing, so the corpus is incomplete." >&2
+        DOWNLOAD_FAILED=true
+    fi
 elif $DOWNLOAD; then
     echo "  [skip] Boyum IT RPTs (already downloaded)"
 fi
@@ -232,6 +309,15 @@ find "$REPO_ROOT/tests" -name "*.rpt" ! -path "$CORPUS_DIR/*" ! -path "$EXTERNAL
         ln -s "$f" "$link" 2>/dev/null || true
     fi
 done
+
+if [[ ${#MISSING[@]} -gt 0 ]]; then
+    echo "[ERROR] ${#MISSING[@]} report(s) could not be downloaded: ${MISSING[*]}" >&2
+    DOWNLOAD_FAILED=true
+fi
+if $DOWNLOAD_FAILED; then
+    echo "[ERROR] The public corpus is incomplete; run the script again." >&2
+    exit 1
+fi
 
 # ---------------------------------------------------------------------------
 # Run parser
