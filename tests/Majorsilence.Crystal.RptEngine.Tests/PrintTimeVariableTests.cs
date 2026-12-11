@@ -315,4 +315,44 @@ public class PrintTimeVariableTests
         Assert.That(printed.Where(t => t.Contains('.')), Is.EqualTo(new[] { "2.50", "5.00", "4.00", "4.00", "8.00", "9.00", "9.50" }),
             string.Join("|", printed));
     }
+
+    // The same statement showing each region's closing balance in its footer, through a third
+    // formula that adds an amount less itself, and a summary formula, placed nowhere, that reads
+    // the running balance. Crystal prints the balance after the region's last record; before,
+    // the third writer left every balance printing nothing.
+    [Test]
+    public async Task ARunningBalance_ShownAgainInTheFooter_PrintsTheClosingBalance()
+    {
+        var number = new ObjectFormat { FormatString = "0.00" };
+        var report = new ReportDefinition
+        {
+            ReportTitle = "Balances",
+            Fields = [
+                new DatabaseField { Name = "Region", ColumnName = "Region", TableName = "T", DataType = "String" },
+                new DatabaseField { Name = "Item", ColumnName = "Item", TableName = "T", DataType = "String" },
+                new DatabaseField { Name = "Amount", ColumnName = "Amount", TableName = "T", DataType = "Float64" },
+                Formula("Opening", "NthLargest (1, {T.Amount}, {T.Region})", "Float64"),
+                Formula("Start", "Shared Balance As Number\r\nBalance = {@Opening}\r\nformula = Balance", "Float64"),
+                Formula("Running", "Shared Balance As Number\r\nBalance = Balance + {T.Amount}\r\nformula = Balance", "Float64"),
+                Formula("Closing", "Shared Balance As Number\r\nBalance = Balance + {T.Amount} - {T.Amount}\r\nformula = Balance", "Float64"),
+                Formula("Unused", "{@Running} + {T.Amount}", "Float64"),
+            ],
+            Groups = [new GroupDefinition { Level = 0, FieldName = "Region", TableName = "T" }],
+            Sections = [
+                new Section { Type = SectionType.GroupHeader, GroupLevel = 0, HeightTwips = 240, Objects = [
+                    new FieldObject { Name = "StartField", FieldName = "@Start", Bounds = new(0, 0, 1440, 240), Format = number }] },
+                new Section { Type = SectionType.Details, HeightTwips = 240, Objects = [
+                    new FieldObject { Name = "ItemField", FieldName = "Item", Bounds = new(0, 0, 1440, 240) },
+                    new FieldObject { Name = "RunningField", FieldName = "@Running", Bounds = new(1500, 0, 1440, 240), Format = number }] },
+                new Section { Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 240, Objects = [
+                    new FieldObject { Name = "ClosingField", FieldName = "@Closing", Bounds = new(3000, 0, 1440, 240), Format = number }] }]
+        };
+
+        var printed = await Printed(report);
+
+        // East opens at 2.50, runs 5.00, 4.00 and closes at 4.00; West opens at 4.00 and closes at 9.50.
+        Assert.That(printed.Where(t => t.Contains('.')),
+            Is.EqualTo(new[] { "2.50", "5.00", "4.00", "4.00", "4.00", "8.00", "9.00", "9.50", "9.50" }),
+            string.Join("|", printed));
+    }
 }

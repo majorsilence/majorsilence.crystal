@@ -276,6 +276,13 @@ internal static class PrintTimeVariables
     /// in the footers of a group inside the reset's, adding that group's Sum; neither used by
     /// another formula or in a text object. <paramref name="writers"/> is
     /// VariableWriters.Collect over the whole report tree.
+    ///
+    /// A statement can also show the balance at the foot of the account, in a third formula that
+    /// adds an amount less itself ("v = v + {@Amount} - {@Amount}", "formula = v"), placed in the
+    /// footer of the reset's group or of a group between it and the accumulation. It adds
+    /// nothing, so Crystal prints what the variable holds there: the balance after the group's
+    /// last line, which is the same running sum read at that footer. And a formula that refers
+    /// to the accumulation but is placed nowhere runs nowhere, so it does not count as a use.
     /// </summary>
     internal static Dictionary<string, string> RunningBalances(ReportDefinition report,
         Dictionary<string, HashSet<FormulaField>> writers, Func<string, string?> transpile,
@@ -285,7 +292,7 @@ internal static class PrintTimeVariables
         var carried = report.Fields.OfType<FormulaField>().Select(CarriedVariable).OfType<Carried>().ToList();
         if (!carried.Any(c => c.Accumulates)) return result;
         var placements = Placements(report);
-        var referenced = ReferencedByAnotherFormula(report);
+        var referenced = ReferencedByAnotherFormula(report, evaluatedOnly: true);
 
         // Where a formula prints: its placements when all are one kind of section at one
         // level, used by no other formula and in no text object; null otherwise.
@@ -294,12 +301,14 @@ internal static class PrintTimeVariables
             && at.Count > 0 && !at.Any(p => p.Text) && at.Select(p => (p.Type, p.Level)).Distinct().Count() == 1
                 ? at : null;
 
-        foreach (var add in carried.Where(c => c.Accumulates))
+        foreach (var add in carried.Where(c => c.Accumulates && !AddsNothing(c.Value)))
         {
             if (!writers.TryGetValue(add.Variable, out var w) || !w.Contains(add.Field)) continue;
             var resets = carried.Where(c => !c.Accumulates && w.Contains(c.Field)
                 && c.Variable.Equals(add.Variable, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (resets.Count > 1 || w.Count != 1 + resets.Count) continue;
+            var shows = carried.Where(c => c.Accumulates && AddsNothing(c.Value) && w.Contains(c.Field)
+                && c.Variable.Equals(add.Variable, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (resets.Count > 1 || w.Count != 1 + resets.Count + shows.Count) continue;
             if (Sites(add) is not { } addAt || addAt[0].Type is not (SectionType.Details or SectionType.GroupFooter)) continue;
 
             // A reset placed nowhere never runs, and the variable runs on from 0. One in a group
@@ -330,10 +339,34 @@ internal static class PrintTimeVariables
                 piece = sum.Groups[1].Value;
             }
             if (transpile(piece) is not string pieceExpr || pieceExpr is "=\"\"" or "=0") continue;
+
+            // A formula adding nothing shows the balance in a group footer from the reset's group
+            // inward, outside the accumulation's: there the running sum has every line before it.
+            int addLevel = addAt[0].Type == SectionType.GroupFooter ? addAt[0].Level : int.MaxValue;
+            if (!shows.All(c => Sites(c) is [{ Type: SectionType.GroupFooter } at, ..]
+                    && at.Level >= (resetLevel ?? 0) && at.Level < addLevel))
+                continue;
+
             string running = $"RunningValue({pieceExpr[1..]}, Sum, {(resetLevel is int l ? $"\"Group{l + 1}\"" : "Nothing")})";
-            result[Name(add.Field)] = reset is null ? "=" + running : $"=({reset}) + {running}";
+            string balance = reset is null ? "=" + running : $"=({reset}) + {running}";
+            result[Name(add.Field)] = balance;
+            foreach (var c in shows) result[Name(c.Field)] = balance;
         }
         return result;
+    }
+
+    // "x - x", the same field or bracketed expression taken from itself: an amount that adds
+    // nothing.
+    private static bool AddsNothing(string piece)
+    {
+        for (int i = piece.IndexOf('-'); i > 0; i = piece.IndexOf('-', i + 1))
+        {
+            string left = piece[..i].Trim(), right = piece[(i + 1)..].Trim();
+            if (left.Equals(right, StringComparison.OrdinalIgnoreCase)
+                && (Regex.IsMatch(left, @"^\{[^{}]+\}$") || left.StartsWith('(') && ClosingBracket(left) == left.Length - 1))
+                return true;
+        }
+        return false;
     }
 
     // A formula that sets a carried numeric variable and shows it: "v := value" (a reset) or
@@ -881,17 +914,43 @@ internal static class PrintTimeVariables
     // Formulas another formula or a section's formula refers to, which would run there too.
     // A reference in a comment runs nothing: such formulas often open with a note naming
     // their partner ("//{@reset_x} goes in the group header"), and taking that for a use
-    // left a footer's list printing nothing.
-    private static HashSet<string> ReferencedByAnotherFormula(ReportDefinition report)
+    // left a footer's list printing nothing. With <paramref name="evaluatedOnly"/>, only
+    // references from formulas Crystal evaluates count: one placed nowhere and used by
+    // nothing that runs is never evaluated, so what it refers to does not run there.
+    private static HashSet<string> ReferencedByAnotherFormula(ReportDefinition report, bool evaluatedOnly = false)
     {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var texts = report.Fields.OfType<FormulaField>().Select(f => f.FormulaText)
-            .Concat(report.Sections.Select(s => s.SuppressFormula ?? ""))
+        static IEnumerable<string> Refs(string? t) =>
+            Regex.Matches(Regex.Replace(t ?? "", @"//[^\r\n]*", ""), @"\{@([^}]+)\}").Select(m => m.Groups[1].Value);
+        var formulas = report.Fields.OfType<FormulaField>().ToList();
+        var others = report.Sections.Select(s => s.SuppressFormula ?? "")
             .Append(report.RecordSelectionFormula ?? "")
             .Append(report.GroupSelectionFormula ?? "");
-        foreach (var t in texts)
-            foreach (Match m in Regex.Matches(Regex.Replace(t, @"//[^\r\n]*", ""), @"\{@([^}]+)\}"))
-                set.Add(m.Groups[1].Value);
-        return set;
+        if (!evaluatedOnly)
+            return formulas.Select(f => f.FormulaText).Concat(others).SelectMany(Refs)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // What runs: formulas placed, or used by a section, an object, a group, a subreport's
+        // link or the selection, and what those refer to in turn.
+        var objects = report.Sections.SelectMany(s => s.Objects).ToList();
+        var roots = new HashSet<string>(Placements(report).Keys, StringComparer.OrdinalIgnoreCase);
+        roots.UnionWith(report.Sections.SelectMany(s => new[] { s.SuppressFormula, s.NewPageBeforeFormula,
+                s.NewPageAfterFormula, s.NewPageAfterRecordsFormula, s.BackColorFormula })
+            .Concat(objects.SelectMany(o => new[] { o.SuppressFormula, o.Format.DateOrderFormula,
+                o.Format.CurrencySymbolFormula, o.Format.CurrencySymbolTypeFormula, o.Format.FontSizeFormula,
+                o.Format.FontStyleFormula, o.Format.BorderTopFormula, o.Format.BorderBottomFormula }))
+            .Concat(objects.OfType<SubreportObject>().SelectMany(s => s.Links.Keys.Concat(s.Links.Values).Append(s.OnDemandCaptionFormula)))
+            .Concat(report.Groups.SelectMany(g => new[] { g.SortOrderFormula, "{" + g.FieldName.Trim('{', '}') + "}" }))
+            .Append(report.RecordSelectionFormula).Append(report.GroupSelectionFormula)
+            .SelectMany(Refs));
+        var evaluated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var queue = new Queue<string>(roots);
+        while (queue.TryDequeue(out var name))
+        {
+            if (!evaluated.Add(name)) continue;
+            foreach (var f in formulas.Where(f => Name(f).Equals(name, StringComparison.OrdinalIgnoreCase)))
+                foreach (var r in Refs(f.FormulaText)) queue.Enqueue(r);
+        }
+        return formulas.Where(f => evaluated.Contains(Name(f))).Select(f => f.FormulaText).Concat(others)
+            .SelectMany(Refs).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 }

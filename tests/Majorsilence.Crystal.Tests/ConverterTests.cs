@@ -6637,6 +6637,51 @@ public class ConverterTests
         Assert.That(FieldValue(doc, "LineBalance"), Does.Not.Contain("RunningValue"));
     }
 
+    // A balance-forward statement also shows the account's closing balance in its footer: a third
+    // formula adds the amount less itself and shows the variable, and a formula placed nowhere
+    // reads the inner footer's balance. The third adds nothing and the unplaced one never runs,
+    // so the balance is still the opening figure plus a running sum, and the account footer
+    // prints it after the account's last line; before, both printed nothing.
+    [TestCase(SectionType.Details, "{@Amount}", TestName = "a closing balance after a running balance in the details")]
+    [TestCase(SectionType.GroupFooter, "Sum ({@Amount}, {T.Batch})", TestName = "a closing balance after a running balance in an inner group's footer")]
+    public void ARunningBalanceShownAgainInTheOuterFooter_IsTheSameRunningSum(SectionType addIn, string piece)
+    {
+        var report = RunningBalance(addIn, piece);
+        report.Fields.Add(new FormulaField { Name = "Closing", ResultType = "Float64",
+            FormulaText = "Shared Bal As Number\r\n\r\nBal = Bal + {@Amount} - {@Amount}\r\n\r\nformula = Bal" });
+        report.Fields.Add(new FormulaField { Name = "Unplaced", ResultType = "Float64", FormulaText = "{@LineBalance} + {@Amount}" });
+        report.Sections.Add(new Section { Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 240,
+            Objects = [new FieldObject { Name = "Closing1", FieldName = "@Closing", Bounds = new(1500, 0, 1440, 240) }] });
+
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report));
+
+        const string balance = "=(Fields!Opening.Value) + RunningValue(Fields!Amount.Value, Sum, \"Group1\")";
+        Assert.That(FieldValue(doc, "LineBalance"), Is.EqualTo(balance));
+        Assert.That(FieldValue(doc, "Closing"), Is.EqualTo(balance));
+    }
+
+    // A formula that does add something, or one that runs where it reads the balance again
+    // (placed itself, or read by a placed formula), leaves the balance as it was.
+    [TestCase("adds", TestName = "a third formula that adds an amount")]
+    [TestCase("inner", TestName = "a closing balance inside the accumulation's group")]
+    [TestCase("read", TestName = "a placed formula reading the running balance")]
+    public void ARunningBalanceWithAThirdFormulaItCannotFollow_KeepsItsEmptyValue(string variant)
+    {
+        var report = RunningBalance(SectionType.GroupFooter, "Sum ({@Amount}, {T.Batch})");
+        report.Fields.Add(new FormulaField { Name = "Closing", ResultType = "Float64",
+            FormulaText = $"Shared Bal As Number\r\n\r\nBal = Bal + {(variant == "adds" ? "{@Amount} - 1" : "{@Amount} - {@Amount}")}\r\n\r\nformula = Bal" });
+        report.Fields.Add(new FormulaField { Name = "Reader", ResultType = "Float64", FormulaText = "{@LineBalance} + {@Amount}" });
+        report.Sections.Add(new Section { Type = SectionType.GroupFooter, GroupLevel = variant == "inner" ? 1 : 0, HeightTwips = 240,
+            Objects = [new FieldObject { Name = "Closing1", FieldName = "@Closing", Bounds = new(1500, 0, 1440, 240) }] });
+        if (variant == "read")
+            report.Sections[0].Objects.Add(new FieldObject { Name = "Reader1", FieldName = "@Reader", Bounds = new(3000, 0, 1440, 240) });
+
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report));
+
+        Assert.That(FieldValue(doc, "LineBalance"), Does.Not.Contain("RunningValue"));
+        Assert.That(FieldValue(doc, "Closing"), Does.Not.Contain("RunningValue"));
+    }
+
     private static ReportDefinition RunningBalance(SectionType addIn, string piece, string opening = "{@Opening}")
     {
         var line = new FieldObject { Name = "Line1", FieldName = "@LineBalance", Bounds = new(1500, 0, 1440, 240) };

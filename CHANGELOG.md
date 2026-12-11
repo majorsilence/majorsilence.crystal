@@ -7,6 +7,16 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A statement's running balance prints, with the closing balance in the account's footer,
+  as Crystal prints them.** A balance-forward statement sets a Shared variable to the
+  account's opening figure in the account header and adds each inner group's total in that
+  group's footer; a third formula in the account footer adds an amount less itself and shows
+  the variable, and a summary formula placed nowhere reads the running balance. Crystal
+  prints the opening figure plus the amounts so far in each inner footer, and the balance
+  after the account's last line in its footer. The third formula adds nothing and the unplaced
+  one never runs, but either was enough for the converter to leave the variable alone, and
+  the balance column and the closing balance printed nothing.
+
 - **A line chart's lines are as thin as Crystal draws them.** Crystal strokes a line
   chart's lines 0.75 points wide, one screen pixel, as heavy as its grid lines. They were
   drawn at the engine's own width, two pixels, twice as heavy; a series' line is now
