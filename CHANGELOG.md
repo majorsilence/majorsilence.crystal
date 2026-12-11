@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Added**
 
+- **A project site on GitHub Pages**, from `docs/`: what the library does, a quick start for
+  rendering, several tables, converting and the CLI, the packages, the fidelity scores and the
+  known limitations. `pages.yml` publishes it when `docs/` changes on main; the repository's
+  Pages source has to be set to GitHub Actions once.
+
 - **The viewer ships on nuget.org as `Majorsilence.Crystal.UI`**, with the other packages
   and at their version. It was `Majorsilence.Crystal.UI.Avalonia` and was never packaged,
   so this is its first release under the new name; it is built, tested and packed with the
