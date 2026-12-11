@@ -33,11 +33,21 @@ namespace Majorsilence.Crystal.Parser;
 /// #009470, ...), one per category of a one-series chart. In the older template every entry
 /// carries a 1 at byte 4 and the list does not describe the drawing: that chart draws all
 /// its bars in one shaded blue although its first entry is maroon. Such a list is not used.</para>
+///
+/// <para><b>Positions.</b> Record 0x232E places one part of the chart: an index (-1 for a
+/// part there is one of) at payload bytes 0-1, the part's object id at bytes 2-3, then its
+/// left, top, right and bottom as signed 16-bit values on a square of -16383 to 16383 with
+/// its origin at the chart's centre and y upwards. Object 0x07EC is the frame of the plot
+/// area: a line chart's -12944, 10097, 10222, -4832 is the frame Crystal's export draws from
+/// 10.5% to 81.2% of the chart's width and 19.2% to 64.7% of its height.</para>
 /// </summary>
 internal static class ChartTemplateReader
 {
     private const int RecordFontStyle = 0x2339;
     private const int RecordFill = 0x2329;
+    private const int RecordPosition = 0x232E;
+    private const int ObjectPlotFrame = 0x07EC;
+    private const double PositionHalfRange = 16383.5;
     private const int ObjectSeriesFill = 0x0854;
     private const int HeightScale = 32767;
 
@@ -48,7 +58,11 @@ internal static class ChartTemplateReader
     internal const int GroupTitleText = 0x07E5;
     internal const int DataTitleText = 0x07E6;
 
-    internal sealed record Template(Dictionary<int, int> TextHeights, List<string> Palette, bool PaletteDescribesFills);
+    internal sealed record Template(Dictionary<int, int> TextHeights, List<string> Palette, bool PaletteDescribesFills)
+    {
+        /// <summary>The plot area's frame as fractions of the chart from its top left corner, where the template places one.</summary>
+        public (double Left, double Top, double Right, double Bottom)? PlotFrame { get; init; }
+    }
 
     /// <summary>
     /// Fills the template-held parts of each chart: its text sizes and, where the template
@@ -82,6 +96,7 @@ internal static class ChartTemplateReader
 
     internal static void ApplyTemplate(ChartObject chart, Template t)
     {
+        chart.PlotFrame = t.PlotFrame;
         double heightPt = chart.Bounds.Height / 20.0;
         void Size(ChartFont font, int id)
         {
@@ -139,12 +154,17 @@ internal static class ChartTemplateReader
         return int.TryParse(name.AsSpan(6, name.Length - 7), out int n) ? n : -1;
     }
 
+    // A template position as a fraction of the chart from its left edge, and from its top.
+    private static double Across(short x) => (x + PositionHalfRange) / (2 * PositionHalfRange);
+    private static double Down(short y) => (PositionHalfRange - y) / (2 * PositionHalfRange);
+
     internal static Template? Parse(byte[] data)
     {
         if (data.Length < 0x104 || !data.AsSpan(0, 9).SequenceEqual("TIFFGRAPH"u8)) return null;
 
         var heights = new Dictionary<int, int>();
         var fills = new SortedDictionary<int, string>();
+        (double Left, double Top, double Right, double Bottom)? plotFrame = null;
         bool flagged = false;
         int off = 0x100;
         while (off + 4 <= data.Length)
@@ -165,8 +185,16 @@ internal static class ChartTemplateReader
                 fills.TryAdd(index, $"#{p[11]:X2}{p[13]:X2}{p[15]:X2}");
                 if (p[4] != 0) flagged = true;
             }
+            else if (id == RecordPosition && len >= 12 && plotFrame is null
+                && BinaryPrimitives.ReadUInt16LittleEndian(p[2..]) == ObjectPlotFrame)
+            {
+                double left = Across(BinaryPrimitives.ReadInt16LittleEndian(p[4..])), right = Across(BinaryPrimitives.ReadInt16LittleEndian(p[8..]));
+                double top = Down(BinaryPrimitives.ReadInt16LittleEndian(p[6..])), bottom = Down(BinaryPrimitives.ReadInt16LittleEndian(p[10..]));
+                if (left >= 0 && left < right && right <= 1 && top >= 0 && top < bottom && bottom <= 1)
+                    plotFrame = (left, top, right, bottom);
+            }
             off += 4 + len;
         }
-        return new Template(heights, fills.Values.ToList(), PaletteDescribesFills: !flagged);
+        return new Template(heights, fills.Values.ToList(), PaletteDescribesFills: !flagged) { PlotFrame = plotFrame };
     }
 }

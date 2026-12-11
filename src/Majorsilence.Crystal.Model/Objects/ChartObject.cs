@@ -50,6 +50,13 @@ public sealed class ChartObject : ReportObject
     /// <summary>Major gridlines across the value axis (horizontal lines on a column chart).</summary>
     public bool ValueAxisGridLines { get; init; }
 
+    /// <summary>
+    /// Where the plot area's frame sits in the chart: its left, top, right and bottom edges as
+    /// fractions of the chart's width and height from the top left corner. Null when the
+    /// chart's template does not place one.
+    /// </summary>
+    public (double Left, double Top, double Right, double Bottom)? PlotFrame { get; set; }
+
     /// <summary>Major gridlines across the category axis.</summary>
     public bool CategoryAxisGridLines { get; init; }
 

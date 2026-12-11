@@ -6829,6 +6829,11 @@ public sealed class RdlConverter
             w.WriteStartElement("Style", RdlNs);
             WriteThinBorder(w);
             w.WriteEndElement(); // Style
+            // Crystal draws the frame where the chart's template places it, whatever room the
+            // title, labels and legend take; the engine otherwise gives it all they leave.
+            if (chart.PlotFrame is { } f)
+                w.WriteElementString("Bounds", RdlNs, string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                    $"{f.Left * 100:0.##}% {f.Top * 100:0.##}% {f.Right * 100:0.##}% {f.Bottom * 100:0.##}%"));
             w.WriteEndElement(); // PlotArea
         }
         else if (chart.Kind == ChartKind.Doughnut)

@@ -518,13 +518,16 @@ public class VisualRegressionTests
     /// 92.2 -> 98.3**, BeforeTV 95.5 -> 98.9, boyum__SampleReport 95.9 -> 99.2,
     /// Country-Region-Sort 94.9 -> 99.5, Orders5-150 91.4 -> 95.0, Orders10k 92.6 -> 94.2,
     /// Top5USA-piechart 51.6 -> 53.9, and the rest by about a point.
+    ///
+    /// Then 27.0.0-alpha.15 and a chart's plot area where its template puts it:
+    /// **Canada-CrossTab 51.3 -> 57.1%**; the rest unchanged.
     /// </summary>
     private static readonly Dictionary<string, double> InkAgreementBaseline = new()
     {
         ["benbrahim777__CustomerList/1"] = 99.6,
         ["benbrahim777__SalesByCustomer-Grouped/1"] = 99.6,
         ["benbrahim777__Top5USAsubCanada/1"] = 42.7,
-        ["benbrahim777__Canada-CrossTab/1"] = 51.3,
+        ["benbrahim777__Canada-CrossTab/1"] = 57.1,
         ["benbrahim777__Top5USA-piechart/1"] = 53.9,
         ["benbrahim777__Top5USAsubCanada/2"] = 87.5,
         ["benbrahim777__Country-Region-Sort/1"] = 99.5,

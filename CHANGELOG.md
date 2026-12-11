@@ -40,6 +40,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A chart's plot area sits where Crystal draws it.** A chart's template places each of
+  its parts, the frame of the plot area among them, as a rectangle on the chart. It was not
+  read, and the engine gave the plot area all the room the title, labels and legend left:
+  a bill's usage chart drew its frame a seventh wider and a third taller than Crystal's,
+  so every gridline and point was out of place. The frame's place is read and written as
+  the plot area's `Bounds`, which needs Majorsilence.Reporting 27.0.0-alpha.15.
+
 - **A chart's value axis has the scale Crystal gives it.** Crystal picks the axis's ends and
   interval from the data: an interval of 1, 2, 4 or 5 times a power of ten, zero always on
   the axis, and each end the first interval at or beyond the data, so a largest value of 241

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Xml.Linq;
 using Majorsilence.Crystal.Converter;
 using Majorsilence.Crystal.Model;
@@ -234,6 +235,58 @@ public class ChartTests
             new Dictionary<int, int> { [ChartTemplateReader.TitleText] = 1820 }, [], PaletteDescribesFills: false);
         ChartTemplateReader.ApplyTemplate(chart, template);
         Assert.That(chart.TitleFont.SizePt, Is.EqualTo(12.0).Within(0.05));
+    }
+
+    // A template's position record (0x232E) for the plot frame (object 0x07EC): left, top,
+    // right and bottom on a square of -16383 to 16383 about the chart's centre, y upwards.
+    // -12944, 10097, 10222, -4832 is the frame Crystal draws from 10.5% to 81.2% of a line
+    // chart's width and 19.2% to 64.7% of its height.
+    [Test]
+    public void TemplatePlotFrame_IsReadAsFractionsOfTheChart()
+    {
+        var data = new byte[0x100 + 4 + 12];
+        "TIFFGRAPH"u8.CopyTo(data);
+        var record = data.AsSpan(0x100);
+        BinaryPrimitives.WriteUInt16LittleEndian(record, 0x232E);
+        BinaryPrimitives.WriteUInt16LittleEndian(record[2..], 12);
+        short[] payload = [-1, 0x07EC, -12944, 10097, 10222, -4832];
+        for (int i = 0; i < payload.Length; i++)
+            BinaryPrimitives.WriteInt16LittleEndian(record[(4 + 2 * i)..], payload[i]);
+
+        var frame = ChartTemplateReader.Parse(data)!.PlotFrame!.Value;
+        Assert.Multiple(() =>
+        {
+            Assert.That(frame.Left, Is.EqualTo(0.105).Within(0.001));
+            Assert.That(frame.Top, Is.EqualTo(0.192).Within(0.001));
+            Assert.That(frame.Right, Is.EqualTo(0.812).Within(0.001));
+            Assert.That(frame.Bottom, Is.EqualTo(0.647).Within(0.001));
+        });
+    }
+
+    // The cross-tab chart's template places its frame at -12777, 10097, 9090, -9386.
+    [Test]
+    public void AChartsPlotFrame_IsRead_AndWrittenAsThePlotAreasBounds()
+    {
+        var chart = Chart(Corpus("benbrahim777__Canada-CrossTab.rpt"), "Graph1");
+        Assert.That(chart.PlotFrame, Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(chart.PlotFrame!.Value.Left, Is.EqualTo(0.110).Within(0.001));
+            Assert.That(chart.PlotFrame!.Value.Top, Is.EqualTo(0.192).Within(0.001));
+            Assert.That(chart.PlotFrame!.Value.Right, Is.EqualTo(0.777).Within(0.001));
+            Assert.That(chart.PlotFrame!.Value.Bottom, Is.EqualTo(0.786).Within(0.001));
+        });
+
+        var rdl = RdlChart(Convert(Corpus("benbrahim777__Canada-CrossTab.rpt")), "Graph1");
+        Assert.That(rdl.Element(Rdl + "PlotArea")!.Element(Rdl + "Bounds")?.Value, Is.EqualTo("11.01% 19.19% 77.74% 78.64%"));
+    }
+
+    // A pie is not drawn in a frame: its plot area carries no bounds.
+    [Test]
+    public void APie_HasNoPlotAreaBounds()
+    {
+        var pie = RdlChart(Convert(Corpus("benbrahim777__Top5USA-piechart.rpt")), "Graph1");
+        Assert.That(pie.Descendants(Rdl + "Bounds"), Is.Empty);
     }
 
     // ---------------------------------------------------------------------------------
