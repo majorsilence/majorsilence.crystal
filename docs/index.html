@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Majorsilence.Crystal: read and render Crystal Reports .rpt files in .NET</title>
+<meta name="description" content="A .NET library that reads Crystal Reports .rpt files, converts them to SSRS RDL, and renders them with your own data to PDF, CSV, Excel or RTF, without the SAP Crystal Reports runtime.">
+<meta property="og:title" content="Majorsilence.Crystal">
+<meta property="og:description" content="Read Crystal Reports .rpt files, convert them to RDL, and render them to PDF, CSV, Excel or RTF in .NET, without the SAP runtime.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 28 11 16 30 4 11Z' fill='%230e7490'/%3E%3Cpath d='M4 11h24M16 2l-5 9 5 19 5-19z' fill='none' stroke='%23fff' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#top" aria-label="Majorsilence.Crystal home">
+      <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true"><path d="M16 2 28 11 16 30 4 11Z" class="gem"/><path d="M4 11h24M16 2l-5 9 5 19 5-19z" class="gem-lines"/></svg>
+      <span>Majorsilence.Crystal</span>
+    </a>
+    <nav aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#quickstart">Quick start</a>
+      <a href="#packages">Packages</a>
+      <a href="#fidelity">Fidelity</a>
+      <a href="#limitations">Limitations</a>
+      <a class="nav-gh" href="https://github.com/majorsilence/majorsilence.crystal">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="eyebrow">Open source &middot; .NET 10 and 11 &middot; MIT, Apache 2.0 or BSD</p>
+      <h1>Crystal Reports <code>.rpt</code> files, without the Crystal runtime.</h1>
+      <p class="lede">Majorsilence.Crystal reads the <code>.rpt</code> binary format, converts a report to
+        SSRS RDL, and renders it with data you push to PDF, CSV, Excel or RTF. No SAP SDK, no
+        database connection, on Windows, Linux and macOS.</p>
+      <div class="cta">
+        <a class="btn btn-primary" href="#quickstart">Get started</a>
+        <a class="btn" href="https://github.com/majorsilence/majorsilence.crystal">View on GitHub</a>
+      </div>
+      <div class="install" aria-label="Install command">
+        <span class="prompt" aria-hidden="true">&gt;</span>
+        <code id="install-cmd">dotnet add package Majorsilence.Crystal.RptEngine</code>
+        <button class="copy" type="button" data-copy="install-cmd" aria-label="Copy install command">Copy</button>
+      </div>
+      <p class="badges">
+        <a href="https://www.nuget.org/packages/Majorsilence.Crystal.RptEngine"><img src="https://img.shields.io/nuget/vpre/Majorsilence.Crystal.RptEngine?label=nuget" alt="NuGet version of Majorsilence.Crystal.RptEngine" height="20"></a>
+        <a href="https://github.com/majorsilence/majorsilence.crystal/actions/workflows/build.yml"><img src="https://github.com/majorsilence/majorsilence.crystal/actions/workflows/build.yml/badge.svg" alt="Build status" height="20"></a>
+      </p>
+    </div>
+
+    <figure class="pipeline" aria-label="How a report flows through the library">
+      <div class="stage">
+        <div class="doc doc-rpt">
+          <span class="doc-tag">.rpt</span>
+          <span class="band band-h"></span><span class="band"></span><span class="band"></span><span class="band"></span><span class="band band-f"></span>
+        </div>
+        <span class="stage-label">Parser</span>
+        <span class="stage-sub">OLE, TSLV records, decrypt, inflate</span>
+      </div>
+      <div class="arrow" aria-hidden="true"></div>
+      <div class="stage">
+        <div class="doc doc-rdl">
+          <span class="doc-tag">RDL</span>
+          <span class="xml">&lt;Report&gt;</span>
+          <span class="xml in">&lt;Body&gt;</span>
+          <span class="xml in2">&lt;Tablix/&gt;</span>
+          <span class="xml in">&lt;/Body&gt;</span>
+          <span class="xml">&lt;/Report&gt;</span>
+        </div>
+        <span class="stage-label">Converter</span>
+        <span class="stage-sub">layout, groups, formulas to expressions</span>
+      </div>
+      <div class="arrow" aria-hidden="true"></div>
+      <div class="stage">
+        <div class="doc doc-out">
+          <span class="doc-tag">PDF</span>
+          <span class="row w1"></span><span class="row w2"></span><span class="row w3"></span><span class="row w2"></span><span class="row w1"></span>
+        </div>
+        <span class="stage-label">RptEngine</span>
+        <span class="stage-sub">your DataTables in, pages out</span>
+      </div>
+    </figure>
+  </div>
+</section>
+
+<section id="features" class="section">
+  <div class="wrap">
+    <h2>What it does</h2>
+    <div class="cards">
+      <article class="card">
+        <h3>Read the format</h3>
+        <p>An <code>.rpt</code> is an OLE compound document holding a TSLV record stream, often
+          AES-encrypted and zlib-compressed. The parser turns it into a neutral model: sections,
+          fields, formulas, groups, parameters, subreports and every object's position.</p>
+      </article>
+      <article class="card">
+        <h3>Convert to RDL</h3>
+        <p>Emits SSRS 2005 RDL that SQL Server Reporting Services or Majorsilence Reporting can
+          load. Crystal and Basic syntax formulas are transpiled to RDL expressions, on the
+          report's own page size, orientation and margins.</p>
+      </article>
+      <article class="card">
+        <h3>Render with your data</h3>
+        <p>Push a <code>DataTable</code>, or one per Crystal table and let the engine join them
+          with the report's links. Set parameters, suppress, move or resize objects, then export
+          to PDF, CSV, Excel or RTF. The engine never opens a database.</p>
+      </article>
+      <article class="card">
+        <h3>Show it on screen</h3>
+        <p><code>Majorsilence.Crystal.UI</code> is an Avalonia viewer with a
+          Crystal-Reports-like API: page navigation, zoom, find, print and export, showing the
+          same pages an export prints.</p>
+      </article>
+      <article class="card">
+        <h3>Work from the command line</h3>
+        <p><code>crystalcli</code> converts files or whole folders, scans a corpus for failures
+          and unhandled features, dumps a file's records and OLE tree, and checks converted RDL
+          loads cleanly.</p>
+      </article>
+      <article class="card">
+        <h3>Measured against Crystal</h3>
+        <p>Fidelity is a number, not a judgement: each report is rendered by Crystal and by this
+          library from the same data and scored on how much of the ink lines up.
+          <a href="#fidelity">See the scores.</a></p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="quickstart" class="section section-alt">
+  <div class="wrap">
+    <h2>Quick start</h2>
+    <div class="tabs" role="tablist" aria-label="Examples">
+      <button role="tab" aria-selected="true" aria-controls="tab-render" id="t-render">Render to PDF</button>
+      <button role="tab" aria-selected="false" aria-controls="tab-tables" id="t-tables" tabindex="-1">Several tables</button>
+      <button role="tab" aria-selected="false" aria-controls="tab-convert" id="t-convert" tabindex="-1">Convert to RDL</button>
+      <button role="tab" aria-selected="false" aria-controls="tab-cli" id="t-cli" tabindex="-1">CLI</button>
+    </div>
+
+    <div class="panel" role="tabpanel" id="tab-render" aria-labelledby="t-render">
+      <p>Reference <code>Majorsilence.Crystal.RptEngine</code>. It brings the parser, converter
+        and the cross-platform (SkiaSharp) build of the reporting engine with it.</p>
+<pre><code><span class="k">using</span> System.Data;
+<span class="k">using</span> Majorsilence.Crystal.RptEngine;
+<span class="k">using</span> Majorsilence.Crystal.Runtime;
+
+ReportEngine.Init();   <span class="c">// once per process</span>
+
+<span class="k">var</span> data = <span class="k">new</span> <span class="t">DataTable</span>();
+data.Columns.Add(<span class="s">"Customer Name"</span>, <span class="k">typeof</span>(<span class="k">string</span>));   <span class="c">// the report's own column names</span>
+data.Rows.Add(<span class="s">"Alice"</span>);
+
+<span class="k">var</span> overrides = <span class="k">new</span> <span class="t">RuntimeOverrides</span>
+{
+    Data = data,
+    Parameters = { [<span class="s">"Region"</span>] = <span class="s">"West"</span> },   <span class="c">// read by the parameter's declared type</span>
+    Suppress = { [<span class="s">"Text3"</span>] = <span class="k">true</span> },        <span class="c">// object names, case-insensitive</span>
+};
+
+<span class="k">using var</span> rpt = File.OpenRead(<span class="s">"report.rpt"</span>);
+<span class="k">var</span> result = <span class="k">await new</span> <span class="t">ReportEngine</span>().ExportWithWarningsAsync(rpt, overrides, ExportFormat.Pdf);
+File.WriteAllBytes(<span class="s">$"report.{result.Extension}"</span>, result.Bytes);
+<span class="k">foreach</span> (<span class="k">var</span> warning <span class="k">in</span> result.Warnings)   <span class="c">// an override that named nothing, never a failure</span>
+    Console.WriteLine(warning);</code></pre>
+      <p class="note">Formats are <code>Pdf</code>, <code>Csv</code>, <code>Excel</code> (laid out as
+        the page), <code>ExcelDataOnly</code> and <code>Rtf</code>.</p>
+    </div>
+
+    <div class="panel" role="tabpanel" id="tab-tables" aria-labelledby="t-tables" hidden>
+      <p>A report that reads several tables can take one <code>DataTable</code> per Crystal
+        table, by the name the report uses for it. The engine joins them with the report's own
+        links; <code>ReportEngine.Analyze</code> lists the tables, their columns and the links.</p>
+<pre><code><span class="k">var</span> overrides = <span class="k">new</span> <span class="t">RuntimeOverrides</span>
+{
+    TableData = { [<span class="s">"Customer"</span>] = customers, [<span class="s">"Orders"</span>] = orders },
+    SubreportData = { [<span class="s">"Top Products"</span>] = topProducts },   <span class="c">// one table per subreport</span>
+};</code></pre>
+      <p class="note">Data comes only from the overrides. A dataset given none renders empty.</p>
+    </div>
+
+    <div class="panel" role="tabpanel" id="tab-convert" aria-labelledby="t-convert" hidden>
+      <p>Reference <code>Majorsilence.Crystal.Converter</code> to produce RDL for another engine
+        or for editing.</p>
+<pre><code><span class="k">using</span> Majorsilence.Crystal.Parser;
+<span class="k">using</span> Majorsilence.Crystal.Converter;
+
+<span class="k">var</span> result = <span class="t">RptParser</span>.Parse(<span class="s">"report.rpt"</span>);
+<span class="k">if</span> (result.Success)
+{
+    <span class="k">string</span> rdl = <span class="k">new</span> <span class="t">RdlConverter</span>().Convert(result.Report!);
+    File.WriteAllText(<span class="s">"report.rdl"</span>, rdl);
+}</code></pre>
+      <p class="note">The RDL keeps the report's query and data provider; its
+        <code>&lt;ConnectString/&gt;</code> is empty, because the file holds no credentials.</p>
+    </div>
+
+    <div class="panel" role="tabpanel" id="tab-cli" aria-labelledby="t-cli" hidden>
+<pre><code><span class="c"># install</span>
+dotnet tool install -g Majorsilence.Crystal.Cli
+
+<span class="c"># convert one file or a folder (recursively with -r)</span>
+crystalcli convert reports/ -o rdl/ -r
+
+<span class="c"># batch-parse a folder: failures, a record histogram, features not handled yet</span>
+crystalcli scan reports/
+
+<span class="c"># load every converted .rdl with the engine and report parse and expression errors</span>
+crystalcli verify rdl/
+
+<span class="c"># look inside a file</span>
+crystalcli tags report.rpt
+crystalcli ole report.rpt</code></pre>
+    </div>
+  </div>
+</section>
+
+<section id="packages" class="section">
+  <div class="wrap">
+    <h2>Packages</h2>
+    <p class="section-lede">Each project ships on nuget.org under its own name. Pick the one for
+      the job; each brings what it depends on.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Package</th><th scope="col">Use it to</th></tr></thead>
+        <tbody>
+          <tr><td><a href="https://www.nuget.org/packages/Majorsilence.Crystal.RptEngine"><code>Majorsilence.Crystal.RptEngine</code></a></td><td>Render an <code>.rpt</code> with your own data to PDF, CSV, Excel or RTF.</td></tr>
+          <tr><td><a href="https://www.nuget.org/packages/Majorsilence.Crystal.Converter"><code>Majorsilence.Crystal.Converter</code></a></td><td>Convert an <code>.rpt</code> to RDL for another engine or for editing.</td></tr>
+          <tr><td><a href="https://www.nuget.org/packages/Majorsilence.Crystal.Parser"><code>Majorsilence.Crystal.Parser</code></a></td><td>Read the structure only: fields, parameters, subreports, object positions.</td></tr>
+          <tr><td><a href="https://www.nuget.org/packages/Majorsilence.Crystal.UI"><code>Majorsilence.Crystal.UI</code></a></td><td>Show an <code>.rpt</code> on screen with navigation, zoom, find, print and export.</td></tr>
+          <tr><td><a href="https://www.nuget.org/packages/Majorsilence.Crystal.Runtime"><code>Majorsilence.Crystal.Runtime</code></a></td><td>Runtime overrides (data, parameters, formulas, suppress, move, resize), engine-agnostic.</td></tr>
+          <tr><td><a href="https://www.nuget.org/packages/Majorsilence.Crystal.Model"><code>Majorsilence.Crystal.Model</code></a></td><td>The neutral report model the others share.</td></tr>
+          <tr><td><a href="https://www.nuget.org/packages/Majorsilence.Crystal.Cli"><code>Majorsilence.Crystal.Cli</code></a></td><td>The <code>crystalcli</code> dotnet tool.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="fidelity" class="section section-alt">
+  <div class="wrap">
+    <h2>Fidelity, measured</h2>
+    <p class="section-lede">A report is rendered by Crystal and by this library from the same
+      data. The score is the share of inked pixels on page 1 that line up between the two, from 0
+      to 100.</p>
+
+    <div class="stats">
+      <div class="stat"><span class="stat-num">92.1</span><span class="stat-label">mean score across 2,054 real-world reports that both render</span></div>
+      <div class="stat"><span class="stat-num">1,235</span><span class="stat-label">of those score 95 or more</span></div>
+      <div class="stat"><span class="stat-num">9 of 14</span><span class="stat-label">public test pages score 94 or more, checked on every build</span></div>
+    </div>
+
+    <h3 class="sub">Public visual suite, selected pages</h3>
+    <ul class="bars" aria-label="Ink agreement scores for public reports">
+      <li><span class="bar-name">CustomerList</span><span class="bar"><span style="--v:99.6"></span></span><span class="bar-val">99.6</span></li>
+      <li><span class="bar-name">SalesByCustomer-Grouped</span><span class="bar"><span style="--v:99.6"></span></span><span class="bar-val">99.6</span></li>
+      <li><span class="bar-name">Country-Region-Sort</span><span class="bar"><span style="--v:99.5"></span></span><span class="bar-val">99.5</span></li>
+      <li><span class="bar-name">SampleReport</span><span class="bar"><span style="--v:99.2"></span></span><span class="bar-val">99.2</span></li>
+      <li class="low"><span class="bar-name">Pie chart</span><span class="bar"><span style="--v:53.9"></span></span><span class="bar-val">53.9</span></li>
+      <li class="low"><span class="bar-name">Cross-tab</span><span class="bar"><span style="--v:51.3"></span></span><span class="bar-val">51.3</span></li>
+      <li class="low"><span class="bar-name">Top 5 with a subreport</span><span class="bar"><span style="--v:42.7"></span></span><span class="bar-val">42.7</span></li>
+    </ul>
+    <p class="note">Charts and cross-tabs are the weakest areas; see <a href="#limitations">known
+      limitations</a>. <a href="https://github.com/majorsilence/majorsilence.crystal/blob/main/BACKLOG.md">BACKLOG.md</a>
+      records what each change measured.</p>
+  </div>
+</section>
+
+<section id="converted" class="section">
+  <div class="wrap two-col">
+    <div>
+      <h2>What is converted</h2>
+      <ul class="checks">
+        <li>Every section type, several sections to an area, Suppress, Suppress Blank Section, Keep Together, New Page Before and After, Underlay Following Sections, and the formulas that control them.</li>
+        <li>Database, formula, parameter, running total, summary, group name and special fields, with Crystal's number, currency, date and Boolean formats.</li>
+        <li>Groups, including specified order, top N and original order; record and group selection; sorting.</li>
+        <li>Subreports, linked or not, in any section, with their own parameters and data.</li>
+        <li>Lines, boxes with borders, rounded corners and drop shadows, pictures, charts and cross-tabs.</li>
+        <li>Crystal and Basic syntax formulas: functions, summaries, variables and statements, and print-time variables that carry a list or total between sections.</li>
+      </ul>
+    </div>
+    <div id="limitations">
+      <h2>Known limitations</h2>
+      <ul class="cautions">
+        <li><strong>Connection strings.</strong> The file holds no credentials, so the RDL's connection string is empty. <code>RptEngine</code> renders from pushed data only.</li>
+        <li><strong>Charts and cross-tabs.</strong> Several series, legends and axis titles are not drawn as Crystal draws them; a cross-tab clips columns Crystal moves to another page.</li>
+        <li><strong>Formulas that carry a value record to record.</strong> Some Shared or Global variable patterns, <code>For</code> loops and arrays print nothing yet.</li>
+        <li><strong>Large pushed data.</strong> A render copies the pushed tables several times; the plan to remove the copies is in the issue tracker.</li>
+        <li><strong>Native AOT and trimming.</strong> Not supported yet.</li>
+      </ul>
+      <p class="note">The full list is in the
+        <a href="https://github.com/majorsilence/majorsilence.crystal#known-limitations">README</a>,
+        and what comes next in the
+        <a href="https://github.com/majorsilence/majorsilence.crystal/blob/main/ROADMAP.md">roadmap</a>.</p>
+    </div>
+  </div>
+</section>
+
+<section class="section section-alt">
+  <div class="wrap links">
+    <h2>Learn more</h2>
+    <div class="link-grid">
+      <a class="link-card" href="https://github.com/majorsilence/majorsilence.crystal"><strong>Source</strong><span>Code, build and test instructions</span></a>
+      <a class="link-card" href="https://github.com/majorsilence/majorsilence.crystal/blob/main/CHANGELOG.md"><strong>Changelog</strong><span>What changed in each release</span></a>
+      <a class="link-card" href="https://github.com/majorsilence/majorsilence.crystal/blob/main/ROADMAP.md"><strong>Roadmap</strong><span>What is planned next</span></a>
+      <a class="link-card" href="https://github.com/majorsilence/majorsilence.crystal/issues"><strong>Issues</strong><span>Report a problem or find open work</span></a>
+      <a class="link-card" href="https://github.com/majorsilence/majorsilence.crystal/releases"><strong>Releases</strong><span>Packages for each version</span></a>
+      <a class="link-card" href="https://www.nuget.org/packages?q=Majorsilence.Crystal"><strong>NuGet</strong><span>All Majorsilence.Crystal packages</span></a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <p>Majorsilence.Crystal is tri-licensed under your choice of MIT, Apache 2.0 or BSD 3-Clause.
+      See <a href="https://github.com/majorsilence/majorsilence.crystal/blob/main/LICENSE">LICENSE</a>.</p>
+    <p>Crystal Reports is a trademark of SAP SE. This project is independent and is not affiliated
+      with or endorsed by SAP.</p>
+  </div>
+</footer>
+
+<script src="site.js" defer></script>
+</body>
+</html>
