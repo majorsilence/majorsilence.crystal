@@ -258,6 +258,92 @@ public class NewPageTests
             { ("Total", false), ("Thank you", false), (null, true), ("Please remit", false) }));
     }
 
+    // The header's rows, as FooterRows gives the footer's.
+    private static List<(string? Text, bool Breaks, string? Hidden)> HeaderRows(ReportDefinition report) =>
+        XDocument.Parse(new RdlConverter().Convert(report)).Descendants(Rdl + "TableGroup")
+            .First().Element(Rdl + "Header")!.Descendants(Rdl + "TableRow")
+            .Select(r => (
+                r.Descendants(Rdl + "Value").Select(v => v.Value).FirstOrDefault(v => v.Length > 0),
+                r.Descendants(Rdl + "PageBreakAtEnd").Any(b => b.Value == "true"),
+                (string?)r.Descendants(Rdl + "Rectangle").FirstOrDefault(x => x.Element(Rdl + "PageBreakAtEnd") is not null)
+                    ?.Element(Rdl + "Visibility")?.Element(Rdl + "Hidden")))
+            .ToList();
+
+    // A statement whose header is the account and a second section, a cover note.
+    private static ReportDefinition CoverNotes(bool detailColumns, bool noteBreakBefore = false, bool accountBreakAfter = false,
+        bool accountSuppressed = false, string? noteBreakBeforeFormula = null)
+    {
+        var footer = new Section { Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 0 };
+        var report = Statements(footer, detailColumns);
+        report.Sections.Remove(footer);
+        var account = report.Sections.First(s => s.Type == SectionType.GroupHeader);
+        report.Sections[report.Sections.IndexOf(account)] = new Section
+        {
+            Type = SectionType.GroupHeader, GroupLevel = 0, HeightTwips = 240, Objects = account.Objects,
+            NewPageAfter = accountBreakAfter, Suppress = accountSuppressed,
+        };
+        report.Sections.Insert(1, new Section
+        {
+            Type = SectionType.GroupHeader, GroupLevel = 0, HeightTwips = 240,
+            NewPageBefore = noteBreakBefore, NewPageBeforeFormula = noteBreakBeforeFormula,
+            Objects = [new TextObject { Name = "Cover", Text = "Supporting details", Bounds = new(0, 0, 2880, 240) }]
+        });
+        return report;
+    }
+
+    // New Page Before on a later header section breaks before it, on every group, the first
+    // included: an invoice's supporting details, set to start a page, ran on under the invoice
+    // as a break between groups, which Crystal never makes before the first.
+    [TestCase(true)]
+    [TestCase(false)]
+    public void NewPageBeforeOnALaterHeaderSection_BreaksBeforeIt(bool detailColumns)
+    {
+        var report = CoverNotes(detailColumns, noteBreakBefore: true);
+        var rows = HeaderRows(report);
+        var grouping = Grouping(report);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rows.Select(r => (r.Text, r.Breaks)), Is.EqualTo(new (string?, bool)[]
+                { ("=Fields!Account.Value", false), (null, true), ("Supporting details", false) }));
+            Assert.That(rows[1].Hidden, Is.Null);
+            Assert.That(grouping.Element(Rdl + "PageBreakAtEnd"), Is.Null);
+            Assert.That(grouping.Element(Rdl + "PageBreakAtStart"), Is.Null);
+        });
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void NewPageAfterOnAHeaderSectionWithOneAfterIt_BreaksBeforeTheNext(bool detailColumns)
+    {
+        var rows = HeaderRows(CoverNotes(detailColumns, accountBreakAfter: true));
+
+        Assert.That(rows.Select(r => (r.Text, r.Breaks)), Is.EqualTo(new (string?, bool)[]
+            { ("=Fields!Account.Value", false), (null, true), ("Supporting details", false) }));
+    }
+
+    [Test]
+    public void ANewPageBeforeFormulaOnALaterHeaderSection_BreaksBeforeItWhereItIsTrue()
+    {
+        var rows = HeaderRows(CoverNotes(detailColumns: false, noteBreakBeforeFormula: "{T.Amount} > 100"));
+
+        Assert.That(rows.Select(r => r.Breaks), Is.EqualTo(new[] { false, true, false }));
+        Assert.That(rows[1].Hidden, Is.EqualTo("=Not ((Fields!Amount.Value > 100))"));
+    }
+
+    // With nothing of the header printed before it, the break is the group's own, between groups.
+    [Test]
+    public void AHeaderSectionsBreakWithNothingOfTheHeaderBeforeIt_IsTheGroupsBreak()
+    {
+        var report = CoverNotes(detailColumns: false, noteBreakBefore: true, accountSuppressed: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(HeaderRows(report).Select(r => r.Breaks), Is.All.False);
+            Assert.That((string?)Grouping(report).Element(Rdl + "PageBreakAtEnd"), Is.EqualTo("true"));
+        });
+    }
+
     // A formula decides a band group's break as it does a details table's: "not OnLastRecord"
     // is a break after every group but the last, and was dropped for groups with no columns.
     // On the outermost group it is written as the next group's break before (see NextPreviousTests).

@@ -7,6 +7,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A group header section's own New Page Before or After starts a page between it and the
+  next section of the header, as Crystal breaks.** The break was written as the group's,
+  between groups, which Crystal never makes before the first: an invoice whose header is a
+  dozen sections, the last its supporting details set to start a page, printed the details
+  under the invoice on page 1. The break is now a row of no height between the two sections,
+  as a footer section's break already was, on every group the first included. A break with
+  nothing of the header that can print before it stays the group's break.
+
 - **Details formatted with multiple columns, Across then Down, step down the page a cell's
   height at a time, as Crystal steps them.** Across then Down is still printed one to a row,
   having no RDL form, but each row took only its section's height: a sheet of one-inch labels

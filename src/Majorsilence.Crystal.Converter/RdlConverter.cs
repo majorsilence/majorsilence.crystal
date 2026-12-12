@@ -2148,10 +2148,15 @@ public sealed class RdlConverter
                     // The rest used to reach the free-form Body path, where a database-bound
                     // image or field-bound subreport cannot resolve its Fields! reference —
                     // give them rows in the band that owns them instead.
+                    WriteSectionBreakRow(w, ghSection, report, tableCols, after: true);
                     foreach (var surplus in groupHeaders.Where(s =>
                                  s.GroupLevel == gi && !ReferenceEquals(s, ghSection)))
+                    {
+                        WriteSectionBreakRow(w, surplus, report, tableCols, after: false);
                         WriteSurplusGroupBand(w, surplus, report, consumedExtras, totalCols, leadCols,
                             tableCols, tableLeftTwips, columnStarts, colWidths);
+                        WriteSectionBreakRow(w, surplus, report, tableCols, after: true);
+                    }
                     w.WriteEndElement(); // TableRows
                     w.WriteEndElement(); // Header
                 }
@@ -2223,7 +2228,7 @@ public sealed class RdlConverter
 
                     w.WriteStartElement("Footer", RdlNs);
                     w.WriteStartElement("TableRows", RdlNs);
-                    WriteFooterSectionBreakRow(w, gfSection, report, tableCols, after: false);
+                    WriteSectionBreakRow(w, gfSection, report, tableCols, after: false);
                     if (gfExtras.Count > gfFreeCells || gfExtrasOutOfPlace || gfTotalsOutOfPlace || HoldsSeveralLines(gfSection)
                         || DrawnBeneath(gfSection) || DrawsShape(gfSection) || PrintsAtBottomAsARow(gfSection))
                     {
@@ -2261,15 +2266,15 @@ public sealed class RdlConverter
                         w.WriteEndElement(); // TableRow
                         WriteQueuedExtrasRows(w, gfExtras, report, consumedExtras, totalCols, gfSection, leadCols, colWidths);
                     }
-                    WriteFooterSectionBreakRow(w, gfSection, report, tableCols, after: true);
+                    WriteSectionBreakRow(w, gfSection, report, tableCols, after: true);
                     // Surplus footer sections at this level — see the header band above.
                     foreach (var surplus in groupFooters.Where(s =>
                                  s.GroupLevel == gi && !ReferenceEquals(s, gfSection)))
                     {
-                        WriteFooterSectionBreakRow(w, surplus, report, tableCols, after: false);
+                        WriteSectionBreakRow(w, surplus, report, tableCols, after: false);
                         WriteSurplusGroupBand(w, surplus, report, consumedExtras, totalCols, leadCols,
                             tableCols, tableLeftTwips, columnStarts, colWidths);
-                        WriteFooterSectionBreakRow(w, surplus, report, tableCols, after: true);
+                        WriteSectionBreakRow(w, surplus, report, tableCols, after: true);
                     }
                     w.WriteEndElement(); // TableRows
                     w.WriteEndElement(); // Footer
@@ -2938,7 +2943,8 @@ public sealed class RdlConverter
         // footer is several sections, and New Page After sits on the last of them, or on
         // the area that holds them all (see RptParser.ParseArea).
         var ghBreaks = report.Sections.FirstOrDefault(s => s.Type == SectionType.GroupHeader && s.GroupLevel == gi
-            && (s.NewPageBefore || TranspileNewPageBeforeFormula(s.NewPageBeforeFormula, report) is not null));
+            && (s.NewPageBefore || TranspileNewPageBeforeFormula(s.NewPageBeforeFormula, report) is not null)
+            && !BreaksWithinHeader(report, s, after: false));
         var gfBreaks = report.Sections.FirstOrDefault(s => s.Type == SectionType.GroupFooter && s.GroupLevel == gi
             && (s.NewPageAfter || TranspileNewPageAfterFormula(s.NewPageAfterFormula, report) is not null)
             && !BreaksWithinFooter(report, s, after: true));
@@ -3052,18 +3058,53 @@ public sealed class RdlConverter
                 .Concat(level.Take(position)).All(s => NeverPrints(s, report));
     }
 
+    /// <summary>
+    /// Whether a group header section's own New Page Before or After starts a page within the
+    /// header, between two of its sections. Crystal breaks right there, on every instance of
+    /// the group, the first included: an invoice whose header is a dozen sections, the last a
+    /// set of supporting details set to start a new page, prints the details on a page of
+    /// their own, where they ran on under the invoice. Only where a section of the header
+    /// that can print comes before the break and one comes after it; a break before the
+    /// header's first section, or before sections that print nothing, is the group's own,
+    /// between groups (WriteGroupPageBreaks). A section's formula is its own as a footer's is
+    /// (see BreaksWithinFooter).
+    /// </summary>
+    private static bool BreaksWithinHeader(ReportDefinition report, Section section, bool after)
+    {
+        if (section.Type != SectionType.GroupHeader)
+            return false;
+        var level = report.Sections.Where(s => s.Type == SectionType.GroupHeader && s.GroupLevel == section.GroupLevel).ToList();
+        int index = level.IndexOf(section);
+        string? Formula(Section s)
+        {
+            string? f = after ? s.NewPageAfterFormula : s.NewPageBeforeFormula;
+            return (after ? TranspileNewPageAfterFormula(f, report) : TranspileNewPageBeforeFormula(f, report)) is null ? null : f;
+        }
+        string? formula = Formula(section);
+        bool own = formula is null
+            ? (after ? section.NewPageAfter : section.NewPageBefore)
+            : level.Any(s => Formula(s) != formula
+                  && (Formula(s) is not null || string.IsNullOrWhiteSpace(after ? s.NewPageAfterFormula : s.NewPageBeforeFormula)));
+        int position = after ? index + 1 : index;
+        return own && level.Take(position).Any(s => !NeverPrints(s, report))
+            && level.Skip(position).Any(s => !NeverPrints(s, report));
+    }
+
+    private static bool BreaksWithinBand(ReportDefinition report, Section section, bool after) =>
+        BreaksWithinFooter(report, section, after) || BreaksWithinHeader(report, section, after);
+
     // A section that prints nothing on any record: no height, or suppressed with no formula
     // that could show it.
     private static bool NeverPrints(Section section, ReportDefinition report) =>
         section.HeightTwips <= 0
         || (TranspileSuppressFormula(section.SuppressFormula, report) ?? (section.Suppress ? "true" : null)) == "true";
 
-    // Whether a break row before or after a footer section comes right after another that
-    // always breaks, with only sections that print nothing between them.
+    // Whether a break row before or after a header or footer section comes right after another
+    // that always breaks, with only sections that print nothing between them.
     private static bool FollowsAnUnconditionalBreak(ReportDefinition report, Section section, bool after)
     {
-        var level = report.Sections.Where(s => s.Type == SectionType.GroupFooter && s.GroupLevel == section.GroupLevel).ToList();
-        bool Always(Section s, bool afterIt) => BreaksWithinFooter(report, s, afterIt) && (afterIt
+        var level = report.Sections.Where(s => s.Type == section.Type && s.GroupLevel == section.GroupLevel).ToList();
+        bool Always(Section s, bool afterIt) => BreaksWithinBand(report, s, afterIt) && (afterIt
             ? TranspileNewPageAfterFormula(s.NewPageAfterFormula, report)
             : TranspileNewPageBeforeFormula(s.NewPageBeforeFormula, report)) is null;
         int i = level.IndexOf(section);
@@ -3075,15 +3116,15 @@ public sealed class RdlConverter
         return false;
     }
 
-    // The page break BreaksWithinFooter places before or after a footer section, as a row of
+    // The page break BreaksWithinFooter or BreaksWithinHeader places before or after a section, as a row of
     // no height whose Rectangle breaks the page at its end. Crystal breaks there whether or
     // not the section itself prints: a suppressed section's New Page After still starts a
     // page. The Rectangle is hidden, and so breaks nothing, where the break's formula is false.
     // A break right after another that always breaks, with nothing printed between, is left
     // out: Crystal starts no page from an empty one.
-    private void WriteFooterSectionBreakRow(XmlWriter w, Section section, ReportDefinition report, int tableCols, bool after)
+    private void WriteSectionBreakRow(XmlWriter w, Section section, ReportDefinition report, int tableCols, bool after)
     {
-        if (!BreaksWithinFooter(report, section, after) || FollowsAnUnconditionalBreak(report, section, after))
+        if (!BreaksWithinBand(report, section, after) || FollowsAnUnconditionalBreak(report, section, after))
             return;
         string? condition = after
             ? TranspileNewPageAfterFormula(section.NewPageAfterFormula, report)
@@ -3263,7 +3304,11 @@ public sealed class RdlConverter
                 w.WriteStartElement("Header", RdlNs);
                 w.WriteStartElement("TableRows", RdlNs);
                 foreach (var section in headers)
+                {
+                    WriteSectionBreakRow(w, section, report, tableCols: 1, after: false);
                     WriteBandRow(w, section, report);
+                    WriteSectionBreakRow(w, section, report, tableCols: 1, after: true);
+                }
                 w.WriteEndElement(); // TableRows
                 w.WriteElementString("RepeatOnNewPage", RdlNs, headers.Any(s => s.RepeatGroupHeader) ? "true" : "false");
                 w.WriteEndElement(); // Header
@@ -3274,9 +3319,9 @@ public sealed class RdlConverter
                 w.WriteStartElement("TableRows", RdlNs);
                 foreach (var section in footers)
                 {
-                    WriteFooterSectionBreakRow(w, section, report, tableCols: 1, after: false);
+                    WriteSectionBreakRow(w, section, report, tableCols: 1, after: false);
                     WriteBandRow(w, section, report);
-                    WriteFooterSectionBreakRow(w, section, report, tableCols: 1, after: true);
+                    WriteSectionBreakRow(w, section, report, tableCols: 1, after: true);
                 }
                 w.WriteEndElement(); // TableRows
                 w.WriteEndElement(); // Footer
