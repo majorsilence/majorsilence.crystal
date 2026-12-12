@@ -7,6 +7,18 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **New Page After N Visible Records breaks across groups whose headers print, as Crystal
+  breaks it.** Crystal counts the records across group boundaries and, where the record
+  after every Nth opens a group, starts the new page with that group's header. The converter
+  left the break out of any report whose group headers print: a half-page invoice of four
+  lines a page ran its lines down the page. The break now goes before such a record, or
+  before the group it opens.
+
+- **A group's New Page After formula with a summary that names no group breaks only where
+  the formula is true, as Crystal breaks it.** Count({x}) with no group is the whole
+  report's count, the same on every record. The converter could not hold the summary in the
+  break's condition and broke after every group; it now reads it over the report's data.
+
 - **Details in columns, Down then Across, start every column level with the first, as Crystal
   prints them.** The body's later columns started at the top of the page's body, so on the
   first page of a sheet of labels the second column started above the first, by the height

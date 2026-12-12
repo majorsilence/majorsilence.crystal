@@ -639,16 +639,190 @@ public sealed class RdlConverter
     /// follow, so such a report is left without the break, as is one whose details never print.
     /// The break comes before a record, so a group header opening there would be left at the
     /// foot of the old page, where Crystal starts the new page with it: a report whose group
-    /// headers print is left without the break too. Crystal counts afresh on each page, which
-    /// the record number does as long as a page holds N records, the case the setting is for.
+    /// headers print takes RecordsPerPageDetailCondition instead. Crystal counts afresh on each
+    /// page, which the record number does as long as a page holds N records, the case the
+    /// setting is for.
     /// </summary>
     private static string? DetailRecordsPerPageCondition(ReportDefinition report)
+    {
+        if (GroupHeadersPrint(report) || RecordsPerPage(report) is not { } n)
+            return null;
+        return "=" + RecordsPerPageBoundary(n, $"Fields!{DetailRowFieldName}.Value");
+    }
+
+    private static bool GroupHeadersPrint(ReportDefinition report) =>
+        report.Sections.Any(s => s.Type == SectionType.GroupHeader && !AlwaysSuppressed(s) && s.HeightTwips > 0);
+
+    // Whether the record whose number is row comes after every Nth.
+    private static string RecordsPerPageBoundary(string n, string row) => int.TryParse(n, out _)
+        ? $"{row} > 1 And ({row} - 1) Mod {n} = 0"
+        : $"({n}) >= 1 And {row} > 1 And ({row} - 1) Mod IIf(({n}) >= 1, ({n}), 1) = 0";
+
+    /// <summary>
+    /// The break for New Page After N Visible Records on the details where the report's group
+    /// headers print, or null. Crystal counts the records across groups there too, and where
+    /// the record after the Nth opens a group, the new page starts with that group's header:
+    /// the header does not stay behind at the foot of the old page. The runtime prints two
+    /// groups of three, three records a page, as "H 1 2 3 F / H 4 5 6 F", and four groups of
+    /// four, four a page, a group to a page. The footers that close the Nth record's groups
+    /// stay on its page. So the break is before the record where it opens no group, and before
+    /// the outermost group it opens otherwise (RecordsPerPageGroupBreak), each read from the
+    /// record's place in the table. Only where every level's own break can share the group's
+    /// one condition (OwnBreakBeforeGroup); otherwise the details are left without the break.
+    /// </summary>
+    private string? RecordsPerPageDetailCondition(ReportDefinition report)
+    {
+        if (DetailRecordsPerPageCondition(report) is { } plain)
+            return plain;
+        if (!RecordsPerPageAcrossGroups(report, out string? n))
+            return null;
+        const string field = "CrystalNewPageRecord";
+        _recordPositionFields[field] = $"={RecordsPerPageBoundary(n!, "RowNumber(Nothing)")} And Not ({OpensAGroup(report, report.Groups.Count)})";
+        return $"=Fields!{field}.Value";
+    }
+
+    // The condition for New Page After N Visible Records on group level gi's break before, or
+    // null (see RecordsPerPageDetailCondition): the record that opens the group comes after
+    // every Nth, and opens no group outside this one, whose break comes first.
+    private static string? RecordsPerPageGroupBreak(ReportDefinition report, int gi)
+    {
+        if (!RecordsPerPageAcrossGroups(report, out string? n))
+            return null;
+        string boundary = RecordsPerPageBoundary(n!, "RowNumber(Nothing)");
+        return gi == 0 ? boundary : $"{boundary} And Not ({OpensAGroup(report, gi)})";
+    }
+
+    private static bool RecordsPerPageAcrossGroups(ReportDefinition report, out string? n)
+    {
+        n = null;
+        // Records whose details never print are not visible records: no page is counted out.
+        if (report.Groups.Count == 0 || !GroupHeadersPrint(report) || RecordsPerPage(report) is not { } count
+            || report.Sections.Where(s => s.Type == SectionType.Details).All(s => NeverPrints(s, report)))
+            return false;
+        for (int gi = 0; gi < report.Groups.Count; gi++)
+            if (OwnBreakBeforeGroup(report, gi) is null)
+                return false;
+        n = count;
+        return true;
+    }
+
+    // Whether the current record opens an instance of any of the outermost levels groups: a
+    // key differs from the record's before, in the table's order (Previous is scoped to it).
+    private static string OpensAGroup(ReportDefinition report, int levels) =>
+        string.Join(" Or ", Enumerable.Range(0, levels).SelectMany(gi =>
+        {
+            var grp = report.Groups[gi];
+            var keys = new List<string>();
+            if (GroupsByRun(report, grp))
+                keys.Add($"Fields!{GroupRunField(grp.Level)}.Value");
+            keys.Add(DatePartGroupExpression($"Fields!{GroupFieldName(grp)}.Value", grp.Condition).TrimStart('='));
+            return keys.Select(k => $"Previous({k}) <> {k}");
+        }));
+
+    /// <summary>
+    /// A group level's own break as a condition on a break before the group, for the records-
+    /// per-page break to share it: (false, null) for none, (false, condition) for one, (true,
+    /// null) where the level starts every group on a page anyway, and null where it cannot be
+    /// shared. New Page After on the footer is the next group's break before where its formula
+    /// reads nothing of the record (a parameter, a summary over the whole report): read on any
+    /// record, it is the same.
+    /// </summary>
+    private static (bool Moot, string? Condition)? OwnBreakBeforeGroup(ReportDefinition report, int gi)
+    {
+        var (before, after, condition, source) = GroupPageBreaks(report, gi);
+        if (!before && !after)
+            return (false, null);
+        string? usable = condition is null ? null
+            : !ContainsAggregateCall(condition) || ReadsOnlyRecordPosition(condition) ? condition
+            : ReportWideCondition(condition, source);
+        if (usable is null)
+            return (true, null);
+        if (before)
+            return (false, usable[1..]);
+        string rest = ReportWideSummary.Replace(usable, "0");
+        return rest.Contains("Fields!", StringComparison.Ordinal) || ContainsAggregateCall(rest)
+            ? null
+            : (false, $"RowNumber(Nothing) > 1 And ({usable[1..]})");
+    }
+
+    // An aggregate over the whole report's records, as ReportWideCondition writes one.
+    private static readonly System.Text.RegularExpressions.Regex ReportWideSummary =
+        new(@"\b(Sum|Avg|Min|Max|Count|CountDistinct|StDev|StDevP|Var|VarP)\([^()]*, ""DataSet1""\)");
+
+    private static readonly System.Text.RegularExpressions.Regex CrystalSummaryCall =
+        new(@"\b(Sum|Average|Maximum|Minimum|Count|DistinctCount|StdDev|PopulationStdDev|Variance|PopulationVariance)\s*\(",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    private static readonly System.Text.RegularExpressions.Regex RdlSummaryCall =
+        new(@"\b(Sum|Avg|Min|Max|Count|CountDistinct|StDev|StDevP|Var|VarP)\(");
+
+    /// <summary>
+    /// A page-break condition whose summaries are over the whole report, each scoped to the
+    /// DataSet so a calculated field can hold it, or null. In a formula, a summary that names
+    /// no group - Count({x}) - is the report's grand total, the same on every record: the
+    /// runtime breaks after every group of a twelve-record report for "Count({x}) > 11" on
+    /// the group footer, and after none for "= 3", three being a group's count. Only where
+    /// every summary in the formula names no group (one with a group condition is that
+    /// group's) and nothing else needs an aggregate.
+    /// </summary>
+    private static string? ReportWideCondition(string expr, string? crystalFormula)
+    {
+        if (crystalFormula is null || CrystalSummaryCall.Matches(crystalFormula).Count == 0
+            || CrystalSummaryCall.Matches(crystalFormula).Any(m => HasSecondArgument(crystalFormula, m.Index + m.Length - 1)))
+            return null;
+        var sb = new StringBuilder(expr.Length + 32);
+        int last = 0;
+        foreach (System.Text.RegularExpressions.Match m in RdlSummaryCall.Matches(expr))
+        {
+            int open = m.Index + m.Length - 1;
+            if (m.Index < last || InStringLiteral(expr, m.Index) || HasSecondArgument(expr, open)) return null;
+            int close = ClosingParenthesis(expr, open);
+            if (close < 0) return null;
+            sb.Append(expr, last, close - last).Append(", \"DataSet1\"");
+            last = close;
+        }
+        string scoped = sb.Append(expr, last, expr.Length - last).ToString();
+        return ReadsOnlyRecordPosition(ReportWideSummary.Replace(scoped, "0")) ? scoped : null;
+    }
+
+    private static int ClosingParenthesis(string expr, int open)
+    {
+        bool quoted = false;
+        for (int i = open, depth = 0; i < expr.Length; i++)
+        {
+            char c = expr[i];
+            if (c == '"') quoted = !quoted;
+            else if (quoted) continue;
+            else if (c == '(') depth++;
+            else if (c == ')' && --depth == 0) return i;
+        }
+        return -1;
+    }
+
+    // Whether the call whose parenthesis opens at open has a second argument.
+    private static bool HasSecondArgument(string expr, int open)
+    {
+        bool quoted = false;
+        for (int i = open, depth = 0; i < expr.Length; i++)
+        {
+            char c = expr[i];
+            if (c == '"') quoted = !quoted;
+            else if (quoted) continue;
+            else if (c is '(' or '[' or '{') depth++;
+            else if (c is ')' or ']' or '}' && --depth == 0) return false;
+            else if (c == ',' && depth == 1) return true;
+        }
+        return false;
+    }
+
+    // N for New Page After N Visible Records on the details, or null for no break (see
+    // DetailRecordsPerPageCondition).
+    private static string? RecordsPerPage(ReportDefinition report)
     {
         var details = report.Sections.Where(s => s.Type == SectionType.Details).ToList();
         var shown = details.Where(s => !AlwaysSuppressed(s)).ToList();
         if (shown.Count == 0
-            || shown.Any(s => TranspileSuppressFormula(s.SuppressFormula, report) is not null)
-            || report.Sections.Any(s => s.Type == SectionType.GroupHeader && !AlwaysSuppressed(s) && s.HeightTwips > 0))
+            || shown.Any(s => TranspileSuppressFormula(s.SuppressFormula, report) is not null))
             return null;
         string? n;
         if (details[0].NewPageAfterRecordsFormula is { } formula)
@@ -664,11 +838,7 @@ public sealed class RdlConverter
                 ? details[0].NewPageAfterRecords.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 : null;
         }
-        if (n is null) return null;
-        const string row = $"Fields!{DetailRowFieldName}.Value";
-        return int.TryParse(n, out _)
-            ? $"={row} > 1 And ({row} - 1) Mod {n} = 0"
-            : $"=({n}) >= 1 And {row} > 1 And ({row} - 1) Mod IIf(({n}) >= 1, ({n}), 1) = 0";
+        return n;
     }
 
     // A selection formula that is a Boolean column alone, or Not one ("{Region.Active}"):
@@ -1028,7 +1198,8 @@ public sealed class RdlConverter
                 w.WriteEndElement();
             }
             var (breakBefore, breakAfter, _) = DetailPageBreaks(report);
-            if ((breakBefore || breakAfter || DetailRecordsPerPageCondition(report) is not null)
+            if ((breakBefore || breakAfter || DetailRecordsPerPageCondition(report) is not null
+                 || RecordsPerPageAcrossGroups(report, out _))
                 && emittedFieldNames.Add(DetailRowFieldName))
             {
                 w.WriteStartElement("Field", RdlNs);
@@ -2303,7 +2474,7 @@ public sealed class RdlConverter
         // DetailRecordsPerPageCondition.
         string? recordsPerPageCondition = detailNewPageBefore || detailNewPageAfter
             ? null
-            : DetailRecordsPerPageCondition(report);
+            : RecordsPerPageDetailCondition(report);
 
         w.WriteStartElement("Details", RdlNs);
         if (detailNewPageBefore || detailNewPageAfter || recordsPerPageCondition is not null)
@@ -2685,7 +2856,7 @@ public sealed class RdlConverter
         w.WriteStartElement("Details", RdlNs);
         // Those blank records count towards New Page After N Visible Records, as printed ones
         // do: see DetailRecordsPerPageCondition.
-        if (detailsSpaceTwips > 0 && DetailRecordsPerPageCondition(report) is { } recordsPerPageCondition)
+        if (detailsSpaceTwips > 0 && RecordsPerPageDetailCondition(report) is { } recordsPerPageCondition)
         {
             w.WriteStartElement("Grouping", RdlNs);
             w.WriteAttributeString("Name", "CrystalDetailRecord");
@@ -2941,6 +3112,65 @@ public sealed class RdlConverter
     // table's groups and the band groups alike.
     private void WriteGroupPageBreaks(XmlWriter w, ReportDefinition report, int gi)
     {
+        var (breakBefore, breakAfter, pageBreakExpr, source) = GroupPageBreaks(report, gi);
+        // New Page After N Visible Records, where a record that opens this group comes after
+        // every Nth: the page starts before the group's header (see RecordsPerPageAcrossGroups).
+        if (RecordsPerPageGroupBreak(report, gi) is { } recordsBreak
+            && OwnBreakBeforeGroup(report, gi) is var (moot, own) && !moot)
+        {
+            string field = $"CrystalNewPageGroup{gi + 1}";
+            _recordPositionFields[field] = own is null ? $"={recordsBreak}" : $"=({own}) Or ({recordsBreak})";
+            (breakBefore, breakAfter, pageBreakExpr) = (true, false, null);
+            w.WriteElementString("PageBreakAtStart", RdlNs, "true");
+            w.WriteElementString("PageBreakCondition", RdlNs, $"=Fields!{field}.Value");
+        }
+        else
+        {
+            if (breakBefore)
+                w.WriteElementString("PageBreakAtStart", RdlNs, "true");
+            if (breakAfter)
+                w.WriteElementString("PageBreakAtEnd", RdlNs, "true");
+        }
+        // PageBreakCondition is parsed in Grouping context, where the engine bans
+        // aggregate functions outright — and Crystal's page-break formulas reach
+        // for them constantly: "Not OnLastRecord" ("break after each group but the
+        // last") transpiles to RowNumber(), and "break when the next row starts a new
+        // customer" to Next(). A calculated field may hold them, and the condition reads
+        // the field: the engine tests it on the group's first row for a break before and
+        // its last for one after, the records Crystal evaluates the header's and the
+        // footer's formula on. Summaries over the whole report go in the field too (see
+        // ReportWideCondition). Any other aggregate leaves the static break without the
+        // condition, an approximation rather than a fatal parse error.
+        if (pageBreakExpr is not null)
+        {
+            if (!ContainsAggregateCall(pageBreakExpr))
+                w.WriteElementString("PageBreakCondition", RdlNs, pageBreakExpr);
+            else if ((ReadsOnlyRecordPosition(pageBreakExpr) ? pageBreakExpr : ReportWideCondition(pageBreakExpr, source)) is { } held)
+            {
+                string field = $"CrystalNewPageGroup{gi + 1}";
+                _recordPositionFields[field] = held;
+                w.WriteElementString("PageBreakCondition", RdlNs, $"=Fields!{field}.Value");
+            }
+        }
+        // Reset Page Number After on the level's footer starts the page numbering again on the
+        // page after the group, its page number and its total page count both: Crystal prints
+        // "Page 1 of 1" on each of five one-group pages that read "Page 1 of 5" to "5 of 5"
+        // without it. Only after a footer that prints - a suppressed one resets nothing. The
+        // engine resets the numbering on a page its group's break starts, which is where
+        // Crystal's next page begins whether the break is written before or after.
+        if ((breakBefore || breakAfter) && report.Sections.Any(s =>
+                s.Type == SectionType.GroupFooter && s.GroupLevel == gi && s.ResetPageNumber && !s.Suppress))
+        {
+            w.WriteStartElement("PageBreak", RdlNs);
+            w.WriteElementString("ResetPageNumber", RdlNs, "true");
+            w.WriteEndElement(); // PageBreak
+        }
+    }
+
+    // A group level's own New Page Before and After: where the break goes, the condition that
+    // gates it (null for none) and the Crystal formula that condition came from.
+    private static (bool Before, bool After, string? Condition, string? Source) GroupPageBreaks(ReportDefinition report, int gi)
+    {
         // A page-break formula supersedes the static checkbox (same precedence as
         // section suppression) and gates the break via PageBreakCondition —
         // PageBreakAtStart/AtEnd choose *where*, PageBreakCondition gates *whether*.
@@ -2985,43 +3215,12 @@ public sealed class RdlConverter
         // the engine can use keeps the break where Crystal put it.
         if (breakBefore && (npbExpr is null || ContainsAggregateCall(npbExpr) && !ReadsOnlyRecordPosition(npbExpr)))
             (breakBefore, breakAfter) = (false, true);
-        if (breakBefore)
-            w.WriteElementString("PageBreakAtStart", RdlNs, "true");
-        if (breakAfter)
-            w.WriteElementString("PageBreakAtEnd", RdlNs, "true");
-        // PageBreakCondition is parsed in Grouping context, where the engine bans
-        // aggregate functions outright — and Crystal's page-break formulas reach
-        // for them constantly: "Not OnLastRecord" ("break after each group but the
-        // last") transpiles to RowNumber(), and "break when the next row starts a new
-        // customer" to Next(). A calculated field may hold them, and the condition reads
-        // the field: the engine tests it on the group's first row for a break before and
-        // its last for one after, the records Crystal evaluates the header's and the
-        // footer's formula on. Any other aggregate leaves the static break without the
-        // condition, an approximation rather than a fatal parse error.
-        if ((npbExpr ?? npaExpr) is string pageBreakExpr)
-        {
-            if (!ContainsAggregateCall(pageBreakExpr))
-                w.WriteElementString("PageBreakCondition", RdlNs, pageBreakExpr);
-            else if (ReadsOnlyRecordPosition(pageBreakExpr))
-            {
-                string field = $"CrystalNewPageGroup{gi + 1}";
-                _recordPositionFields[field] = pageBreakExpr;
-                w.WriteElementString("PageBreakCondition", RdlNs, $"=Fields!{field}.Value");
-            }
-        }
-        // Reset Page Number After on the level's footer starts the page numbering again on the
-        // page after the group, its page number and its total page count both: Crystal prints
-        // "Page 1 of 1" on each of five one-group pages that read "Page 1 of 5" to "5 of 5"
-        // without it. Only after a footer that prints - a suppressed one resets nothing. The
-        // engine resets the numbering on a page its group's break starts, which is where
-        // Crystal's next page begins whether the break is written before or after.
-        if ((breakBefore || breakAfter) && report.Sections.Any(s =>
-                s.Type == SectionType.GroupFooter && s.GroupLevel == gi && s.ResetPageNumber && !s.Suppress))
-        {
-            w.WriteStartElement("PageBreak", RdlNs);
-            w.WriteElementString("ResetPageNumber", RdlNs, "true");
-            w.WriteEndElement(); // PageBreak
-        }
+        string? source = npbExpr is null ? gfBreaks?.NewPageAfterFormula
+            : ghBreaks?.NewPageBeforeFormula is { } before && TranspileNewPageBeforeFormula(before, report) == npbExpr ? before
+            : npaExpr is not null ? gfBreaks?.NewPageAfterFormula
+            : report.Sections.FirstOrDefault(s => s.Type == SectionType.GroupHeader && s.GroupLevel == gi
+                && !string.IsNullOrWhiteSpace(s.NewPageAfterFormula))?.NewPageAfterFormula;
+        return (breakBefore, breakAfter, npbExpr ?? npaExpr, source);
     }
 
     /// <summary>

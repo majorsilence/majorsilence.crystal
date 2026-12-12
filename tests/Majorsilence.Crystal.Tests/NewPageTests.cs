@@ -413,21 +413,112 @@ public class NewPageTests
         });
     }
 
-    // N of 0 is no break; details that never print count no records; and a group header that
-    // prints would be left behind on the old page, so it takes the break away too.
-    [TestCase(0, null, false, 0)]
-    [TestCase(5, "0", false, 0)]
-    [TestCase(5, null, true, 0)]
-    [TestCase(5, null, false, 240)]
-    public void NewPageAfterNRecords_IsNotWritten_WhereItBreaksNothingOrCannotBeKept(int count, string? formula,
-        bool suppressDetails, int groupHeaderHeight)
+    // N of 0 is no break, and details that never print count no records.
+    [TestCase(0, null, false)]
+    [TestCase(5, "0", false)]
+    [TestCase(5, null, true)]
+    public void NewPageAfterNRecords_IsNotWritten_WhereItBreaksNothing(int count, string? formula, bool suppressDetails)
     {
-        var report = Lines(count, formula, suppressDetails, groupHeaderHeight);
+        var report = Lines(count, formula, suppressDetails);
 
         Assert.Multiple(() =>
         {
             Assert.That(DetailRecordGrouping(report), Is.Null);
             Assert.That(new RdlConverter().Convert(report), Does.Not.Contain("CrystalDetailRow"));
+        });
+    }
+
+    private static XElement DataSetField(string rdl, string name) =>
+        XDocument.Parse(rdl).Descendants(Rdl + "Field").Single(f => (string?)f.Attribute("Name") == name);
+
+    // Where group headers print, the break every N records is before a record that opens no
+    // group, and before the group a record opens: Crystal starts the new page with the
+    // group's header. Both read the record's place in the table, and whether its account
+    // differs from the record's before.
+    [Test]
+    public void NewPageAfterNRecords_WithGroupHeaders_BreaksBeforeTheGroupARecordOpens()
+    {
+        string rdl = new RdlConverter().Convert(Lines(count: 4, groupHeaderHeight: 240));
+        var doc = XDocument.Parse(rdl);
+        var details = doc.Descendants(Rdl + "Grouping").Single(g => (string?)g.Attribute("Name") == "CrystalDetailRecord");
+        var group = doc.Descendants(Rdl + "Grouping").Single(g => (string?)g.Attribute("Name") == "Group1");
+        string table = (string)doc.Descendants(Rdl + "Table").First().Attribute("Name")!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((string?)details.Element(Rdl + "PageBreakAtStart"), Is.EqualTo("true"));
+            Assert.That((string?)details.Element(Rdl + "PageBreakCondition"), Is.EqualTo("=Fields!CrystalNewPageRecord.Value"));
+            Assert.That(DataSetField(rdl, "CrystalNewPageRecord").Value, Is.EqualTo(
+                "=RowNumber(Nothing) > 1 And (RowNumber(Nothing) - 1) Mod 4 = 0"
+                + $" And Not (Previous(Fields!Account.Value, \"{table}\") <> Fields!Account.Value)"));
+            Assert.That((string?)group.Element(Rdl + "PageBreakAtStart"), Is.EqualTo("true"));
+            Assert.That(group.Element(Rdl + "PageBreakAtEnd"), Is.Null);
+            Assert.That((string?)group.Element(Rdl + "PageBreakCondition"), Is.EqualTo("=Fields!CrystalNewPageGroup1.Value"));
+            Assert.That(DataSetField(rdl, "CrystalNewPageGroup1").Value, Is.EqualTo(
+                "=RowNumber(Nothing) > 1 And (RowNumber(Nothing) - 1) Mod 4 = 0"));
+        });
+    }
+
+    // Details suppressed by their checkbox, under a suppress formula that is only a comment,
+    // are no visible records: a levy invoice's groups took a break every N records that
+    // counted none.
+    [Test]
+    public void NewPageAfterNRecords_WithGroupHeaders_CountsNoSuppressedDetails()
+    {
+        var report = Lines(count: 2, groupHeaderHeight: 240);
+        report.Sections[1] = new Section { Type = SectionType.Details, HeightTwips = 240, Suppress = true,
+            SuppressFormula = "//not OnLastRecord", NewPageAfterRecords = 2 };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Grouping(report).Element(Rdl + "PageBreakAtStart"), Is.Null);
+            Assert.That(DetailRecordGrouping(report), Is.Null);
+        });
+    }
+
+    // A group whose every instance starts a page needs no break every N records before it;
+    // a footer New Page After formula that reads the record cannot share the group's one
+    // condition, and the details are then left without the break.
+    [TestCase(true, null, true)]
+    [TestCase(false, "{T.Line} = \"x\"", false)]
+    public void NewPageAfterNRecords_WithGroupHeaders_LeavesTheGroupsOwnBreak(bool newPageAfter, string? formula, bool detailsBreak)
+    {
+        var report = Lines(count: 4, groupHeaderHeight: 240);
+        report.Sections.Add(new Section { Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 240,
+            NewPageAfter = newPageAfter, NewPageAfterFormula = formula });
+        var group = Grouping(report);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((string?)group.Element(Rdl + "PageBreakAtEnd"), Is.EqualTo("true"));
+            Assert.That(group.Element(Rdl + "PageBreakAtStart"), Is.Null);
+            Assert.That(DetailRecordGrouping(report), detailsBreak ? Is.Not.Null : Is.Null);
+        });
+    }
+
+    // A New Page After formula's summary that names no group is the whole report's: it goes in
+    // a calculated field, scoped to the DataSet, and gates the break. It was left out, and
+    // the group broke after every instance. One that names a group is not mapped yet.
+    [TestCase("Count({T.Amount}) > 3", "=(Count(Fields!Amount.Value, \"DataSet1\") > 3)")]
+    [TestCase("Length({?Note}) > 200 and Sum({T.Amount}) > 3",
+        "=((Len(Parameters!Note.Value) > 200) And (Sum(Fields!Amount.Value, \"DataSet1\") > 3))")]
+    [TestCase("Count({T.Amount}, {T.Account}) > 3", null)]
+    public void ANewPageAfterFormulasReportWideSummary_GatesTheBreak(string formula, string? field)
+    {
+        var footer = new Section { Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 240,
+            NewPageAfterFormula = formula };
+        var report = Statements(footer, detailColumns: true);
+        report.Fields.Add(new ParameterField { Name = "Note", DataType = "String" });
+        string rdl = new RdlConverter().Convert(report);
+        var group = XDocument.Parse(rdl).Descendants(Rdl + "Grouping").First(g => (string?)g.Attribute("Name") == "Group1");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((string?)group.Element(Rdl + "PageBreakAtEnd"), Is.EqualTo("true"));
+            Assert.That((string?)group.Element(Rdl + "PageBreakCondition"),
+                Is.EqualTo(field is null ? null : "=Fields!CrystalNewPageGroup1.Value"));
+            if (field is not null)
+                Assert.That(DataSetField(rdl, "CrystalNewPageGroup1").Value, Is.EqualTo(field));
         });
     }
 

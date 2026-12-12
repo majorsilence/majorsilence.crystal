@@ -95,4 +95,72 @@ public class RecordsPerPageRenderTests
 
         Assert.That(pages.Select(p => p.Count(t => t.StartsWith('L'))), Is.EqualTo(expected));
     }
+
+    // Invoices whose header prints: a header row per account, then its lines, and a footer
+    // whose New Page After formula is footerBreak.
+    private static ReportDefinition Invoices(int count, string? footerBreak = null) => new()
+    {
+        ReportTitle = "Invoices",
+        Fields = [
+            new DatabaseField { Name = "Account", ColumnName = "Account", TableName = "T", DataType = "String" },
+            new DatabaseField { Name = "Line", ColumnName = "Line", TableName = "T", DataType = "String" }],
+        Groups = [new GroupDefinition { Level = 0, FieldName = "Account", TableName = "T" }],
+        Sections = [
+            new Section { Type = SectionType.GroupHeader, GroupLevel = 0, HeightTwips = 240, Objects = [
+                new FieldObject { Name = "AccountField", FieldName = "T.Account", Bounds = new(0, 0, 1440, 240) }] },
+            new Section { Type = SectionType.Details, HeightTwips = 240, NewPageAfterRecords = count, Objects = [
+                new FieldObject { Name = "LineField", FieldName = "Line", Bounds = new(0, 0, 1440, 240) }] },
+            new Section { Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 240, NewPageAfterFormula = footerBreak,
+                Objects = [new TextObject { Name = "Total", Text = "TOTAL", Bounds = new(0, 0, 1440, 240) }] }]
+    };
+
+    // perAccount lines for each of the accounts, read in turn (A, B, C, A, B, C, ...), so the
+    // groups are not in the order the records come.
+    private static DataTable Accounts(int accounts, int perAccount)
+    {
+        var data = new DataTable();
+        data.Columns.Add("Account", typeof(string));
+        data.Columns.Add("Line", typeof(string));
+        for (int i = 0; i < perAccount; i++)
+            for (int a = 0; a < accounts; a++)
+                data.Rows.Add($"Acct{(char)('A' + a)}", $"L{(char)('A' + a)}{i + 1}");
+        return data;
+    }
+
+    // Each page as its accounts (an account header) and lines, in order.
+    private static List<string> Summary(List<List<string>> pages) =>
+        pages.Select(p => string.Join(" ", p.Where(t => t.StartsWith("Acct") || t.StartsWith('L') || t == "TOTAL")
+            .Select(t => t.StartsWith("Acct") ? "H" + t[4..] : t == "TOTAL" ? "F" : t[1..]))).ToList();
+
+    // The count runs on across groups: four groups of three, four lines a page, and the
+    // header of a group opened on the 4th line prints with it.
+    [Test]
+    public async Task WithGroupHeaders_TheCountRunsOnAcrossGroups()
+    {
+        var pages = await Pages(Invoices(count: 4), Accounts(4, 3));
+
+        Assert.That(pages.Select(p => p.Count(t => t.StartsWith('L'))), Is.EqualTo(new[] { 4, 4, 4 }));
+        Assert.That(Summary(pages)[0], Does.StartWith("HA A1 A2 A3 F HB B1"));
+    }
+
+    // A record after the Nth that opens a group starts the new page with the group's header:
+    // three groups of three, three lines a page, are a group to a page.
+    [Test]
+    public async Task WithGroupHeaders_AGroupOpenedAfterTheNthStartsTheNewPage()
+    {
+        var pages = await Pages(Invoices(count: 3), Accounts(3, 3));
+
+        Assert.That(Summary(pages), Is.EqualTo(new[] { "HA A1 A2 A3 F", "HB B1 B2 B3 F", "HC C1 C2 C3 F" }));
+    }
+
+    // A footer's New Page After formula whose Count names no group reads the whole report's
+    // count: twelve here, so "> 11" starts a page after every group and "= 3" after none.
+    [TestCase("Count({T.Line}) > 11", 4)]
+    [TestCase("Count({T.Line}) = 3", 1)]
+    public async Task AFootersNewPageAfter_CountsTheWholeReport(string formula, int expectedPages)
+    {
+        var pages = await Pages(Invoices(count: 0, footerBreak: formula), Accounts(4, 3));
+
+        Assert.That(pages, Has.Count.EqualTo(expectedPages));
+    }
 }
