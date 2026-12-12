@@ -178,6 +178,42 @@ public class PrintTimeVariableTests
         Assert.That(field.Elements().Single(e => e.Name.LocalName == "Value").Value, Is.EqualTo("=\"\""));
     }
 
+    // With no formula emptying it, the address's own formula is all that writes the variable,
+    // and the first time it runs the variable holds "": Crystal prints the first group's own
+    // lines. (It never empties it, so each later group prints the earlier groups' lines too,
+    // which is not expressed; before, every address printed nothing.)
+    [Test]
+    public async Task AnAddressNothingResets_PrintsTheFirstGroupsOwnLines()
+    {
+        var report = Addressed();
+        report.Fields.RemoveAll(f => f.Name == "ResetAddr");
+        report.Sections.RemoveAll(s => s.Type == SectionType.PageHeader);
+
+        var printed = await Printed(report);
+        string all = string.Join("|", printed);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(printed, Does.Contain("Apple\nEast"), all);
+            Assert.That(printed.Count(t => t == "ADDRESS"), Is.EqualTo(2), all);
+        });
+    }
+
+    // Added to in the details, it would carry each record's lines into the next, and is
+    // left as it was.
+    [Test]
+    public void AnAddressNothingResets_AddedToInTheDetails_IsLeftEmpty()
+    {
+        var report = Addressed(SectionType.Details);
+        report.Fields.RemoveAll(f => f.Name == "ResetAddr");
+        report.Sections.RemoveAll(s => s.Type == SectionType.PageHeader);
+        string rdl = new Majorsilence.Crystal.Converter.RdlConverter().Convert(report);
+        var field = System.Xml.Linq.XDocument.Parse(rdl).Descendants()
+            .Single(e => e.Name.LocalName == "Field" && (string?)e.Attribute("Name") == "Addr");
+
+        Assert.That(field.Elements().Single(e => e.Name.LocalName == "Value").Value, Is.EqualTo("=\"\""));
+    }
+
     // Shown in the report footer instead, with nothing resetting it in a group header, the
     // variable runs over the whole report.
     [Test]

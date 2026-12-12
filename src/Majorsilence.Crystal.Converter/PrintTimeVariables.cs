@@ -226,6 +226,13 @@ internal static class PrintTimeVariables
     /// itself is evaluated somewhere, but not in the details, where it would run once for
     /// each record and carry each record's lines into the next. <paramref name="writers"/> is
     /// VariableWriters.Collect over the whole report tree.
+    ///
+    /// A formula that is the only writer of its variable, with no reset anywhere, adds to it
+    /// from "", the value it holds before anything writes it, where it is evaluated outside the
+    /// details. That is what Crystal prints the first time it runs: a notice's property address,
+    /// in a group header, prints its own lines on the first notice. Crystal never empties the
+    /// variable, so each notice after it prints every earlier notice's lines and then its own;
+    /// this prints its own alone there, where before it printed nothing at all.
     /// </summary>
     internal static Dictionary<string, Dictionary<string, string>> CarriedStarts(ReportDefinition report,
         Dictionary<string, HashSet<FormulaField>> writers)
@@ -236,6 +243,21 @@ internal static class PrintTimeVariables
         HashSet<string>? referenced = null;
         foreach (var (v, w) in writers)
         {
+            if (w.Count == 1 && formulas.Contains(w.First()))
+            {
+                // Nothing but the formula itself writes the variable, so the first time it
+                // runs the variable holds nothing yet: "". Placed in a header, the address
+                // block's own lines are what Crystal prints for the first group; for each
+                // group after it Crystal prints the earlier groups' lines first, which no
+                // expression here can carry from one group to the next.
+                placements ??= Placements(report);
+                var own = EvaluatedIn(Name(w.First()), report, formulas, placements, []);
+                if (own is not { Count: > 0 } || own.Contains(SectionType.Details)) continue;
+                if (!result.TryGetValue(Name(w.First()), out var alone))
+                    result[Name(w.First())] = alone = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                alone[v] = "\"\"";
+                continue;
+            }
             if (w.Count < 2 || !w.All(formulas.Contains)) continue;
             var resets = w.Select(f => (Field: f, Value: ResetConstant(f, v))).Where(r => r.Value is not null).ToList();
             var others = w.Where(f => resets.All(r => r.Field != f)).ToList();

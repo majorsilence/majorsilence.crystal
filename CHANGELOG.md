@@ -7,6 +7,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A string built in a Shared variable that nothing resets prints the first time it runs,
+  as Crystal prints it.** An address assembled line by line ("Addr = Addr + line + Chr(10)")
+  in a header formula that is the only one writing the variable reads it before writing it.
+  With no reset elsewhere to say what it held, the converter gave up and the address printed
+  nothing, along with the lines of every block written the same way. The variable holds ""
+  until something writes it, so the formula now starts from "" outside the details: exact
+  for the first group. Crystal never empties it, so later groups print the earlier groups'
+  lines before their own, which is not expressed.
+
 - **A number formula whose body is all comments prints 0 where Convert Other NULL Values to
   Default is on, as Crystal prints it.** Such a formula is null, and the option makes a number's
   null 0, so the runtime prints 0.00 on every record. It was written as an empty string and
