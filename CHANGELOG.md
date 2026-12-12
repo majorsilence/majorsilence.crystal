@@ -7,6 +7,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Details formatted with multiple columns, Across then Down, step down the page a cell's
+  height at a time, as Crystal steps them.** Across then Down is still printed one to a row,
+  having no RDL form, but each row took only its section's height: a sheet of one-inch labels
+  from a section five sixths of an inch tall printed each label a sixth of an inch higher than
+  the one before, the fourth across the edge of its label. Each detail now takes the cell's
+  height and the vertical gap below it, and a growing field is cut at the cell's foot, as Down
+  then Across details already were.
+
 - **A statement's running balance prints, with the closing balance in the account's footer,
   as Crystal prints them.** A balance-forward statement sets a Shared variable to the
   account's opening figure in the account header and adds each inner group's total in that

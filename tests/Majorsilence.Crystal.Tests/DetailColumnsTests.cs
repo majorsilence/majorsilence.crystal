@@ -131,4 +131,16 @@ public class DetailColumnsTests
             Assert.That(rdl.Root!.Element(Rdl + "Width")?.Value, Is.EqualTo("589.5pt"));
         });
     }
+
+    // Left one to a row, details printed Across then Down still step down by the cell's
+    // height, so each lands on its label rather than drifting up the sheet by what the
+    // section is short of the label.
+    [Test]
+    public void AcrossThenDown_TakesACellsHeightARow()
+    {
+        var row = Converted(Labels(downThenAcross: false)).Descendants(Rdl + "Details").Single()
+            .Descendants(Rdl + "TableRow").Single();
+
+        Assert.That(row.Element(Rdl + "Height")?.Value, Is.EqualTo("144pt"));
+    }
 }

@@ -507,12 +507,25 @@ public sealed class RdlConverter
     /// next by the horizontal gap. Printed Down then Across, it fills a column to the foot of
     /// the page before starting the next, which is how an RDL body's columns flow: a sheet of
     /// labels came out one label per row down the left edge, the second column's labels on
-    /// the pages after. Across then Down has no RDL form and is left one to a row.
-    /// A subreport prints in its frame, not on pages of its own, so it is left as it was.
+    /// the pages after. Across then Down has no RDL form and is left one to a row (see
+    /// DetailCells). A subreport prints in its frame, not on pages of its own, so it is left
+    /// as it was.
     /// </summary>
-    private (DetailColumns Layout, int Count)? BodyColumns(ReportDefinition report)
+    private (DetailColumns Layout, int Count)? BodyColumns(ReportDefinition report) =>
+        DetailCells(report) is var (layout, count) && layout.DownThenAcross ? (layout, count) : null;
+
+    /// <summary>
+    /// The cell each detail prints in when the details are formatted with multiple columns,
+    /// whichever way they are printed, and how many fit across the page; null when they print
+    /// one to the page's width. Crystal steps from one row of cells to the next by the cell's
+    /// height and the vertical gap, however much less the details' sections need. Across then
+    /// Down, left one to a row, still takes a cell's height a row: a sheet of one-inch labels
+    /// from a section five sixths of an inch tall printed each label a sixth of an inch higher
+    /// than the one before, the fourth one across the edge of its label.
+    /// </summary>
+    private (DetailColumns Layout, int Count)? DetailCells(ReportDefinition report)
     {
-        if (report.DetailColumns is not { DownThenAcross: true } layout || (Root is not null && !ReferenceEquals(Root, report)))
+        if (report.DetailColumns is not { } layout || (Root is not null && !ReferenceEquals(Root, report)))
             return null;
         int printable = report.Page.WidthTwips - report.Page.LeftMarginTwips - report.Page.RightMarginTwips;
         int count = (printable + layout.HorizontalGapTwips) / (layout.WidthTwips + layout.HorizontalGapTwips);
@@ -2302,7 +2315,7 @@ public sealed class RdlConverter
         w.WriteStartElement("TableRows", RdlNs);
         // Crystal prints each detail in its cell and cuts what runs past it: a label sheet's
         // seven-line addresses print their first four lines, the next label below them.
-        _detailCellsFixed = BodyColumns(report) is ({ HeightTwips: > 0 }, _);
+        _detailCellsFixed = DetailCells(report) is ({ HeightTwips: > 0 }, _);
         if (bandGrid is not null)
         {
             WriteDetailBandRows(w, bandGrid, report, dataSetFieldsByName, gridColumns, leadCols, tableCols,
@@ -2314,7 +2327,7 @@ public sealed class RdlConverter
             // Details in columns each take a cell of the detail height, and the vertical gap
             // below it, however much less their section needs: a label sheet's two-inch labels
             // from a section a sixth of an inch tall.
-            if (BodyColumns(report) is var (cell, _))
+            if (DetailCells(report) is var (cell, _))
                 detailRowHeightTwips = Math.Max(detailRowHeightTwips, cell.HeightTwips + cell.VerticalGapTwips);
             StartTableRow(w, TwipsToRdl(detailRowHeightTwips > 0 ? detailRowHeightTwips : 240),
                 detailsSections.FirstOrDefault());
@@ -2523,7 +2536,7 @@ public sealed class RdlConverter
         int gridRight = grid.Starts.Count > 0 ? grid.Starts[^1] + grid.Widths[^1] : 0;
         // Details in columns fill a cell of the detail height whatever their sections need:
         // the last section takes the rest of it (see BodyColumns).
-        int cellRest = BodyColumns(report) is var (cell, _)
+        int cellRest = DetailCells(report) is var (cell, _)
             ? Math.Max(0, cell.HeightTwips + cell.VerticalGapTwips - grid.Bands.Sum(b => b.HeightTwips))
             : 0;
 
