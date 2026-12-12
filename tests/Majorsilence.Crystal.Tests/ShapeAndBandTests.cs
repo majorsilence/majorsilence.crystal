@@ -200,6 +200,42 @@ public class ShapeAndBandTests
         Assert.That((string?)top, Is.EqualTo("67.5pt"));
     }
 
+    // A receipt printed from its group footer, its details suppressed and set on two lines,
+    // so their objects share a left edge and no column can be told by position. The footer's
+    // one field, centred across 3,600 twips, went into the first cell, under half as wide,
+    // and was centred there; Crystal centres it across its own width.
+    [Test]
+    public void AFieldWiderThanTheCellItWouldFill_KeepsItsOwnPlace()
+    {
+        var report = new ReportDefinition
+        {
+            Fields =
+            [
+                new Majorsilence.Crystal.Model.Fields.DatabaseField { Name = "Item", ColumnName = "Item", DataType = "String" },
+                new Majorsilence.Crystal.Model.Fields.DatabaseField { Name = "Amount", ColumnName = "Amount", DataType = "Float64" },
+                new Majorsilence.Crystal.Model.Fields.DatabaseField { Name = "Office", ColumnName = "Office", DataType = "String" }
+            ],
+            Groups = [new GroupDefinition { Level = 0, FieldName = "Item" }],
+            Sections =
+            [
+                new Section { Type = SectionType.Details, HeightTwips = 600, Suppress = true,
+                    Objects =
+                    [
+                        new FieldObject { FieldName = "Item", Bounds = new(120, 0, 1960, 180) },
+                        new FieldObject { FieldName = "Amount", Bounds = new(120, 300, 1180, 180) }
+                    ] },
+                new Section { Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 1400,
+                    Objects = [new FieldObject { Name = "OfficeBlock", FieldName = "Office", Bounds = new(225, 60, 3630, 240) }] }
+            ]
+        };
+
+        var doc = XDocument.Parse(new RdlConverter().Convert(report));
+        var block = doc.Descendants(Rdl + "Textbox").Single(t => ((string?)t.Element(Rdl + "Value"))?.Contains("Fields!Office.Value") == true);
+
+        Assert.That(block.Ancestors(Rdl + "Rectangle"), Is.Not.Empty);
+        Assert.That((string?)block.Element(Rdl + "Width"), Is.EqualTo("181.5pt"));
+    }
+
     // A statement printed from its group footers, its details suppressed: an underlaid
     // footer holding two crests, and three footers drawn over it, each a block of lines
     // laid out across the page. The hidden detail column starts 4,000 twips in.

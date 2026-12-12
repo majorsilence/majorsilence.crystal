@@ -2068,7 +2068,8 @@ public sealed class RdlConverter
                         p.k >= ghFreeColumns.Count
                         || StartsInLeadColumn(p.o, columnStarts, leadCols)
                         || ColumnIndexForLeft(p.o.Bounds.Left, columnStarts) != ghFreeColumns[p.k]
-                        || ColumnIndexForLeft(p.o.Bounds.Left + Math.Max(0, p.o.Bounds.Width - 1), columnStarts) != ghFreeColumns[p.k]);
+                        || ColumnIndexForLeft(p.o.Bounds.Left + Math.Max(0, p.o.Bounds.Width - 1), columnStarts) != ghFreeColumns[p.k]
+                        || WiderThanItsCell(p.o, ghFreeColumns[p.k], columnStarts, colWidths));
 
                     w.WriteStartElement("Header", RdlNs);
                     w.WriteElementString("RepeatOnNewPage", RdlNs, ghSection.RepeatGroupHeader ? "true" : "false");
@@ -2215,7 +2216,8 @@ public sealed class RdlConverter
                         p.k >= gfFreeColumns.Count
                         || StartsInLeadColumn(p.o, columnStarts, leadCols)
                         || ColumnIndexForLeft(p.o.Bounds.Left, columnStarts) != gfFreeColumns[p.k]
-                        || ColumnIndexForLeft(p.o.Bounds.Left + Math.Max(0, p.o.Bounds.Width - 1), columnStarts) != gfFreeColumns[p.k]);
+                        || ColumnIndexForLeft(p.o.Bounds.Left + Math.Max(0, p.o.Bounds.Width - 1), columnStarts) != gfFreeColumns[p.k]
+                        || WiderThanItsCell(p.o, gfFreeColumns[p.k], columnStarts, colWidths));
 
                     // So is a footer whose total stands clear of the column it totals: Crystal
                     // prints it where it is placed, and a subtotal drawn under the names, left
@@ -3931,6 +3933,14 @@ public sealed class RdlConverter
     /// </summary>
     private static bool StartsInLeadColumn(ReportObject obj, List<int>? columnStarts, int leadCols) =>
         leadCols > 0 && columnStarts is { Count: > 0 } && obj.Bounds.Left < columnStarts[0];
+
+    // Where the details' positions can't be read (their objects overlap or share a left edge,
+    // so columnStarts is empty), a band's object can't be matched to a column by where it
+    // stands. One wider than the cell it would fill is out of place all the same: Crystal
+    // prints it across its own width, and in the cell it was cut short or, centred, set a
+    // column's width or more to the left of where Crystal centres it.
+    private static bool WiderThanItsCell(ReportObject obj, int column, List<int> columnStarts, List<int> colWidths) =>
+        columnStarts.Count == 0 && column < colWidths.Count && obj.Bounds.Width > colWidths[column];
 
     // cellWidthTwips is the width of the column the cell is in, where the caller knows it.
     private bool TryWriteQueuedObjectCell(XmlWriter w, Queue<ReportObject> extras, ReportDefinition report,

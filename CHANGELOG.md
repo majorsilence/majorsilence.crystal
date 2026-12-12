@@ -7,6 +7,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A band's object wider than the table cell it would fill prints where it is placed, as
+  Crystal prints it.** Where the details' objects overlap or share a left edge, as in
+  details set on two lines, a group band's objects can't be matched to columns by where
+  they stand, and each went into the next free cell in turn: a receipt's address block,
+  centred across its own width, was set in the first cell, under half as wide, and centred
+  there, an inch left of Crystal's. One wider than its cell now sends the band to free-form
+  placement, where every object keeps its own position.
+
 - **A group footer's total that nothing resets runs on from group to group, as Crystal
   prints it.** A Shared number added to in the details and shown in each group's footer,
   with no formula that resets it, starts at 0 and carries into the next group, so Crystal
