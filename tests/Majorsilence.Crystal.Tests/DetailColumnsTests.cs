@@ -102,6 +102,24 @@ public class DetailColumnsTests
         });
     }
 
+    // Crystal starts each column of details level with the first, below the report header
+    // and anything else above the details on the page, not at the top of the page.
+    [Test]
+    public void DownThenAcross_StartsEveryColumnLevelWithTheFirst()
+    {
+        var custom = Converted(Labels(downThenAcross: true)).Root!.Element(Rdl + "Custom")!;
+
+        Assert.That(custom.Element(Rdl + "ColumnsStartLevel")?.Value, Is.EqualTo("true"));
+    }
+
+    [Test]
+    public void OneDetailToARow_AsksForNoColumnStart()
+    {
+        var custom = Converted(Labels(downThenAcross: false)).Root!.Element(Rdl + "Custom")!;
+
+        Assert.That(custom.Element(Rdl + "ColumnsStartLevel"), Is.Null);
+    }
+
     // Crystal prints a detail in its cell, a growing address running on to the foot of the
     // cell and cut there, rather than growing the cell.
     [Test]

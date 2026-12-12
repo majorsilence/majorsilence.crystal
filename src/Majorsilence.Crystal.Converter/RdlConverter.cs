@@ -439,6 +439,12 @@ public sealed class RdlConverter
         // much to the left of ours, a line's drift growing with its pairs.
         w.WriteStartElement("Custom", RdlNs);
         w.WriteElementString("Kerning", RdlNs, "true");
+        // Details in columns start every column level with the first, under the report header
+        // and anything else above the details on the page. A column of the body starts at the
+        // top of the page's body unless the report asks otherwise: a sheet of labels under empty
+        // report and page headers printed its second column their height above its first.
+        if (BodyColumns(report) is not null)
+            w.WriteElementString("ColumnsStartLevel", RdlNs, "true");
         w.WriteEndElement();
 
         WritePage(w, report.Page, BodyColumns(report));

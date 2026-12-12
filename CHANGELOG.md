@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Details in columns, Down then Across, start every column level with the first, as Crystal
+  prints them.** The body's later columns started at the top of the page's body, so on the
+  first page of a sheet of labels the second column started above the first, by the height
+  of the report and page headers over the details. The report now asks the engine
+  (`<Custom><ColumnsStartLevel>`) to start each column where the first column's details start
+  on the page; an engine that does not read it prints as before.
+
 - **A band's object wider than the table cell it would fill prints where it is placed, as
   Crystal prints it.** Where the details' objects overlap or share a left edge, as in
   details set on two lines, a group band's objects can't be matched to columns by where
