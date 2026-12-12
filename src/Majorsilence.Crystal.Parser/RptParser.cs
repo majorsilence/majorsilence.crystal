@@ -1980,6 +1980,9 @@ public sealed partial class RptParser
                     : areaHooks is not null && areaHooks.TryGetValue(entry, out var area) ? area
                     : null;
                 section.SuppressFormulaHook      = SuppressHook(hooks.TryGetValue(0, out var ownSuppress) ? ownSuppress : null, Hook(0), sup, areaHidden);
+                section.AreaSuppressFormulaHook  = !areaHidden && hooks.TryGetValue(0, out var sectionSuppress)
+                    && areaHooks is not null && areaHooks.TryGetValue(0, out var areaSuppress) && areaSuppress != sectionSuppress
+                    ? areaSuppress : null;
                 section.NewPageBeforeFormulaHook = Hook(2);
                 section.NewPageAfterFormulaHook  = Hook(3);
                 section.BackColorFormulaHook     = Hook(9);
@@ -4404,6 +4407,30 @@ public sealed partial class RptParser
         bool areaHidden) =>
         areaHidden || ownHook is null && suppressed ? null : sectionHook;
 
+    // A section with a suppress formula of its own, in an area with one too, prints only where
+    // neither is true: the area's formula takes every section of the area out together, as it
+    // does those without a formula. An invoice's footer area, suppressed by "not OnLastRecord",
+    // holds a section per rate whose own formula hides it when the rate is blank; Crystal prints
+    // the rates under the last invoice only, where they printed under every one. The two are
+    // joined as one Crystal-syntax expression; a formula of statements (";"), or one in Basic
+    // syntax, cannot be, and keeps the section's own alone as before.
+    internal static string? EitherSuppresses(string? own, string? area)
+    {
+        if (own is null || area is null || IsCommentsOnly(own) || IsCommentsOnly(area)
+            || !IsOneExpression(own) || !IsOneExpression(area))
+            return own;
+        return $"({area}\r\n) or ({own}\r\n)";
+    }
+
+    private static bool IsOneExpression(string formula)
+    {
+        string code = System.Text.RegularExpressions.Regex.Replace(formula, @"//[^\r\n]*|""[^""]*""|'[^'\r\n]*'", "");
+        return !code.Contains(';') && !code.Contains(":=")
+            && !System.Text.RegularExpressions.Regex.IsMatch(code,
+                @"\bformula\s*=|^\s*(dim|shared|global|local|whileprintingrecords|whilereadingrecords)\b|\bend\s+if\b",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline);
+    }
+
     // The name of the suppress formula a section takes, given its properties record and its
     // area's, as ParseArea and ParseSection read them.
     internal static string? SectionSuppressFormulaName(TslvRecord sectionProps, TslvRecord areaProps)
@@ -4921,6 +4948,8 @@ public sealed partial class RptParser
         public bool RepeatGroupHeader { get; set; }
         public string Name { get; set; } = string.Empty;
         public FormulaHook? SuppressFormulaHook { get; set; }
+        // The area's suppress formula, where the section has one of its own as well.
+        public FormulaHook? AreaSuppressFormulaHook { get; set; }
         public FormulaHook? NewPageBeforeFormulaHook { get; set; }
         public FormulaHook? NewPageAfterFormulaHook { get; set; }
         public FormulaHook? BackColorFormulaHook { get; set; }
@@ -4949,7 +4978,8 @@ public sealed partial class RptParser
             KeepTogether = KeepTogether,
             SuppressBlank = SuppressBlank,
             RepeatGroupHeader = RepeatGroupHeader,
-            SuppressFormula = ResolveFormulaText(SuppressFormulaHook, formulaTexts, formulasByOrdinal),
+            SuppressFormula = EitherSuppresses(ResolveFormulaText(SuppressFormulaHook, formulaTexts, formulasByOrdinal),
+                ResolveFormulaText(AreaSuppressFormulaHook, formulaTexts, formulasByOrdinal)),
             NewPageBeforeFormula = ResolveFormulaText(NewPageBeforeFormulaHook, formulaTexts, formulasByOrdinal),
             NewPageAfterFormula = ResolveFormulaText(NewPageAfterFormulaHook, formulaTexts, formulasByOrdinal),
             BackColorFormula = ResolveFormulaText(BackColorFormulaHook, formulaTexts, formulasByOrdinal),

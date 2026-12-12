@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A section with a suppress formula of its own, in an area with one too, prints only where
+  neither formula is true, as Crystal prints it.** The section's formula replaced the area's:
+  an invoice's footer area, suppressed by "not OnLastRecord", holds a section per rate that
+  hides itself when the rate is blank, and those sections printed under every invoice, where
+  Crystal prints them under the last only. The two are now joined; a formula of statements,
+  or one in Basic syntax, still keeps the section's own alone.
+
 - **A group header section's own New Page Before or After starts a page between it and the
   next section of the header, as Crystal breaks.** The break was written as the group's,
   between groups, which Crystal never makes before the first: an invoice whose header is a

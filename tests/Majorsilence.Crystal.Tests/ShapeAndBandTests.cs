@@ -469,6 +469,39 @@ public class ShapeAndBandTests
         Assert.That(RptParser.SectionSuppressFormulaName(sectionProps, areaProps), Is.EqualTo(expected));
     }
 
+    // A section with a suppress formula of its own, in an area with one too, prints only where
+    // neither is true: an invoice footer area's "not OnLastRecord" takes out every section of
+    // it, the ones that hide a blank rate by their own formula included.
+    [Test]
+    public void ASectionsOwnSuppressFormula_IsJoinedToItsAreas()
+    {
+        string? both = RptParser.EitherSuppresses("{?Rate1} = ''", "not OnLastRecord");
+        var report = new ReportDefinition
+        {
+            Fields = [new Majorsilence.Crystal.Model.Fields.ParameterField { Name = "Rate1", DataType = "String" }],
+            Sections = [new Section { Type = SectionType.Details, HeightTwips = 240, SuppressFormula = both,
+                Objects = [new TextObject { Name = "Rate", Text = "Rate", Bounds = new(0, 0, 1440, 240) }] }],
+        };
+        string hidden = XDocument.Parse(new RdlConverter().Convert(report)).Descendants(Rdl + "Hidden").First().Value;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(both, Is.EqualTo("(not OnLastRecord\r\n) or ({?Rate1} = ''\r\n)"));
+            Assert.That(hidden, Does.Contain("Parameters!Rate1.Value").And.Contain("CountRows"));
+        });
+    }
+
+    // Only expressions are joined: a formula of statements, one in Basic syntax, or one that is
+    // only a comment keeps the section's own formula alone.
+    [TestCase("WhilePrintingRecords; {?Rate1} = ''", "not OnLastRecord")]
+    [TestCase("formula = {?Rate1} = \"\"", "not OnLastRecord")]
+    [TestCase("{?Rate1} = ''", "// not OnLastRecord")]
+    [TestCase("{?Rate1} = ''", null)]
+    public void ASectionsOwnSuppressFormula_StaysAloneWhereItCannotBeJoined(string own, string? area)
+    {
+        Assert.That(RptParser.EitherSuppresses(own, area), Is.EqualTo(own));
+    }
+
     // Print at Bottom of Page is the Int16 at 19..20 of the flags, for a section in a
     // section's record and for an area as a whole in the area's.
     [Test]
