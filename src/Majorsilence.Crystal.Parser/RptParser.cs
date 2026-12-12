@@ -3533,13 +3533,23 @@ public sealed partial class RptParser
 
         return new Model.Objects.ObjectFormat
         {
-            FontName  = fontName,
+            FontName  = PrintedFace(fontName),
             FontSize  = fontSize > 0 ? fontSize : null,
             Bold      = bold,
             Italic    = italic,
             Underline = underline,
         };
     }
+
+    // A printer's own device font, "Device Font 10cpi" and the like, has no outline on any
+    // other machine, and Windows draws text set in it in the fixed-pitch face it matches
+    // instead: Crystal prints a receipt set in "Device Font 10cpi" in Courier New, at the
+    // object's point size. The name says it is fixed pitch, ten characters to the inch.
+    internal static string? PrintedFace(string? fontName) =>
+        fontName is not null && System.Text.RegularExpressions.Regex.IsMatch(fontName, @"^Device Font \d+(\.\d+)?cpi$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            ? "Courier New"
+            : fontName;
 
     // tag-257 (FontColourProperties) wraps a tag-256 child with 4 bytes: flag, B, G, R.
     // Byte 0 = 0 means a colour is set. Returns "#RRGGBB" or null if default/black.

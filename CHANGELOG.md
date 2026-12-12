@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Text set in a printer's device font, "Device Font 10cpi" and the like, prints in Courier
+  New, as Crystal prints it.** A device font has no outline on any other machine, and the
+  engine drew the text in its default proportional face: a receipt's address block came out
+  in Arial, wider or narrower than Crystal's fixed-pitch lines.
+
 - **A section with a suppress formula of its own, in an area with one too, prints only where
   neither formula is true, as Crystal prints it.** The section's formula replaced the area's:
   an invoice's footer area, suppressed by "not OnLastRecord", holds a section per rate that

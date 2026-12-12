@@ -2242,4 +2242,17 @@ public class RptParserTests
             Assert.That(total, Is.EqualTo(3090), "guard: total objects parsed from the corpus");
         });
     }
+
+    // A printer's device font has no outline elsewhere; Windows draws text set in one of the
+    // fixed-pitch "Device Font Ncpi" faces in Courier New, and so does Crystal.
+    [TestCase("Device Font 10cpi", "Courier New")]
+    [TestCase("device font 12cpi", "Courier New")]
+    [TestCase("Device Font 16.67cpi", "Courier New")]
+    [TestCase("Arial", "Arial")]
+    [TestCase("Courier New", "Courier New")]
+    [TestCase(null, null)]
+    public void ADeviceFont_PrintsInCourierNew(string? name, string? printed)
+    {
+        Assert.That(RptParser.PrintedFace(name), Is.EqualTo(printed));
+    }
 }
