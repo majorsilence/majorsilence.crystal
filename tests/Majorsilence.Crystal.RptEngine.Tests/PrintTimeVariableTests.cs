@@ -355,4 +355,40 @@ public class PrintTimeVariableTests
             Is.EqualTo(new[] { "2.50", "5.00", "4.00", "4.00", "4.00", "8.00", "9.00", "9.50", "9.50" }),
             string.Join("|", printed));
     }
+    // A total in a Basic-syntax Shared variable that nothing resets: the details add each
+    // positive amount and every region's footer shows the variable. Crystal starts it at 0 and
+    // carries it from one region into the next, so each footer prints the total of the
+    // records so far, and a formula in the footer that reads it ("{@Show} * 2") reads that;
+    // before, with no reset to start each region, the footers printed nothing.
+    [Test]
+    public async Task ATotalNothingResets_RunsOnFromGroupToGroup()
+    {
+        var number = new ObjectFormat { FormatString = "0.00" };
+        var report = new ReportDefinition
+        {
+            ReportTitle = "Totals",
+            Fields = [
+                new DatabaseField { Name = "Region", ColumnName = "Region", TableName = "T", DataType = "String" },
+                new DatabaseField { Name = "Item", ColumnName = "Item", TableName = "T", DataType = "String" },
+                new DatabaseField { Name = "Amount", ColumnName = "Amount", TableName = "T", DataType = "Float64" },
+                Formula("Add", "Shared Total As Number\r\nif {T.Amount} > 0 then\r\n    Total = Total + {T.Amount}\r\nend if\r\nformula = Total", "Float64"),
+                Formula("Show", "Shared Total As Number\r\nformula = Total", "Float64"),
+                Formula("Twice", "{@Show} * 2", "Float64"),
+            ],
+            Groups = [new GroupDefinition { Level = 0, FieldName = "Region", TableName = "T" }],
+            Sections = [
+                new Section { Type = SectionType.GroupHeader, GroupLevel = 0, HeightTwips = 240, Objects = [
+                    new FieldObject { Name = "RegionName", FieldName = "Region", Bounds = new(0, 0, 1440, 240) }] },
+                new Section { Type = SectionType.Details, HeightTwips = 240, Suppress = true, Objects = [
+                    new FieldObject { Name = "AddField", FieldName = "@Add", Bounds = new(1500, 0, 1440, 240), Format = number }] },
+                new Section { Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 240, Objects = [
+                    new FieldObject { Name = "ShowField", FieldName = "@Show", Bounds = new(1500, 0, 1440, 240), Format = number },
+                    new FieldObject { Name = "TwiceField", FieldName = "@Twice", Bounds = new(3000, 0, 1440, 240), Format = number }] }]
+        };
+
+        var printed = await Printed(report);
+
+        // East adds 2.50; West adds 4.00, 1.00 and 0.50 on top of it.
+        Assert.That(printed, Is.EqualTo(new[] { "East", "2.50", "5.00", "West", "8.00", "16.00" }), string.Join("|", printed));
+    }
 }

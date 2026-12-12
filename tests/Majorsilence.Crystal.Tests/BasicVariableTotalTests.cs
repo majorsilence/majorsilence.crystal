@@ -91,4 +91,39 @@ public class BasicVariableTotalTests
         Assert.That(global, Is.EqualTo("=Fields!Kind_Total_3.Value"));
         Assert.That(early, Is.EqualTo("=Fields!Kind_Total_3.Value"));
     }
+    // Nothing resets the total, and each group's footer shows it: Crystal carries it from one
+    // group into the next, so the footer prints the running sum of what the records so far
+    // added. That holds in a subreport run once, from the main report's report footer; one
+    // run from a group's footer runs again for each group and carries the total from one run
+    // into the next, and is left alone.
+    [TestCase(null, "RunningValue")]
+    [TestCase(SectionType.ReportFooter, "RunningValue")]
+    [TestCase(SectionType.GroupFooter, "=Fields!Kind_Total_3.Value")]
+    public void AGroupTotalNothingResets_IsTheRunningSum(SectionType? placedIn, string expected)
+    {
+        var report = Summary("Shared Total As Number\r\nif trim({Pay.Kind}) = \"A\" then\r\n    Total = Total + {Pay.Amount}\r\nend if\r\nformula = Total\r\n");
+        report.Fields.RemoveAll(f => f.Name == "Kind Total 1");
+        report.Sections.First(s => s.Type == SectionType.GroupHeader).Objects.Clear();
+        var converter = new RdlConverter();
+        if (placedIn is SectionType section)
+        {
+            var root = new ReportDefinition
+            {
+                Groups = [new GroupDefinition { Level = 0, FieldName = "Unit", TableName = "Pay" }],
+                Sections = [new Section { Type = section, GroupLevel = 0, HeightTwips = 240, Objects = [
+                    new SubreportObject { Name = "Sub", SubreportName = "Sub", Report = report, Bounds = new(0, 0, 1440, 240) }] }]
+            };
+            converter = new RdlConverter { Root = root };
+        }
+
+        var doc = XDocument.Parse(converter.Convert(report));
+        var ns = doc.Root!.Name.Namespace;
+        string? shown = doc.Descendants(ns + "Textbox").Select(t => (string?)t.Element(ns + "Value"))
+            .FirstOrDefault(v => v is not null && (v.Contains("RunningValue(") || v == "=Fields!Kind_Total_3.Value"));
+
+        if (expected == "RunningValue")
+            Assert.That(shown, Does.Match(@"^=\(*RunningValue\(IIf\(.*Fields!Kind\.Value.*""A"".*Fields!Amount\.Value.*, 0\), Sum, Nothing\)\)*$"));
+        else
+            Assert.That(shown, Is.EqualTo(expected));
+    }
 }

@@ -938,7 +938,7 @@ public sealed class RdlConverter
                          // The variables stand in as placeholder fields until they are replaced.
                          if (ReferencesUnknownField(PrintTimeVariables.WithoutPlaceholders(e), dataSetFieldNames)) return null;
                          return CoerceStringFieldsForBoolean(CoerceStringFieldsForArithmetic(e, stringFieldNames), stringFieldNames);
-                     }))
+                     }, Root))
                 _footerFormulaExpressions[SanitizeName(name)] = footerExpr;
             foreach (var f in runningTotals)
             {

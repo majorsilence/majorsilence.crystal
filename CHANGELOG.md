@@ -7,6 +7,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A group footer's total that nothing resets runs on from group to group, as Crystal
+  prints it.** A Shared number added to in the details and shown in each group's footer,
+  with no formula that resets it, starts at 0 and carries into the next group, so Crystal
+  prints the total of the records so far. The converter took such a total only with a reset
+  in the group's header, and the footers of a summary of totals printed nothing. Where the
+  report runs once (the main report, or a subreport placed in its report header or footer)
+  and nothing outside it writes the variable, the footer is now the running sum, and a
+  formula in the same footer that adds such totals up reads what they print.
+
 - **Text set in a printer's device font, "Device Font 10cpi" and the like, prints in Courier
   New, as Crystal prints it.** A device font has no outline on any other machine, and the
   engine drew the text in its default proportional face: a receipt's address block came out
