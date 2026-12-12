@@ -2780,10 +2780,13 @@ public sealed class RdlConverter
                 int padTop = height > 0 ? Math.Max(0, fo.Bounds.Top) : 0;
                 // In a cell of fixed height a field's lines run on to the foot of the cell.
                 int padBottom = height > 0 && !_detailCellsFixed ? Math.Max(0, height - padTop - fo.Bounds.Height) : 0;
+                // A field's own suppress formula hides it here as in the single-band row: amounts
+                // a parameter suppresses do not print on any line of the band.
                 WriteTableCell(w, value, fo.Format, colSpan: end - start,
                     inset: new CellInset(0, padRight, padTop, padBottom), boxHeightTwips: fo.Bounds.Height,
                     lineBreak: TableCellLineBreak(fo, report, spanWidth - padRight),
-                    oneLine: PrintsOnOneLine(fo, report), hidden: DetailDuplicateHidden(fo, value, report));
+                    oneLine: PrintsOnOneLine(fo, report),
+                    hidden: EitherHidden(DetailDuplicateHidden(fo, value, report), CellSuppressed(fo, report)));
                 col = end;
             }
             int dataCols = tableCols - leadCols;
@@ -7354,14 +7357,18 @@ public sealed class RdlConverter
     }
 
     /// <summary>
-    /// Suppress Blank Section on a section of text fields alone, as a Hidden expression: true
-    /// where every field prints nothing. Crystal leaves such a section out, its height with
-    /// it, on the records where it is blank: a page header of three title formulas that print
-    /// empty put two budget reports' pages 0.68in below Crystal's, and a summary's empty group
-    /// headers a gap above every group. Null for a section with anything else in it - text, a
-    /// line, a picture, a number, which prints 0 when it is nothing - or with a suppress
-    /// formula of its own or of an object's; those are left as they were. A section written
-    /// free-form in the body, a report header, is not decided by this.
+    /// Suppress Blank Section on a section of fields, as a Hidden expression: true where every
+    /// field prints nothing. Crystal leaves such a section out, its height with it, on the
+    /// records where it is blank: a page header of three title formulas that print empty put
+    /// two budget reports' pages 0.68in below Crystal's, and a summary's empty group headers a
+    /// gap above every group. A field prints nothing where it is text and empty, where its own
+    /// suppress formula is true, and in the details where Suppress If Duplicated hides it: a
+    /// details line of names that repeat and amounts a parameter suppresses prints on a
+    /// group's first record alone, and takes no room on the others. Null for a section with
+    /// anything else in it - text, a line, a picture, a number nothing hides, which prints 0
+    /// when it is nothing - or with a suppress formula of its own or one that does not
+    /// translate; those are left as they were. A section written free-form in the body, a
+    /// report header, is not decided by this.
     /// </summary>
     private string? BlankSectionHidden(Section section, ReportDefinition report)
     {
@@ -7375,13 +7382,24 @@ public sealed class RdlConverter
         {
             if (obj.SuppressOverride == true && obj.SuppressFormula is null)
                 continue;   // never prints
-            if (obj is not FieldObject { SummaryFunction: null } field || obj.SuppressFormula is not null
-                || !PrintsText(field, report))
+            if (obj is not FieldObject { SummaryFunction: null } field)
+                return null;
+            string? suppressed = obj.SuppressFormula is null ? null : CellSuppressed(obj, report);
+            if (obj.SuppressFormula is not null && suppressed is not ['=', ..])
                 return null;
             string value = PlacedFieldValue(field, report, knownFields, noGroups, parameterMap);
             if (!value.StartsWith('='))
                 return null;
-            tests.Add($"(IsNothing({value[1..]}) OrElse CStr({value[1..]}) = \"\")");
+            var hides = new List<string>();
+            if (suppressed is not null)
+                hides.Add($"({suppressed[1..]})");
+            if (SuppressedIfDuplicated(obj, section) && DuplicateHiddenExpression(value, report) is { } duplicate)
+                hides.Add($"({duplicate[1..]})");
+            if (PrintsText(field, report))
+                hides.Add($"(IsNothing({value[1..]}) OrElse CStr({value[1..]}) = \"\")");
+            if (hides.Count == 0)
+                return null;
+            tests.Add(hides.Count == 1 ? hides[0] : $"({string.Join(" OrElse ", hides)})");
         }
         return tests.Count == 0 ? null : "=" + string.Join(" AndAlso ", tests);
     }

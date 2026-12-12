@@ -7,6 +7,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A field suppressed by its own formula in a report with several Details sections is left
+  out, and a blank Details section with it, as Crystal prints them.** Each Details section
+  is a row of the table, and its cells ignored their fields' suppress formulas, so amounts a
+  parameter suppresses printed on every record. Suppress Blank Section also took a section
+  as blank only when all its fields were empty text: a line of names set to Suppress If
+  Duplicated, beside amounts suppressed by formula, took its height on every record where
+  Crystal prints it on a group's first record alone. A field now counts as printing nothing
+  where its suppress formula or, in the details, Suppress If Duplicated hides it.
+
 - **New Page After N Visible Records breaks across groups whose headers print, as Crystal
   breaks it.** Crystal counts the records across group boundaries and, where the record
   after every Nth opens a group, starts the new page with that group's header. The converter

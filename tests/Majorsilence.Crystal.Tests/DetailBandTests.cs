@@ -140,6 +140,69 @@ public class DetailBandTests
         });
     }
 
+    // A field's own suppress formula hides its cell in a band's row, as it does in the row of
+    // a report with one Details section: amounts a parameter suppresses print on no line.
+    [Test]
+    public void ABandsFieldWithASuppressFormula_IsHiddenInItsCell()
+    {
+        var report = TwoBands();
+        var amount = report.Sections[0].Objects.OfType<FieldObject>().Single(f => f.FieldName == "Amount");
+        amount.SuppressFormula = "{T.Code} = 'X'";
+        var (doc, ns) = Convert(report);
+        var cell = DetailRows(doc, ns)[0].Descendants(ns + "Textbox")
+            .Single(t => t.Element(ns + "Value")?.Value == "=Fields!Amount.Value");
+
+        Assert.That(cell.Element(ns + "Visibility")?.Element(ns + "Hidden")?.Value,
+            Does.Contain("Fields!Code.Value"));
+    }
+
+    // Suppress Blank Section on a band of names that Suppress If Duplicated hides and an
+    // amount its own formula hides: Crystal prints the band on a group's first record alone,
+    // and takes no room for it on the others.
+    [Test]
+    public void ABlankBand_CountsFieldsItsOwnSuppressionsHide()
+    {
+        var report = TwoBands();
+        var dup = new ObjectFormat { SuppressIfDuplicated = true };
+        report.Sections[0] = new Section
+        {
+            Type = SectionType.Details, HeightTwips = 300, SuppressBlank = true, Objects =
+            [
+                new FieldObject { FieldName = "Code", Bounds = new(1000, 20, 1200, 240), Format = dup },
+                new FieldObject { FieldName = "Name", Bounds = new(2500, 20, 2000, 240), Format = dup },
+                new FieldObject { FieldName = "Amount", Bounds = new(5000, 20, 1000, 240), SuppressFormula = "{T.Code} = 'X'" },
+            ]
+        };
+        var (doc, ns) = Convert(report);
+        string? hidden = DetailRows(doc, ns)[0].Element(ns + "Visibility")?.Element(ns + "Hidden")?.Value;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(hidden, Is.Not.Null, "a band whose every field can be hidden is left out where they all are");
+            Assert.That(hidden, Does.Contain("Previous(Fields!Code.Value").And.Contain("Previous(Fields!Name.Value"));
+            Assert.That(hidden, Does.Contain("= \"X\""), "the amount's own formula");
+        });
+    }
+
+    // A number nothing hides prints 0 when it is nothing, so the band is never blank.
+    [Test]
+    public void ABlankBand_WithANumberNothingHides_IsLeftToPrint()
+    {
+        var report = TwoBands();
+        report.Sections[0] = new Section
+        {
+            Type = SectionType.Details, HeightTwips = 300, SuppressBlank = true, Objects =
+            [
+                new FieldObject { FieldName = "Code", Bounds = new(1000, 20, 1200, 240),
+                    Format = new ObjectFormat { SuppressIfDuplicated = true } },
+                Field("Amount", 5000, 1000),
+            ]
+        };
+        var (doc, ns) = Convert(report);
+
+        Assert.That(DetailRows(doc, ns)[0].Element(ns + "Visibility"), Is.Null);
+    }
+
     // A band suppressed outright used to hide the whole flattened row, every band with it.
     [Test]
     public void ABandSuppressedOutright_IsLeftOut_AndHidesNothingElse()
