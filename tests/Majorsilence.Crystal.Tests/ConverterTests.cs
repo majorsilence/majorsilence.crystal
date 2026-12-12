@@ -6390,6 +6390,34 @@ public class ConverterTests
         (string?)doc.Descendants(RdlNs2005 + "Field").SingleOrDefault(f => (string?)f.Attribute("Name") == name)
             ?.Element(RdlNs2005 + "Value");
 
+    // A formula whose body is all comments is null to Crystal. With Convert Other NULL Values
+    // to Default on, a number formula's null is 0 and prints 0.00; a string formula's stays
+    // empty. With the option off the number prints nothing.
+    [TestCase(true, "=0")]
+    [TestCase(false, "=\"\"")]
+    public void ANumberFormulaWithNoCode_IsZeroWhereOtherNullsConvert(bool convertOtherNulls, string expected)
+    {
+        var report = new ReportDefinition
+        {
+            ConvertOtherNulls = convertOtherNulls,
+            Fields = [
+                new DatabaseField { Name = "Step", ColumnName = "Step", TableName = "T", DataType = "Float64" },
+                new FormulaField { Name = "Change", FormulaText = "//{T.Step} - 1", ResultType = "Float64" },
+                new FormulaField { Name = "Note", FormulaText = "//'none'", ResultType = "String" }],
+            Sections = [new Section { Type = SectionType.Details, HeightTwips = 240, Objects = [
+                new FieldObject { Name = "ChangeField", FieldName = "@Change", Bounds = new(0, 0, 1440, 240) },
+                new FieldObject { Name = "NoteField", FieldName = "@Note", Bounds = new(1440, 0, 1440, 240) }] }]
+        };
+
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(FieldValue(doc, "Change"), Is.EqualTo(expected));
+            Assert.That(FieldValue(doc, "Note"), Is.EqualTo("=\"\""));
+        });
+    }
+
     // Crystal's ToText of a number prints two decimals and grouped thousands, where VB's
     // CStr prints "50"; of a string column it is the string, left alone.
     [Test]

@@ -1074,6 +1074,13 @@ public sealed class RdlConverter
                 // equally unknown either way, but the arithmetic stays well-typed.
                 if (expr == "=\"\"" && numericFormulaNames.Contains(safeName))
                     expr = "=0";
+                // A formula with no code in it, its body commented out, is null to Crystal, and
+                // Convert Other NULL Values to Default makes a number formula's null 0: the
+                // runtime prints 0.00 for it on every record, where the empty string printed
+                // nothing. With the option off it prints nothing, as the empty string does.
+                if (expr == "=\"\"" && report.ConvertOtherNulls && f.ResultType is ("Float64" or "Currency")
+                    && HoldsNoCode(f.FormulaText))
+                    expr = "=0";
                 expr = CoerceStringFieldsForArithmetic(expr, stringFieldNames);
                 expr = CoerceStringFieldsForBoolean(expr, stringFieldNames);
                 formulaValues.Add((f, safeName, expr));
@@ -7663,6 +7670,11 @@ public sealed class RdlConverter
         "Integer" or "Int16" or "Int32" or "Int64" => true,
         _ => false
     };
+
+    // A formula body of nothing but blanks and // comments.
+    private static bool HoldsNoCode(string? formula) =>
+        (formula ?? string.Empty).Split('\n').All(line =>
+            line.Trim() is var t && (t.Length == 0 || t.StartsWith("//", StringComparison.Ordinal)));
 
     /// <summary>
     /// A twip measurement, in points, exactly.

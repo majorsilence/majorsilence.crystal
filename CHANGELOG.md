@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A number formula whose body is all comments prints 0 where Convert Other NULL Values to
+  Default is on, as Crystal prints it.** Such a formula is null, and the option makes a number's
+  null 0, so the runtime prints 0.00 on every record. It was written as an empty string and
+  printed nothing; with the option off it still does, as Crystal does.
+
 - **A field suppressed by its own formula in a report with several Details sections is left
   out, and a blank Details section with it, as Crystal prints them.** Each Details section
   is a row of the table, and its cells ignored their fields' suppress formulas, so amounts a
