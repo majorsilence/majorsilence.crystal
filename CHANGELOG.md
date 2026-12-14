@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A database field and a formula of the same name in the details each keep their own
+  format.** The column for `{T.Rate}` took the format of the `{@Rate}` object beside it, so a
+  rate printed with five decimals in Crystal printed as a bare number.
+
 - **An address built in a Shared variable whose reset is placed nowhere prints, as Crystal
   prints it.** A formula that empties the variable ("Addr = """) but sits in no section and
   is used by no other formula never runs in Crystal, so the formula building the address is

@@ -2562,13 +2562,16 @@ public sealed class RdlConverter
                 WriteTableCell(w, string.Empty);
             for (int ci = 0; ci < columns.Count; ci++)
             {
-                var fo = detailFieldObjects.FirstOrDefault(f =>
-                    string.Equals(NormalizeFieldName(f.FieldName), columns[ci], StringComparison.OrdinalIgnoreCase))
-                    ?? (ci < detailFieldObjects.Count ? detailFieldObjects[ci] : null);
-                // The column's own object, where a formula of the same name is placed too.
+                // The column's own object first: a database field and a formula of the same
+                // name ({T.Rate} and {@Rate}) are two columns, and the first found by name alone
+                // gave both columns the formula's format, so the field lost its own decimals.
                 var own = ci < detailFieldObjects.Count
                     && string.Equals(NormalizeFieldName(detailFieldObjects[ci].FieldName), columns[ci], StringComparison.OrdinalIgnoreCase)
-                    ? detailFieldObjects[ci] : fo;
+                    ? detailFieldObjects[ci] : null;
+                var fo = own ?? detailFieldObjects.FirstOrDefault(f =>
+                    string.Equals(NormalizeFieldName(f.FieldName), columns[ci], StringComparison.OrdinalIgnoreCase))
+                    ?? (ci < detailFieldObjects.Count ? detailFieldObjects[ci] : null);
+                own ??= fo;
                 if (dataSetFieldsByName.TryGetValue(columns[ci], out string? realColumnName) && own is not null
                     && string.Equals(NormalizeFieldName(own.FieldName), columns[ci], StringComparison.OrdinalIgnoreCase))
                     realColumnName = ColumnRead(own.FieldName, realColumnName);

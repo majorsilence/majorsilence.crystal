@@ -635,6 +635,40 @@ public class ConverterTests
         ]
     };
 
+    // A database field and a formula of the same name, side by side in the details: each
+    // column takes its own object's format. The column for {T.Rate} used to find the {@rate}
+    // object first by name, and printed with the formula's (none) instead of its five decimals.
+    [Test]
+    public void RdlConverter_DetailFieldAndFormulaOfTheSameName_EachKeepTheirOwnFormat()
+    {
+        var report = new ReportDefinition
+        {
+            ReportTitle = "Same Names",
+            Fields =
+            [
+                new DatabaseField { Name = "Rate", ColumnName = "Rate", TableName = "T", DataType = "Float64" },
+                new FormulaField { Name = "rate", FormulaText = "totext({T.Rate}, 2)", ResultType = "String" }
+            ],
+            Sections =
+            [
+                new Section { Type = SectionType.Details, HeightTwips = 240,
+                    Objects =
+                    [
+                        new FieldObject { Name = "FormulaRate", FieldName = "@rate", Bounds = new(0, 0, 1440, 240),
+                            Format = new ObjectFormat() },
+                        new FieldObject { Name = "FieldRate", FieldName = "Rate", Bounds = new(2880, 0, 1440, 240),
+                            Format = new ObjectFormat { FormatString = "#,##0.00000" } }
+                    ] }
+            ]
+        };
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report));
+        var ns = doc.Root!.Name.Namespace;
+        var cells = doc.Descendants(ns + "Details").First().Descendants(ns + "Textbox").ToList();
+        var formats = cells.Select(t => t.Element(ns + "Style")?.Element(ns + "Format")?.Value).ToList();
+
+        Assert.That(formats, Is.EqualTo(new string?[] { null, "#,##0.00000" }));
+    }
+
     [Test]
     public void RdlConverter_SeparatorCulture_IsNotDeclaredForTheWholeReport()
     {
