@@ -7,6 +7,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A report asking its printer for a custom sheet larger than Legal prints on Legal, as
+  Crystal prints it.** A custom size in the printer settings is a request to the printer,
+  which feeds no more than its largest sheet; Crystal lays the report out on the sheet it
+  gets and cuts what lies beyond its edge. A budget comparison asking for a 19 by 8.5 inch
+  landscape sheet was printed on a page 19 inches wide, every column in a different place
+  on the page from Crystal's 14-inch one. A custom size is now held to Legal, 8.5 by 14
+  inches; a named paper and a page the report keeps as its own are not.
+
 - **A group header's sections print one by one across a page break, as Crystal prints
   them.** Crystal prints each section of a group header where it fits and moves only the
   first that does not fit to the next page, so a run of notices starts the next notice's

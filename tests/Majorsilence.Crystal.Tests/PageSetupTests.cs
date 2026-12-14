@@ -107,6 +107,23 @@ public class PageSetupTests
         Assert.That(page, Is.EqualTo((5669, 8504, false)));
     }
 
+    // A custom size is asked of the printer, which feeds nothing larger than Legal: a report
+    // asking for a 19 by 8.5 inch landscape sheet prints on Legal landscape, 14 by 8.5.
+    // A named paper larger than Legal is not held to it.
+    [Test]
+    public void ACustomSizeLargerThanLegal_PrintsOnLegal()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(RptParser.ResolvePage(PageSetup(15840, 12240, ownPage: false),
+                    PrinterSettings(Orientation | PaperCode | Length | Width, Landscape, 0, 4826, 2159)),
+                Is.EqualTo((20160, 12240, false)));
+            Assert.That(RptParser.ResolvePage(PageSetup(15840, 12240, ownPage: false),
+                    PrinterSettings(Orientation | PaperCode, Landscape, 8)),
+                Is.EqualTo((23811, 16838, false)), "A3 landscape");
+        });
+    }
+
     // Settings that name no paper this can size leave the report on its printer's paper,
     // the stored page kept as the best guess; an orientation still turns it, as Crystal
     // turns the printer's paper.

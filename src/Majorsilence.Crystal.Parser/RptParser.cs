@@ -869,7 +869,7 @@ public sealed partial class RptParser
         int? width = Next(0x8);
 
         (int, int)? paper = length > 0 && width > 0
-            ? (TenthsOfMmToTwips(width.Value), TenthsOfMmToTwips(length.Value))
+            ? (TenthsOfMmToTwips(Math.Min(width.Value, LargestSheetWidth)), TenthsOfMmToTwips(Math.Min(length.Value, LargestSheetLength)))
             : paperCode is int code ? PaperSizeTwips(code) : null;
         bool? landscape = orientation switch { 1 => false, 2 => true, _ => null };
         return (paper, landscape);
@@ -898,6 +898,14 @@ public sealed partial class RptParser
     }
 
     private static int TenthsOfMmToTwips(int tenths) => (int)Math.Round(tenths * 1440 / 254.0);
+
+    // The largest sheet the printer takes, in tenths of a millimetre: Legal, 8.5 by 14 inches,
+    // the most an office printer feeds. A custom size in the printer settings is a request to
+    // the printer, which gives no more than it can feed, and Crystal lays the report out on
+    // the sheet it gets: a report asking for a 19 by 8.5 inch landscape sheet prints on Legal
+    // landscape, 14 by 8.5, and the columns set beyond 14 inches are cut at the page's edge.
+    // A named paper is not held to it, nor a page the template keeps as its own (record 398).
+    private const int LargestSheetWidth = 2159, LargestSheetLength = 3556;
 
     // Portrait width and height, in twips, of the paper codes the corpora use.
     private static (int, int)? PaperSizeTwips(int code) => code switch
