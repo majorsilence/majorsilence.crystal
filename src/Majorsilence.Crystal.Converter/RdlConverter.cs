@@ -3673,6 +3673,12 @@ public sealed class RdlConverter
     // line and the slip after them starts the next page when there is no room for it. The
     // engine moves a footer's rows to the next page together, and the notes went with the slip.
     //
+    // KeepGroupHeaderRowsTogether is false on a table with groups, for the same reason: a
+    // group header of several sections is several rows, and Crystal prints the first where
+    // it fits and moves only the section that does not fit. A run of notices prints the next
+    // notice's stub at the foot of the page and its body on the next; the engine moved the
+    // whole header to the next page and left the foot of the page blank.
+    //
     // An engine that does not know an element ignores it.
     private static void WriteTableCustom(XmlWriter w, int pageFooterRows, bool footersOnTheirOwn, bool detailRowsApart)
     {
@@ -3681,7 +3687,10 @@ public sealed class RdlConverter
         if (pageFooterRows > 0)
             w.WriteElementString("FooterRowsAtBottomOfPage", RdlNs, pageFooterRows.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (footersOnTheirOwn)
+        {
             w.WriteElementString("KeepGroupFootersWithLastRow", RdlNs, "false");
+            w.WriteElementString("KeepGroupHeaderRowsTogether", RdlNs, "false");
+        }
         if (detailRowsApart)
             w.WriteElementString("KeepDetailRowsTogether", RdlNs, "false");
         w.WriteEndElement(); // Custom

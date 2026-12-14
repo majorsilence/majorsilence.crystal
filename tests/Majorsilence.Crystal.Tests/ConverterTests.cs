@@ -6072,6 +6072,9 @@ public class ConverterTests
 
         var table = doc.Descendants(ns + "Table").First();
         Assert.That(table.Element(ns + "Custom")?.Element(ns + "KeepGroupFootersWithLastRow")?.Value, Is.EqualTo("false"));
+        // A group header of several sections is placed section by section too: the first prints
+        // at the foot of the page when only the next one does not fit.
+        Assert.That(table.Element(ns + "Custom")?.Element(ns + "KeepGroupHeaderRowsTogether")?.Value, Is.EqualTo("false"));
     }
 
     // A page footer with its Suppress box ticked and a formula keeps its room at the foot of

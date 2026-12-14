@@ -7,6 +7,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A group header's sections print one by one across a page break, as Crystal prints
+  them.** Crystal prints each section of a group header where it fits and moves only the
+  first that does not fit to the next page, so a run of notices starts the next notice's
+  return stub at the foot of the page. Each section is a table row, and the engine moved all
+  of a group header's rows to the next page together, leaving the foot of the page blank.
+  Tables with groups now ask the engine (`<Custom><KeepGroupHeaderRowsTogether>`) to place
+  them row by row; an engine that does not read it prints as before.
+
 - **Details formatted with multiple columns, Across then Down, print side by side, a line of
   cells at a time, as Crystal prints them.** Across then Down had no RDL form, so each detail
   was printed one to a row down the left edge: a sheet of three-across labels filled only its
