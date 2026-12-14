@@ -11,7 +11,7 @@ namespace Majorsilence.Crystal.Tests;
 
 /// <summary>
 /// Details formatted with multiple columns, as on a sheet of mailing labels: record 108 holds
-/// the layout, and printed Down then Across the details fill the body's columns.
+/// the layout, and the details fill the body's columns, Down then Across or Across then Down.
 /// </summary>
 [TestFixture]
 public class DetailColumnsTests
@@ -66,12 +66,12 @@ public class DetailColumnsTests
             Is.False);
     }
 
-    private static ReportDefinition Labels(bool downThenAcross) => new()
+    private static ReportDefinition Labels(bool downThenAcross, int heightTwips = 2880) => new()
     {
         Page = new PageLayout { WidthTwips = 12240, HeightTwips = 15840, LeftMarginTwips = 225, RightMarginTwips = 225 },
         DetailColumns = new DetailColumns
         {
-            WidthTwips = 5760, HeightTwips = 2880, HorizontalGapTwips = 270, DownThenAcross = downThenAcross
+            WidthTwips = 5760, HeightTwips = heightTwips, HorizontalGapTwips = 270, DownThenAcross = downThenAcross
         },
         Fields = [new DatabaseField { Name = "Address", ColumnName = "Address", TableName = "Owners", DataType = "String" }],
         Sections =
@@ -113,7 +113,7 @@ public class DetailColumnsTests
     }
 
     [Test]
-    public void OneDetailToARow_AsksForNoColumnStart()
+    public void AcrossThenDown_AsksForNoColumnStart()
     {
         var custom = Converted(Labels(downThenAcross: false)).Root!.Element(Rdl + "Custom")!;
 
@@ -137,22 +137,50 @@ public class DetailColumnsTests
         });
     }
 
+    // Printed Across then Down, the details fill a line of the body's columns before stepping
+    // down, which the report asks of the engine as its column direction.
     [Test]
-    public void AcrossThenDown_IsLeftOneToARow()
+    public void AcrossThenDown_FillsTheBodysColumnsALineAtATime()
     {
         var rdl = Converted(Labels(downThenAcross: false));
-        var body = rdl.Root!.Element(Rdl + "Body")!;
+        var report = rdl.Root!;
+        var body = report.Element(Rdl + "Body")!;
 
         Assert.Multiple(() =>
         {
-            Assert.That(body.Element(Rdl + "Columns"), Is.Null);
-            Assert.That(rdl.Root!.Element(Rdl + "Width")?.Value, Is.EqualTo("589.5pt"));
+            Assert.That(body.Element(Rdl + "Columns")?.Value, Is.EqualTo("2"));
+            Assert.That(body.Element(Rdl + "ColumnSpacing")?.Value, Is.EqualTo("13.5pt"));
+            Assert.That(report.Element(Rdl + "Width")?.Value, Is.EqualTo("288pt"));
+            Assert.That(report.Element(Rdl + "Custom")?.Element(Rdl + "ColumnDirection")?.Value,
+                Is.EqualTo("AcrossThenDown"));
         });
     }
 
-    // Left one to a row, details printed Across then Down still step down by the cell's
-    // height, so each lands on its label rather than drifting up the sheet by what the
-    // section is short of the label.
+    // Across then Down with no cell height has no step down the page: Crystal prints the
+    // details one to a line across the page.
+    [Test]
+    public void AcrossThenDown_WithNoCellHeight_IsLeftOneToALine()
+    {
+        var rdl = Converted(Labels(downThenAcross: false, heightTwips: 0)).Root!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rdl.Element(Rdl + "Body")!.Element(Rdl + "Columns"), Is.Null);
+            Assert.That(rdl.Element(Rdl + "Width")?.Value, Is.EqualTo("589.5pt"));
+            Assert.That(rdl.Element(Rdl + "Custom")?.Element(Rdl + "ColumnDirection"), Is.Null);
+        });
+    }
+
+    [Test]
+    public void DownThenAcross_NamesNoColumnDirection()
+    {
+        var custom = Converted(Labels(downThenAcross: true)).Root!.Element(Rdl + "Custom");
+
+        Assert.That(custom?.Element(Rdl + "ColumnDirection"), Is.Null);
+    }
+
+    // Details printed Across then Down step down by the cell's height, so each lands on its
+    // label rather than drifting up the sheet by what the section is short of the label.
     [Test]
     public void AcrossThenDown_TakesACellsHeightARow()
     {

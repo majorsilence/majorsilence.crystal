@@ -7,6 +7,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Details formatted with multiple columns, Across then Down, print side by side, a line of
+  cells at a time, as Crystal prints them.** Across then Down had no RDL form, so each detail
+  was printed one to a row down the left edge: a sheet of three-across labels filled only its
+  first column, on three times as many pages. The converter now writes the body's columns
+  for Across then Down as for Down then Across, and asks the engine to fill each line of
+  columns before stepping down (the report's `ColumnDirection`, from Majorsilence Reporting
+  with Across then Down body columns). Across then Down with no cell height is still printed
+  one to a line across the page, as Crystal prints it.
+
 ## Unreleased
 
 **Fixed**

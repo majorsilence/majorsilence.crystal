@@ -439,11 +439,17 @@ public sealed class RdlConverter
         // much to the left of ours, a line's drift growing with its pairs.
         w.WriteStartElement("Custom", RdlNs);
         w.WriteElementString("Kerning", RdlNs, "true");
+        // Details printed Across then Down fill a line of the body's columns, one to a column,
+        // before stepping down to the next line (see BodyColumns).
+        if (BodyColumns(report) is ({ DownThenAcross: false }, _))
+            w.WriteElementString("ColumnDirection", RdlNs, "AcrossThenDown");
         // Details in columns start every column level with the first, under the report header
         // and anything else above the details on the page. A column of the body starts at the
         // top of the page's body unless the report asks otherwise: a sheet of labels under empty
         // report and page headers printed its second column their height above its first.
-        if (BodyColumns(report) is not null)
+        // Across then Down steps down a line at a time from where the details start, so only
+        // the columns that fill down then across need it.
+        if (BodyColumns(report) is ({ DownThenAcross: true }, _))
             w.WriteElementString("ColumnsStartLevel", RdlNs, "true");
         w.WriteEndElement();
 
@@ -513,21 +519,25 @@ public sealed class RdlConverter
     /// next by the horizontal gap. Printed Down then Across, it fills a column to the foot of
     /// the page before starting the next, which is how an RDL body's columns flow: a sheet of
     /// labels came out one label per row down the left edge, the second column's labels on
-    /// the pages after. Across then Down has no RDL form and is left one to a row (see
-    /// DetailCells). A subreport prints in its frame, not on pages of its own, so it is left
-    /// as it was.
+    /// the pages after. Printed Across then Down, it fills a line of cells left to right
+    /// before stepping down, which the report asks of the engine with its ColumnDirection: a
+    /// sheet of three-across labels printed one label to a line down the left edge. Across
+    /// then Down steps down by the cell's height, and with none given (0) Crystal prints the
+    /// details one to a line across the page, as before: two reports set for 4in cells Across
+    /// then Down with no height print each record on a full-width line of its own. A
+    /// subreport prints in its frame, not on pages of its own, so it is left as it was.
     /// </summary>
     private (DetailColumns Layout, int Count)? BodyColumns(ReportDefinition report) =>
-        DetailCells(report) is var (layout, count) && layout.DownThenAcross ? (layout, count) : null;
+        DetailCells(report) is var (layout, count) && (layout.DownThenAcross || layout.HeightTwips > 0)
+            ? (layout, count) : null;
 
     /// <summary>
     /// The cell each detail prints in when the details are formatted with multiple columns,
     /// whichever way they are printed, and how many fit across the page; null when they print
     /// one to the page's width. Crystal steps from one row of cells to the next by the cell's
-    /// height and the vertical gap, however much less the details' sections need. Across then
-    /// Down, left one to a row, still takes a cell's height a row: a sheet of one-inch labels
-    /// from a section five sixths of an inch tall printed each label a sixth of an inch higher
-    /// than the one before, the fourth one across the edge of its label.
+    /// height and the vertical gap, however much less the details' sections need: a sheet of
+    /// one-inch labels from a section five sixths of an inch tall printed each label a sixth
+    /// of an inch higher than the one before, the fourth one across the edge of its label.
     /// </summary>
     private (DetailColumns Layout, int Count)? DetailCells(ReportDefinition report)
     {
