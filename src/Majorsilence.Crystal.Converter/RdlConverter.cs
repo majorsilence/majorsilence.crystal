@@ -4317,6 +4317,20 @@ public sealed class RdlConverter
     private static ObjectFormat OnDemandCaptionFormat(ObjectFormat format) =>
         format.HAlign == HorizontalAlignment.Default ? format with { HAlign = HorizontalAlignment.Left } : format;
 
+    // An on-demand subreport's place, at least one line of its caption tall. Crystal prints the
+    // caption whole however short the object is drawn, and its section grows to hold it: a
+    // caption in 12pt drawn 80 twips tall, 120 down a 245-twip detail, pushed every line after
+    // it 151 twips down, the caption's line less the room left below its top.
+    private ObjectBounds OnDemandCaptionBounds(SubreportObject sub)
+    {
+        if (sub.Format.FontSize is not double size || sub.Format.FontSizeFormula is not null)
+            return sub.Bounds;
+        double pitch = LinePitchPoints(sub.Format, size)
+                       ?? EmPointsFor(sub.Format.FontName, size, sub.Format.Bold, sub.Format.Italic) * (1854 + 434 + 67) / 2048.0;
+        int line = (int)Math.Ceiling(pitch * 20);
+        return line > sub.Bounds.Height ? sub.Bounds with { Height = line } : sub.Bounds;
+    }
+
     private void WriteSubreportTableCell(XmlWriter w, SubreportObject sub, ReportDefinition report)
     {
         if (sub.OnDemand)
@@ -5334,9 +5348,10 @@ public sealed class RdlConverter
                 // detail made every account's row a dozen lines tall.
                 case SubreportObject { OnDemand: true } onDemand:
                 {
+                    var captionBox = OnDemandCaptionBounds(onDemand);
                     w.WriteStartElement("Rectangle", RdlNs);
                     w.WriteAttributeString("Name", SanitizeName(onDemand.Name.Length > 0 ? onDemand.Name : $"subreport_{++_textboxCounter}") + "_Frame");
-                    WriteObjectPosition(w, onDemand.Bounds, leftOffsetTwips, topOffsetTwips);
+                    WriteObjectPosition(w, captionBox, leftOffsetTwips, topOffsetTwips);
                     WriteItemVisibility(w, itemHidden);
                     WriteFrameStyle(w, onDemand.Format);
                     w.WriteStartElement("ReportItems", RdlNs);
@@ -5345,14 +5360,14 @@ public sealed class RdlConverter
                     w.WriteElementString("Top", RdlNs, TwipsToRdl(0));
                     w.WriteElementString("Left", RdlNs, TwipsToRdl(0));
                     w.WriteElementString("Width", RdlNs, TwipsToRdl(onDemand.Bounds.Width));
-                    w.WriteElementString("Height", RdlNs, TwipsToRdl(onDemand.Bounds.Height));
+                    w.WriteElementString("Height", RdlNs, TwipsToRdl(captionBox.Height));
                     string caption = OnDemandCaption(onDemand, report, knownFields, parameterMap, groupNameMap);
                     w.WriteElementString("Value", RdlNs, caption);
                     w.WriteElementString("CanGrow", RdlNs, "false");
                     WriteObjectStyle(w, OnDemandCaptionFormat(onDemand.Format) with
                     {
                         BorderLeft = 0, BorderRight = 0, BorderTop = 0, BorderBottom = 0, BackColor = null, DropShadow = false,
-                    }, caption, boxHeightTwips: onDemand.Bounds.Height);
+                    }, caption, boxHeightTwips: captionBox.Height);
                     w.WriteEndElement(); // Textbox
                     w.WriteEndElement(); // ReportItems
                     w.WriteEndElement(); // Rectangle

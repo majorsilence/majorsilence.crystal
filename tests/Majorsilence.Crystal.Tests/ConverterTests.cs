@@ -1846,6 +1846,35 @@ public class ConverterTests
         });
     }
 
+    // Crystal prints an on-demand subreport's caption whole however short the object is drawn,
+    // so its place is at least one line of the caption tall; one drawn taller keeps its height.
+    [Test]
+    public void RdlConverter_AnOnDemandSubreport_IsAtLeastALineOfItsCaptionTall()
+    {
+        var inner = new ReportDefinition { Sections = [new Section { Type = SectionType.Details, HeightTwips = 240 }] };
+        var font = new ObjectFormat { FontName = "Arial", FontSize = 12 };
+        var report = new ReportDefinition
+        {
+            Sections = [new Section { Type = SectionType.Details, HeightTwips = 600, Objects = [
+                new SubreportObject { Name = "Short", SubreportName = "Short", ReportName = "Short",
+                    Bounds = new(0, 120, 2400, 80), OnDemand = true, Report = inner, Format = font },
+                new SubreportObject { Name = "Tall", SubreportName = "Tall", ReportName = "Tall",
+                    Bounds = new(2880, 0, 2400, 500), OnDemand = true, Report = inner, Format = font }] }]
+        };
+
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report));
+        var ns = doc.Root!.Name.Namespace;
+        double Height(string frame) => double.Parse(((string)doc.Descendants(ns + "Rectangle")
+            .Single(r => (string?)r.Attribute("Name") == frame).Element(ns + "Height")!).Replace("pt", ""),
+            System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Height("Short_Frame"), Is.GreaterThan(13).And.LessThan(15), "one 12pt line");
+            Assert.That(Height("Tall_Frame"), Is.EqualTo(25).Within(0.01));
+        });
+    }
+
     // A subreport's parameter is fed by the parent's field its link names, whatever the
     // parameter is called: an invoice links its customer code to a parameter named by its
     // author, and unlinked, the subreport printed every customer's rows under each invoice.

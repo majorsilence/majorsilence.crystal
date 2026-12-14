@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **An on-demand subreport's caption grows its section, as Crystal prints it.** Crystal
+  prints the caption whole however short the subreport object is drawn, and the section
+  grows to hold it. The caption's box was written at the object's own height, so a 12pt
+  caption drawn a few twips tall left its detail at its designed height and ran into the
+  lines below, every line after it out of place. The caption's place is now at least one
+  line of its caption tall.
+
 - **A report asking its printer for a custom sheet larger than Legal prints on Legal, as
   Crystal prints it.** A custom size in the printer settings is a request to the printer,
   which feeds no more than its largest sheet; Crystal lays the report out on the sheet it
