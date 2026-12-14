@@ -32,7 +32,10 @@ namespace Majorsilence.Crystal.Parser;
 /// template these are exactly the fills Crystal's export draws, in order (#3A6598, #EFA252,
 /// #009470, ...), one per category of a one-series chart. In the older template every entry
 /// carries a 1 at byte 4 and the list does not describe the drawing: that chart draws all
-/// its bars in one shaded blue although its first entry is maroon. Such a list is not used.</para>
+/// its bars in one shaded blue although its first entry is maroon. Such a list is not used.
+/// Record 0x232C for the same object and index gives the fill's pattern at payload bytes
+/// 4-5: 0 is a solid fill, and a fill with a pattern (24 is drawn as a grey diagonal hatch
+/// over a white entry) is not drawn in its colour alone, so the palette stops before it.</para>
 ///
 /// <para><b>Positions.</b> Record 0x232E places one part of the chart: an index (-1 for a
 /// part there is one of) at payload bytes 0-1, the part's object id at bytes 2-3, then its
@@ -47,6 +50,7 @@ internal static class ChartTemplateReader
     private const int RecordFontStyle = 0x2339;
     private const int RecordFill = 0x2329;
     private const int RecordPosition = 0x232E;
+    private const int RecordFillPattern = 0x232C;
     private const int ObjectPlotFrame = 0x07EC;
     private const int ObjectLegendArea = 0x07F1;
     private const double PositionHalfRange = 16383.5;
@@ -67,6 +71,9 @@ internal static class ChartTemplateReader
 
         /// <summary>The area the legend is centred on, as fractions of the chart from its top left corner.</summary>
         public (double Left, double Top, double Right, double Bottom)? LegendArea { get; init; }
+
+        /// <summary>The positions in the palette of the fills drawn with a pattern.</summary>
+        public IReadOnlySet<int> PatternedFills { get; init; } = new HashSet<int>();
     }
 
     /// <summary>
@@ -118,7 +125,7 @@ internal static class ChartTemplateReader
 
         if (t.PaletteDescribesFills && t.Palette.Count > 0)
         {
-            chart.Palette = t.Palette;
+            chart.Palette = t.PatternedFills.Count == 0 ? t.Palette : t.Palette.Take(t.PatternedFills.Min()).ToList();
             chart.ColorByCategory = true;
         }
     }
@@ -172,6 +179,7 @@ internal static class ChartTemplateReader
         var fills = new SortedDictionary<int, string>();
         (double Left, double Top, double Right, double Bottom)? plotFrame = null, legendArea = null;
         bool flagged = false;
+        var patterned = new HashSet<int>();
         int off = 0x100;
         while (off + 4 <= data.Length)
         {
@@ -191,6 +199,11 @@ internal static class ChartTemplateReader
                 fills.TryAdd(index, $"#{p[11]:X2}{p[13]:X2}{p[15]:X2}");
                 if (p[4] != 0) flagged = true;
             }
+            else if (id == RecordFillPattern && len >= 6 && BinaryPrimitives.ReadUInt16LittleEndian(p[2..]) == ObjectSeriesFill
+                && BinaryPrimitives.ReadUInt16LittleEndian(p[4..]) != 0)
+            {
+                patterned.Add(BinaryPrimitives.ReadUInt16LittleEndian(p));
+            }
             else if (id == RecordPosition && len >= 12)
             {
                 int obj = BinaryPrimitives.ReadUInt16LittleEndian(p[2..]);
@@ -204,6 +217,6 @@ internal static class ChartTemplateReader
             }
             off += 4 + len;
         }
-        return new Template(heights, fills.Values.ToList(), PaletteDescribesFills: !flagged) { PlotFrame = plotFrame, LegendArea = legendArea };
+        return new Template(heights, fills.Values.ToList(), PaletteDescribesFills: !flagged) { PlotFrame = plotFrame, LegendArea = legendArea, PatternedFills = patterned };
     }
 }

@@ -7077,6 +7077,17 @@ public sealed class RdlConverter
         });
         if (subtype is not null)
             w.WriteElementString("Subtype", RdlNs, subtype);
+        // Crystal draws a chart's series, a pie's slices, or the categories of a chart coloured
+        // by category, in its template's colours in order: steel blue, orange, green, ... The
+        // engine's own palette starts pure blue, red, green.
+        if (chart.Palette.Count > 0)
+        {
+            w.WriteElementString("Palette", RdlNs, "Custom");
+            w.WriteStartElement("CustomPaletteColors", RdlNs);
+            foreach (string colour in chart.Palette)
+                w.WriteElementString("CustomPaletteColor", RdlNs, colour);
+            w.WriteEndElement(); // CustomPaletteColors
+        }
         if (chart.Title.Length > 0)
         {
             w.WriteStartElement("Title", RdlNs);

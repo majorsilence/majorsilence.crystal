@@ -215,6 +215,23 @@ public class ChartTests
         }));
     }
 
+    // The chart is drawn in those colours, in order: the engine's Custom palette, listed.
+    // Without a palette to go on, the engine's own is left to draw it.
+    [Test]
+    public void TheTemplatesColours_AreTheChartsPalette()
+    {
+        var doc = Convert(Corpus("benbrahim777__Canada-CrossTab.rpt"));
+        var chart = RdlChart(doc, "Graph1");
+        var older = RdlChart(Convert(Corpus("benbrahim777__Top5USA-piechart.rpt")), "Chart1");
+        Assert.Multiple(() =>
+        {
+            Assert.That(chart.Element(Rdl + "Palette")?.Value, Is.EqualTo("Custom"));
+            Assert.That(chart.Element(Rdl + "CustomPaletteColors")?.Elements(Rdl + "CustomPaletteColor").Select(e => e.Value).Take(3),
+                Is.EqualTo(new[] { "#3A6598", "#EFA252", "#009470" }));
+            Assert.That(older.Element(Rdl + "Palette"), Is.Null);
+        });
+    }
+
     // The older template draws every bar in one shaded blue (Top5-Canadian-Customers'
     // Chart1), while its colour list starts with maroon: the list is not what it draws.
     [Test]
@@ -223,6 +240,30 @@ public class ChartTests
         var chart = Chart(Corpus("benbrahim777__Top5USA-piechart.rpt"), "Chart1");
         Assert.That(chart.ColorByCategory, Is.False);
         Assert.That(chart.Palette, Is.Empty);
+    }
+
+    // A fill with a pattern (record 0x232C) is not drawn in its colour alone: a white entry
+    // with pattern 24 is drawn as a grey hatch. The palette stops before the first such fill,
+    // and a chart whose first fill has one is left to the engine's palette.
+    [Test]
+    public void APatternedFill_EndsThePalette()
+    {
+        List<string> PaletteWith(params int[] patterned)
+        {
+            var chart = new ChartObject { Bounds = new(0, 0, 7200, 4320) };
+            ChartTemplateReader.ApplyTemplate(chart, new ChartTemplateReader.Template([], ["#FFFFFF", "#303030", "#D0D0D0"], PaletteDescribesFills: true)
+            {
+                PatternedFills = patterned.ToHashSet()
+            });
+            Assert.That(chart.ColorByCategory, Is.True);
+            return chart.Palette;
+        }
+        Assert.Multiple(() =>
+        {
+            Assert.That(PaletteWith(), Is.EqualTo(new[] { "#FFFFFF", "#303030", "#D0D0D0" }));
+            Assert.That(PaletteWith(2), Is.EqualTo(new[] { "#FFFFFF", "#303030" }));
+            Assert.That(PaletteWith(0), Is.Empty);
+        });
     }
 
     // Setting a chart's title to 12pt through the runtime's object model stored 1820 in the
