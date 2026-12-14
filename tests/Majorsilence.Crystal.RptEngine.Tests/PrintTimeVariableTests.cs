@@ -199,6 +199,41 @@ public class PrintTimeVariableTests
         });
     }
 
+    // A reset formula placed nowhere and used by nothing never runs in Crystal, so it empties
+    // nothing: the address's own formula is in effect the only writer, and Crystal prints the
+    // first group's own lines. Before, the unplaced reset counted as a second writer that
+    // could not be followed, and every address printed nothing.
+    [Test]
+    public void AnAddressWhoseResetIsPlacedNowhere_StartsFromNothing()
+    {
+        var report = Addressed();
+        report.Sections.RemoveAll(s => s.Type == SectionType.PageHeader);
+        string rdl = new Majorsilence.Crystal.Converter.RdlConverter().Convert(report);
+        var field = System.Xml.Linq.XDocument.Parse(rdl).Descendants()
+            .Single(e => e.Name.LocalName == "Field" && (string?)e.Attribute("Name") == "Addr");
+        string value = field.Elements().Single(e => e.Name.LocalName == "Value").Value;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(value, Is.Not.EqualTo("=\"\""));
+            Assert.That(value, Does.Contain("Fields!Item.Value").And.Contain("Fields!Region.Value"));
+        });
+    }
+
+    // Added to in the details, with its reset placed nowhere, it would still carry each
+    // record's lines into the next, and is left as it was.
+    [Test]
+    public void AnAddressWhoseResetIsPlacedNowhere_AddedToInTheDetails_IsLeftEmpty()
+    {
+        var report = Addressed(SectionType.Details);
+        report.Sections.RemoveAll(s => s.Type == SectionType.PageHeader);
+        string rdl = new Majorsilence.Crystal.Converter.RdlConverter().Convert(report);
+        var field = System.Xml.Linq.XDocument.Parse(rdl).Descendants()
+            .Single(e => e.Name.LocalName == "Field" && (string?)e.Attribute("Name") == "Addr");
+
+        Assert.That(field.Elements().Single(e => e.Name.LocalName == "Value").Value, Is.EqualTo("=\"\""));
+    }
+
     // Added to in the details, it would carry each record's lines into the next, and is
     // left as it was.
     [Test]

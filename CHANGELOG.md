@@ -7,6 +7,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **An address built in a Shared variable whose reset is placed nowhere prints, as Crystal
+  prints it.** A formula that empties the variable ("Addr = """) but sits in no section and
+  is used by no other formula never runs in Crystal, so the formula building the address is
+  in effect its only writer and starts from "". It was counted as a second writer that could
+  not be followed, and the address printed nothing: a notice's property address was blank
+  and the section suppressed when the address is empty never printed. Each later group
+  prints its own lines alone (Crystal prints the earlier groups' lines first, which is not
+  expressed).
+
 - **An on-demand subreport's caption grows its section, as Crystal prints it.** Crystal
   prints the caption whole however short the subreport object is drawn, and the section
   grows to hold it. The caption's box was written at the object's own height, so a 12pt

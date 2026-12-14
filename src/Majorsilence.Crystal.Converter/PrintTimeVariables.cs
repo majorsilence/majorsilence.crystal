@@ -241,8 +241,15 @@ internal static class PrintTimeVariables
         var formulas = report.Fields.OfType<FormulaField>().ToList();
         Dictionary<string, List<Placement>>? placements = null;
         HashSet<string>? referenced = null;
-        foreach (var (v, w) in writers)
+        HashSet<string>? used = null;
+        foreach (var (v, all) in writers)
         {
+            // A formula placed nowhere and used by nothing never runs, so it writes nothing: a
+            // reset left behind when its section's objects were deleted does not empty the
+            // variable, and the formula that builds it is its only writer in effect.
+            used ??= UsedSomewhere(report);
+            var w = all.Count < 2 ? all
+                : all.Where(f => !formulas.Contains(f) || used.Contains(Name(f))).ToHashSet();
             if (w.Count == 1 && formulas.Contains(w.First()))
             {
                 // Nothing but the formula itself writes the variable, so the first time it
@@ -981,6 +988,37 @@ internal static class PrintTimeVariables
             text = Regex.Replace(text, $@"(?<![\w.{{@?#]){Regex.Escape(v)}(?!\w)", "False", Ci);
         }
         return text;
+    }
+
+    // The formulas that may run: those placed, and those any formula, section, object, group,
+    // running total, subreport link or selection names. A chart or cross-tab names its fields
+    // in ways not read here, so with one in the report every formula counts as used.
+    private static HashSet<string> UsedSomewhere(ReportDefinition report)
+    {
+        var formulas = report.Fields.OfType<FormulaField>().ToList();
+        var objects = report.Sections.SelectMany(s => s.Objects).ToList();
+        if (objects.Any(o => o is ChartObject or CrossTabObject))
+            return formulas.Select(Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var placed = Placements(report);
+        var elsewhere = report.Sections.SelectMany(s => new[] { s.SuppressFormula, s.NewPageBeforeFormula,
+                s.NewPageAfterFormula, s.NewPageAfterRecordsFormula, s.BackColorFormula })
+            .Concat(objects.SelectMany(o => new[] { o.SuppressFormula, o.Format.DateOrderFormula,
+                o.Format.CurrencySymbolFormula, o.Format.CurrencySymbolTypeFormula, o.Format.FontSizeFormula,
+                o.Format.FontStyleFormula, o.Format.BorderTopFormula, o.Format.BorderBottomFormula }))
+            .Concat(objects.OfType<SubreportObject>().SelectMany(s => s.Links.Keys.Concat(s.Links.Values).Append(s.OnDemandCaptionFormula)))
+            .Concat(report.Groups.SelectMany(g => new[] { g.SortOrderFormula, g.FieldName }))
+            .Concat(report.Fields.OfType<RunningTotalField>().SelectMany(r => new[] { r.SummarizedFieldName, r.EvaluateCondition, r.ResetCondition }))
+            .Append(report.RecordSelectionFormula).Append(report.GroupSelectionFormula)
+            .OfType<string>().ToList();
+        // A mention of "@Name" anywhere counts, even inside a longer name: wrongly taking a
+        // formula as used only leaves the variable as it was.
+        bool Mentions(string? text, string name) => text?.Contains("@" + name, StringComparison.OrdinalIgnoreCase) == true;
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in formulas)
+            if (placed.ContainsKey(Name(f)) || elsewhere.Any(t => Mentions(t, Name(f)))
+                || formulas.Any(g => g != f && Mentions(g.FormulaText, Name(f))))
+                used.Add(Name(f));
+        return used;
     }
 
     // Formulas another formula or a section's formula refers to, which would run there too.
