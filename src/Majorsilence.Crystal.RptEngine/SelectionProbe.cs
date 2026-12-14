@@ -30,7 +30,9 @@ internal static class SelectionProbe
     /// </summary>
     public static async Task<DataTable> RankAsync(ReportDefinition report, string rdl, DataTable data, IDictionary? parms)
     {
-        if (!report.Groups.Any(g => g.TopN is not null || RdlConverter.GroupsByRun(report, g))) return data;
+        bool chartOrders = report.Sections.SelectMany(s => s.Objects).OfType<Model.Objects.ChartObject>()
+            .Any(c => Enumerable.Range(0, c.CategoryFields.Count).Any(level => RdlConverter.ChartLevelInRecordOrder(report, c, level)));
+        if (!chartOrders && !report.Groups.Any(g => g.TopN is not null || RdlConverter.GroupsByRun(report, g))) return data;
         // Crystal numbers the runs on a formula's value on each record; the engine evaluates
         // the formula, so the probe reads it back for every group on one.
         var formulaGroups = report.Groups.Any(g => RdlConverter.GroupsByRun(report, g))
@@ -39,6 +41,8 @@ internal static class SelectionProbe
         var (selected, formulaValues) = await SelectedRowsAsync(rdl, data, parms, formulaGroups);
         RenderStages.Mark(RenderStages.Probe);
         var ranked = TableJoiner.AddGroupRuns(report, TableJoiner.AddTopNRanks(report, data, selected), selected, formulaValues);
+        if (chartOrders)
+            ranked = TableJoiner.AddChartOrders(report, ranked, selected);
         RenderStages.Mark(RenderStages.Ranks);
         return ranked;
     }

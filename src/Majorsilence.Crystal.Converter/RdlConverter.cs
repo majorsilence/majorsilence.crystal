@@ -968,6 +968,22 @@ public sealed class RdlConverter
                 w.WriteElementString("TypeName", RdlNs, "Int32");
                 w.WriteEndElement();
             }
+            // A chart level in original order's place among the records, also a column the
+            // renderer adds; see ChartOrderField.
+            foreach (var chart in report.Sections.SelectMany(s => s.Objects).OfType<ChartObject>())
+            {
+                for (int level = 0; level < chart.CategoryFields.Count; level++)
+                {
+                    if (!ChartLevelInRecordOrder(report, chart, level)) continue;
+                    string order = ChartOrderField(chart.ChartIndex, level);
+                    if (!emittedFieldNames.Add(order)) continue;
+                    w.WriteStartElement("Field", RdlNs);
+                    w.WriteAttributeString("Name", order);
+                    w.WriteElementString("DataField", RdlNs, order);
+                    w.WriteElementString("TypeName", RdlNs, "Int32");
+                    w.WriteEndElement();
+                }
+            }
             var dbFieldNames = dbFields.Select(ColumnFieldName).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var rtFieldNames = runningTotals.Select(f => SanitizeName(f.Name.Length > 0 ? f.Name : "RunTotal"))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -7039,8 +7055,16 @@ public sealed class RdlConverter
         string LabelFor(string field) => DateGroupFor(field) is null && IsWholeNumber(field)
             ? $"=Format(Fields!{field}.Value, \"#,##0.##\")"
             : GroupExprFor(field);
+        // A level in original order is charted as the records come (see ChartOrderField):
+        // it sorts on the place the renderer gives it, and a category breaks on that place
+        // before its value, so a value that comes back is a category again.
+        string? RecordOrderFor(string field) => report is not null && levels.IndexOf(field) is var level and >= 0
+            && ChartLevelInRecordOrder(report, chart, level)
+                ? $"=Fields!{ChartOrderField(chart.ChartIndex, level)}.Value"
+                : null;
         string? SortFor(string field) => rankExpr is not null && field == levels[0] ? rankExpr
-            : DateGroupFor(field) is { } g ? "=" + IntervalStart($"Fields!{field}.Value", g.Condition) : null;
+            : DateGroupFor(field) is { } g ? "=" + IntervalStart($"Fields!{field}.Value", g.Condition)
+            : RecordOrderFor(field);
 
         w.WriteElementString("Type", RdlNs, chart.Kind switch
         {
@@ -7105,7 +7129,8 @@ public sealed class RdlConverter
             {
                 w.WriteStartElement("CategoryGrouping", RdlNs);
                 w.WriteStartElement("DynamicCategories", RdlNs);
-                WriteChartGrouping(w, $"{chartName}_Category_{categoryField}", GroupExprFor(categoryField), SortFor(categoryField));
+                WriteChartGrouping(w, $"{chartName}_Category_{categoryField}", GroupExprFor(categoryField), SortFor(categoryField),
+                    firstGroupExpr: RecordOrderFor(categoryField));
                 w.WriteElementString("Label", RdlNs, LabelFor(categoryField));
                 w.WriteEndElement(); // DynamicCategories
                 w.WriteEndElement(); // CategoryGrouping
@@ -7229,7 +7254,8 @@ public sealed class RdlConverter
         return (levels, null, stacking);
     }
 
-    private static void WriteChartGrouping(XmlWriter w, string name, string groupExpr, string? sortExpr = null)
+    private static void WriteChartGrouping(XmlWriter w, string name, string groupExpr, string? sortExpr = null,
+        string? firstGroupExpr = null)
     {
         // Named per chart: a report with two charts over the same field (Top5USA-piechart's
         // bar and pie) otherwise declares the same grouping name twice, which the engine
@@ -7237,6 +7263,8 @@ public sealed class RdlConverter
         w.WriteStartElement("Grouping", RdlNs);
         w.WriteAttributeString("Name", name);
         w.WriteStartElement("GroupExpressions", RdlNs);
+        if (firstGroupExpr is not null)
+            w.WriteElementString("GroupExpression", RdlNs, firstGroupExpr);
         w.WriteElementString("GroupExpression", RdlNs, groupExpr);
         w.WriteEndElement(); // GroupExpressions
         w.WriteEndElement(); // Grouping
@@ -7755,6 +7783,53 @@ public sealed class RdlConverter
                 || string.Equals(l.TargetTable, t, StringComparison.OrdinalIgnoreCase))
             || formulas.Any(f => f!.Contains("{" + t + ".", StringComparison.OrdinalIgnoreCase)));
     }
+
+    /// <summary>
+    /// The data column that holds where a chart level in original order comes among the
+    /// records. Crystal charts such a level as the records come: a category starts wherever
+    /// its value, or a category's above it, changes from one record to the next, so a month
+    /// that comes back in the next year is a category of its own; the series are listed in
+    /// the order their values first appear. The records are the ones the chart's section
+    /// charts, a group's for a chart in its header or footer, in the order the report's
+    /// groups leave them. The renderer numbers both from 1
+    /// (RptEngine's TableJoiner.AddChartOrders), a category by its run and a series by its
+    /// value's first record, and the chart breaks a category on the number before its value
+    /// and sorts either on it. Where the data has no such column the number is empty on every
+    /// record, and the level breaks on its value alone.
+    /// </summary>
+    public static string ChartOrderField(int chartIndex, int level) => $"CrystalChartOrder{chartIndex}_{level}";
+
+    /// <summary>
+    /// Whether a chart level is charted in the order the records come
+    /// (<see cref="ChartOrderField"/>): a level of the chart's own "on change of", in original
+    /// order, on a database column, in a report whose records come as its one table has them
+    /// (see InOriginalOrder) but for its groups: each sorted on a column's values, which
+    /// leaves the records of one value in the order they came. A record sort, or a group
+    /// ranked, on a date's interval, in a specified order or itself in original order, puts
+    /// them in an order that is not worked out here.
+    /// </summary>
+    public static bool ChartLevelInRecordOrder(ReportDefinition report, ChartObject chart, int level) =>
+        chart.ChartIndex >= 0 && level < chart.CategorySortOrders.Count
+        && chart.CategorySortOrders[level] == GroupSortOrder.OriginalOrder
+        && (level >= chart.CategoryConditions.Count || chart.CategoryConditions[level] == GroupCondition.EachValue)
+        && chart.CategoryFields[level].Length > 0 && !chart.CategoryFields[level].StartsWith('@')
+        && !(chart.ColorByCategory && chart.CategoryFields.Count == 1)
+        && report.SortFields.Count == 0
+        && report.Groups.All(g => g.Condition == GroupCondition.EachValue && g.TopN is null
+            && g.SortOrder is GroupSortOrder.Ascending or GroupSortOrder.Descending
+            && g.FieldName.Length > 0 && !g.FieldName.StartsWith('@'))
+        && TablesRead(report) <= 1;
+
+    /// <summary>
+    /// Which of a chart's levels is its series, -1 when every level is a category: the last
+    /// level of a pie or doughnut, and the second of two on an axis chart.
+    /// </summary>
+    public static int ChartSeriesLevel(ChartObject chart) => chart.Kind switch
+    {
+        ChartKind.Pie or ChartKind.Doughnut => chart.CategoryFields.Count - 1,
+        ChartKind.Column or ChartKind.Bar or ChartKind.Area or ChartKind.Line when chart.CategoryFields.Count == 2 => 1,
+        _ => -1
+    };
 
     // A group in original order breaks and sorts on its run before its value. Where the
     // data has no run column the run is empty on every record, and the group breaks on its

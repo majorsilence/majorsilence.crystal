@@ -7,6 +7,28 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+## Unreleased
+
+**Fixed**
+
+- **A chart whose "on change of" is in original order charts the records as they come, as
+  Crystal does.** Crystal starts a category wherever the value changes from one record to
+  the next, so a chart of monthly readings on change of month and year, both in original
+  order, sets the years end to end along the axis, each month a category of its own in each
+  year, and lists the years in the legend in the order they first appear. It was drawn as
+  if both were sorted: twelve months across the axis, every year's line over the same
+  twelve. A chart level's order is read now, with its sort order formula ("Use a Formula
+  as Group Sort Order"), and a level in original order breaks and sorts on its place among
+  the records, which the renderer numbers. That holds for a chart in a report whose records
+  come as its one table has them, in a group's header or footer too.
+
+  The formula editor opens on a template that lists the three constants in a comment, the
+  last with a note on its line: `crOriginalOrder //(not a valid cross-tab group sort order)`.
+  A formula made by taking the comment marks off the front of that line is the constant and
+  its note, and was not read as a constant; a report group with such a formula was sorted
+  by the direction stored with it. It is read as the constant now, for a group and for a
+  chart.
+
 - **A string built in a Shared variable that nothing resets prints the first time it runs,
   as Crystal prints it.** An address assembled line by line ("Addr = Addr + line + Chr(10)")
   in a header formula that is the only one writing the variable reads it before writing it.

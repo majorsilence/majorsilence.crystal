@@ -24,6 +24,21 @@ public sealed class ChartObject : ReportObject
     /// </summary>
     public List<GroupCondition> CategoryConditions { get; init; } = [];
 
+    /// <summary>
+    /// The order each of <see cref="CategoryFields"/> is charted in when the chart has its
+    /// own "on change of", parallel to it; empty when it has none of its own. In original
+    /// order a level breaks wherever its value changes from one record to the next, so a
+    /// value that comes back later is charted again.
+    /// </summary>
+    public List<GroupSortOrder> CategorySortOrders { get; init; } = [];
+
+    /// <summary>
+    /// Crystal's "Use a Formula as Group Sort Order" for each of <see cref="CategoryFields"/>,
+    /// parallel to it: the formula that gives the level's order, null for a level without
+    /// one. When it is one of the three constants, <see cref="CategorySortOrders"/> holds it.
+    /// </summary>
+    public List<string?> CategorySortOrderFormulas { get; init; } = [];
+
     /// <summary>Summarized value field, e.g. "Order Amount".</summary>
     public string SeriesField { get; init; } = string.Empty;
 

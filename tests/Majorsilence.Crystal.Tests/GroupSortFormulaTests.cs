@@ -62,6 +62,22 @@ public class GroupSortFormulaTests
     }
 
     [Test]
+    public void AConstantTakenOutOfTheTemplatesComment_GivesTheDirection()
+    {
+        // The template's last constant carries a note on its line. Taking the comment marks
+        // off the front of that line leaves the constant with the note still after it.
+        const string uncommented = "// This conditional formatting formula must return one of the following Group Sort Order Constants:\r\n"
+            + "// \r\n// crAscendingOrder\r\n// crDescendingOrder\r\n crOriginalOrder //(not a valid cross-tab group sort order)\r\n// \r\n";
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(RptParser.ConstantSortOrder(uncommented), Is.EqualTo(GroupSortOrder.OriginalOrder));
+            Assert.That(RptParser.ConstantSortOrder("crDescendingOrder // newest first"), Is.EqualTo(GroupSortOrder.Descending));
+            Assert.That(RptParser.ConstantSortOrder("crAscendingOrder // or\r\ncrDescendingOrder"), Is.Null, "two constants");
+        });
+    }
+
+    [Test]
     public void ASortDirectionFormulaThatWorksItOut_LeavesTheStoredDirection()
     {
         Assert.Multiple(() =>

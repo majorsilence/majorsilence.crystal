@@ -385,6 +385,82 @@ public class ChartTests
         });
     }
 
+    private static ReportDefinition OrderedChartReport(GroupSortOrder category, GroupSortOrder series,
+        params GroupDefinition[] groups) => new()
+    {
+        Fields = [
+            new DatabaseField { Name = "Period", ColumnName = "Period", DataType = "String" },
+            new DatabaseField { Name = "Year", ColumnName = "Year", DataType = "String" },
+            new DatabaseField { Name = "Amount", ColumnName = "Amount", DataType = "Float64" }
+        ],
+        Groups = [.. groups],
+        Sections =
+        [
+            new Section { Type = SectionType.ReportHeader, HeightTwips = 4400,
+                Objects =
+                [
+                    new ChartObject
+                    {
+                        Name = "Lines", Bounds = new(0, 0, 7200, 4320), Kind = ChartKind.Line, ChartIndex = 0,
+                        CategoryFields = ["Period", "Year"], SeriesField = "Amount", ShowLegend = true,
+                        CategoryConditions = [GroupCondition.EachValue, GroupCondition.EachValue],
+                        CategorySortOrders = [category, series]
+                    }
+                ] }
+        ]
+    };
+
+    // Crystal charts a level in original order as the records come: a category wherever its
+    // value changes from one record to the next, the series in the order they first appear.
+    // The chart breaks the category on the place the renderer numbers before its value, and
+    // sorts both on their places.
+    [Test]
+    public void AChartLevelInOriginalOrder_BreaksAndSortsOnItsPlaceAmongTheRecords()
+    {
+        var doc = XDocument.Parse(new RdlConverter().Convert(
+            OrderedChartReport(GroupSortOrder.OriginalOrder, GroupSortOrder.OriginalOrder)));
+        var chart = RdlChart(doc, "Lines");
+        var category = chart.Descendants(Rdl + "DynamicCategories").First();
+        var series = chart.Descendants(Rdl + "DynamicSeries").First();
+        string categoryOrder = $"=Fields!{RdlConverter.ChartOrderField(0, 0)}.Value";
+        string seriesOrder = $"=Fields!{RdlConverter.ChartOrderField(0, 1)}.Value";
+        Assert.Multiple(() =>
+        {
+            Assert.That(category.Descendants(Rdl + "GroupExpression").Select(e => e.Value),
+                Is.EqualTo(new[] { categoryOrder, "=Fields!Period.Value" }));
+            Assert.That(category.Descendants(Rdl + "SortExpression").Select(e => e.Value), Is.EqualTo(new[] { categoryOrder }));
+            Assert.That(series.Descendants(Rdl + "GroupExpression").Select(e => e.Value), Is.EqualTo(new[] { "=Fields!Year.Value" }));
+            Assert.That(series.Descendants(Rdl + "SortExpression").Select(e => e.Value), Is.EqualTo(new[] { seriesOrder }));
+            Assert.That(doc.Descendants(Rdl + "Field").Select(f => f.Attribute("Name")?.Value),
+                Is.SupersetOf(new[] { RdlConverter.ChartOrderField(0, 0), RdlConverter.ChartOrderField(0, 1) }));
+        });
+    }
+
+    // A sorted level breaks on its values, and so does one in original order where a group
+    // of the report's own is in original order too: the order that leaves the records in is
+    // not worked out for the chart.
+    [Test]
+    public void AChartLevelThatIsSorted_OrUnderAGroupInOriginalOrder_BreaksOnItsValues()
+    {
+        var sorted = XDocument.Parse(new RdlConverter().Convert(
+            OrderedChartReport(GroupSortOrder.Ascending, GroupSortOrder.Ascending)));
+        var grouped = XDocument.Parse(new RdlConverter().Convert(
+            OrderedChartReport(GroupSortOrder.OriginalOrder, GroupSortOrder.OriginalOrder,
+                new GroupDefinition { Level = 0, FieldName = "Year", SortOrder = GroupSortOrder.OriginalOrder })));
+        Assert.Multiple(() =>
+        {
+            foreach (var doc in new[] { sorted, grouped })
+            {
+                var chart = RdlChart(doc, "Lines");
+                Assert.That(chart.Descendants(Rdl + "DynamicCategories").First().Descendants(Rdl + "GroupExpression").Select(e => e.Value),
+                    Is.EqualTo(new[] { "=Fields!Period.Value" }));
+                Assert.That(chart.Descendants(Rdl + "SortExpression"), Is.Empty);
+                Assert.That(doc.Descendants(Rdl + "Field").Select(f => f.Attribute("Name")?.Value),
+                    Has.None.StartsWith("CrystalChartOrder"));
+            }
+        });
+    }
+
     // Crystal sets a legend below the chart out in a row, and one beside it in a column.
     [TestCase(ChartLegendPosition.Bottom, "Row")]
     [TestCase(ChartLegendPosition.Right, "Column")]

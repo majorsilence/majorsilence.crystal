@@ -255,6 +255,117 @@ public static class TableJoiner
         return result;
     }
 
+    /// <summary>
+    /// The data with an order column for each chart level charted as the records come
+    /// (<see cref="Converter.RdlConverter.ChartOrderField"/>), numbered from 1 over the rows
+    /// the record selection keeps: a category level by its run, which starts wherever its
+    /// value or a category's above it changes from one record to the next, and the series
+    /// level by the first record its value appears on. The records are taken in the order
+    /// the report's groups sort them, those equal in every group keeping the order they came
+    /// in, and a chart in a group's header or footer is numbered afresh in each instance of
+    /// the group. A level whose column the data lacks, or a chart in a report with a group
+    /// whose column it lacks, gets none, and then breaks on its values. The caller's table
+    /// is not changed.
+    /// </summary>
+    public static DataTable AddChartOrders(ReportDefinition report, DataTable data, ISet<int>? selectedRows = null)
+    {
+        string? Column(string field)
+        {
+            if (data.Columns.Contains(field)) return field;
+            var qualified = data.Columns.Cast<DataColumn>()
+                .Where(c => c.ColumnName.EndsWith("." + field, StringComparison.OrdinalIgnoreCase)).ToList();
+            return qualified.Count == 1 ? qualified[0].ColumnName : null;
+        }
+
+        var groups = report.Groups.OrderBy(g => g.Level).ToList();
+        var groupColumns = groups
+            .Select(g => g.TableName.Length > 0 && data.Columns.Contains($"{g.TableName}.{g.FieldName}")
+                ? $"{g.TableName}.{g.FieldName}" : Column(g.FieldName))
+            .ToList();
+        if (groupColumns.Any(c => c is null)) return data;
+
+        // The rows in the order the groups print them.
+        List<DataRow> InGroupOrder(DataTable table)
+        {
+            var rows = table.Rows.Cast<DataRow>()
+                .Where((r, index) => selectedRows is null || selectedRows.Contains(index)).ToList();
+            IOrderedEnumerable<DataRow>? ordered = null;
+            foreach (var (g, c) in groups.Zip(groupColumns))
+            {
+                Func<DataRow, object?> key = r => Normalize(r[c!]);
+                bool descending = g.SortOrder == GroupSortOrder.Descending;
+                ordered = ordered is null
+                    ? descending ? rows.OrderByDescending(key, SortComparer.Instance) : rows.OrderBy(key, SortComparer.Instance)
+                    : descending ? ordered.ThenByDescending(key, SortComparer.Instance) : ordered.ThenBy(key, SortComparer.Instance);
+            }
+            return ordered?.ToList() ?? rows;
+        }
+
+        DataTable? result = null;
+        foreach (var section in report.Sections)
+        foreach (var chart in section.Objects.OfType<Model.Objects.ChartObject>())
+        {
+            // The groups whose every instance has a chart of its own.
+            var within = section.Type switch
+            {
+                SectionType.GroupHeader or SectionType.GroupFooter =>
+                    groupColumns.Where((c, i) => groups[i].Level <= section.GroupLevel).ToList(),
+                SectionType.Details => groupColumns,
+                _ => []
+            };
+            bool SameInstance(DataRow a, DataRow b) => within.All(c => KeyComparer.Instance.Equals(
+                Normalize(a[c!]) ?? DBNull.Value, Normalize(b[c!]) ?? DBNull.Value));
+            int series = Converter.RdlConverter.ChartSeriesLevel(chart);
+            var above = new List<string>();   // the category levels above the one being numbered
+            for (int level = 0; level < chart.CategoryFields.Count; level++)
+            {
+                string? column = Column(chart.CategoryFields[level]);
+                bool ordered = column is not null && Converter.RdlConverter.ChartLevelInRecordOrder(report, chart, level);
+                string name = Converter.RdlConverter.ChartOrderField(chart.ChartIndex, level);
+                if (ordered && !(result ?? data).Columns.Contains(name))
+                {
+                    result ??= data.Copy();
+                    var orderColumn = result.Columns.Add(name, typeof(int));
+                    var rows = InGroupOrder(result);
+                    if (level == series)
+                    {
+                        var seen = new Dictionary<object, int>(KeyComparer.Instance);
+                        DataRow? before = null;
+                        foreach (var row in rows)
+                        {
+                            if (before is not null && !SameInstance(before, row))
+                                seen.Clear();
+                            before = row;
+                            object key = Normalize(row[column!]) ?? DBNull.Value;
+                            if (!seen.TryGetValue(key, out int place))
+                                seen[key] = place = seen.Count + 1;
+                            row[orderColumn] = place;
+                        }
+                    }
+                    else
+                    {
+                        var keys = above.Append(column!).ToList();
+                        int run = 0;
+                        DataRow? previous = null;
+                        foreach (var row in rows)
+                        {
+                            if (previous is not null && !SameInstance(previous, row))
+                                (run, previous) = (0, null);
+                            if (previous is null || keys.Any(k => !KeyComparer.Instance.Equals(
+                                    Normalize(previous[k]) ?? DBNull.Value, Normalize(row[k]) ?? DBNull.Value)))
+                                run++;
+                            row[orderColumn] = run;
+                            previous = row;
+                        }
+                    }
+                }
+                if (level != series && column is not null)
+                    above.Add(column);
+            }
+        }
+        return result ?? data;
+    }
+
     // The engine's order for sort keys: an empty value first, text by the machine's culture.
     private sealed class SortComparer : IComparer<object?>
     {

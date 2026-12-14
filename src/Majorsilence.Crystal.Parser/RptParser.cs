@@ -1707,13 +1707,15 @@ public sealed partial class RptParser
 
     // The direction a sort direction formula gives when it is one of Crystal's constants and
     // nothing else but comments (the formula editor's own template is a comment listing the
-    // three); null for a formula that works the direction out, and for none.
+    // three, and a constant taken out of its comment there keeps the note that followed it
+    // on the line); null for a formula that works the direction out, and for none.
     internal static GroupSortOrder? ConstantSortOrder(string? formula)
     {
         if (formula is null) return null;
         var code = formula.Split('\n')
+            .Select(line => line.IndexOf("//", StringComparison.Ordinal) is var at and >= 0 ? line[..at] : line)
             .Select(line => line.Trim())
-            .Where(line => line.Length > 0 && !line.StartsWith("//", StringComparison.Ordinal));
+            .Where(line => line.Length > 0);
         return string.Join(" ", code).TrimEnd(';').Trim().ToLowerInvariant() switch
         {
             "crascendingorder" => GroupSortOrder.Ascending,
@@ -2831,6 +2833,8 @@ public sealed partial class RptParser
         string fieldBoundCategory = string.Empty;
         var groupCategoryFields = new List<string>();
         var groupCategoryConditions = new List<GroupCondition>();
+        var groupCategorySortOrders = new List<GroupSortOrder>();
+        var groupCategorySortFormulas = new List<string?>();
         string seriesField = string.Empty;
         AggregateFunction seriesFunction = AggregateFunction.Sum;
         bool haveQualifiedSeries = false;
@@ -2900,6 +2904,23 @@ public sealed partial class RptParser
                         && nc + 3 < rec.Data.Length
                         ? DateInterval(rec.Data[nc + 3])
                         : GroupCondition.EachValue);
+                    // Its order too is stored as a report group's is, and can be a formula
+                    // in the same way ("Use a Formula as Group Sort Order").
+                    GroupSortOrder order = (nc + 4 < rec.Data.Length ? rec.Data[nc + 4] : 0) switch
+                    {
+                        1 => GroupSortOrder.Descending,
+                        2 => GroupSortOrder.OriginalOrder,
+                        3 => GroupSortOrder.Specified,
+                        _ => GroupSortOrder.Ascending
+                    };
+                    string? orderFormula = report is not null && GroupSortFormulaOrdinal(rec) is { } ordinal
+                        && ordinal < report.FormulasByOrdinal.Count && report.FormulasByOrdinal[ordinal] is { } formula
+                            ? formula.Text
+                            : null;
+                    if (ConstantSortOrder(orderFormula) is { } formulaOrder)
+                        order = formulaOrder;
+                    groupCategorySortOrders.Add(order);
+                    groupCategorySortFormulas.Add(orderFormula);
                 }
             }
             else if (rec.Tag == TagChartDetailFieldDef && !haveQualifiedSeries)
@@ -2971,6 +2992,8 @@ public sealed partial class RptParser
             Stacking = stacking,
             CategoryFields = categoryFields,
             CategoryConditions = ReferenceEquals(categoryFields, groupCategoryFields) ? groupCategoryConditions : [],
+            CategorySortOrders = ReferenceEquals(categoryFields, groupCategoryFields) ? groupCategorySortOrders : [],
+            CategorySortOrderFormulas = ReferenceEquals(categoryFields, groupCategoryFields) ? groupCategorySortFormulas : [],
             SeriesField = seriesField,
             SeriesFunction = seriesFunction,
             // The template streams are numbered in the order of every tag-180 in this
