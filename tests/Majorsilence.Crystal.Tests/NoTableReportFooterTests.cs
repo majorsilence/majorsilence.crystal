@@ -47,6 +47,36 @@ public class NoTableReportFooterTests
         Assert.That(doc.Descendants(ns + "Value").Count(v => v.Value == "Grand Total"), Is.EqualTo(1));
     }
 
+    // Its Details sections start and end their pages as they ask: a form's second section, set
+    // to start a new page, printed under the first on page one.
+    [Test]
+    public void ItsDetailsSections_BreakThePageAsTheyAsk()
+    {
+        var report = new ReportDefinition
+        {
+            Sections =
+            [
+                new Section { Type = SectionType.Details, HeightTwips = 600, Objects = [
+                    new TextObject { Name = "Welcome", Text = "Welcome", Bounds = new(0, 0, 1440, 240) }] },
+                new Section { Type = SectionType.Details, HeightTwips = 600, NewPageBefore = true, Objects = [
+                    new TextObject { Name = "Terms", Text = "Terms", Bounds = new(0, 0, 1440, 240) }] },
+                new Section { Type = SectionType.Details, HeightTwips = 600, NewPageAfter = true, Objects = [
+                    new TextObject { Name = "Copy", Text = "Copy", Bounds = new(0, 0, 1440, 240) }] }
+            ]
+        };
+        var doc = XDocument.Parse(new RdlConverter().Convert(report));
+        var ns = doc.Root!.Name.Namespace;
+        XElement Band(string text) => doc.Descendants(ns + "Rectangle")
+            .Single(r => r.Descendants(ns + "Value").Any(v => v.Value == text));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Band("Welcome").Element(ns + "PageBreakAtStart"), Is.Null);
+            Assert.That(Band("Terms").Element(ns + "PageBreakAtStart")?.Value, Is.EqualTo("true"));
+            Assert.That(Band("Copy").Element(ns + "PageBreakAtEnd")?.Value, Is.EqualTo("true"));
+        });
+    }
+
     [Test]
     public void ASubreportsReportFooter_IsUnderItsDetails()
     {

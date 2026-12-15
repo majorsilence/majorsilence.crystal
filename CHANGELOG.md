@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A Details section printed once starts and ends its page as it asks, as Crystal prints it.**
+  A report that reads no table prints each Details section once, as a band in the body, and
+  those bands ignored New Page Before and New Page After: a form's later sections, each set to
+  start a page, printed under the first on page one.
+
 - **An empty line opened by a bold line break is a bold line, as Crystal sets it.** Crystal
   sets each line at the pitch of the tallest style on it, and an empty paragraph takes the style
   of the line break that opens it. Empty lines under bold headings were set at the upright

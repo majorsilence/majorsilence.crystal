@@ -6469,6 +6469,15 @@ public sealed class RdlConverter
         w.WriteElementString("Width", RdlNs, TwipsToRdl(width));
         w.WriteElementString("Height", RdlNs, TwipsToRdl(height));
         WriteBackgroundStyle(w, section.BackColor);
+        // A Details section printed once starts and ends its page as it asks: a form's later
+        // sections, each set to start a new page, printed under the first on page one.
+        if (section.Type == SectionType.Details)
+        {
+            if (section.NewPageBefore && section.NewPageBeforeFormula is null)
+                w.WriteElementString("PageBreakAtStart", RdlNs, "true");
+            if (section.NewPageAfter && section.NewPageAfterFormula is null)
+                w.WriteElementString("PageBreakAtEnd", RdlNs, "true");
+        }
         w.WriteStartElement("ReportItems", RdlNs);
         WriteFreeFormObjects(w, section, report);
         w.WriteEndElement(); // ReportItems
