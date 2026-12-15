@@ -2816,6 +2816,41 @@ public class ConverterTests
         });
     }
 
+    // Crystal keeps a report header together: one below another that does not fit in what is
+    // left of the first page prints whole at the top of the next. Placed object by object in
+    // the body, its logo and title printed at the foot of page one and its lines on page two.
+    // It is a table of its own, its band kept together; one that fits stays in the body.
+    [Test]
+    public void RdlConverter_ReportHeaderThatDoesNotFitBelowAnother_IsKeptTogether()
+    {
+        ReportDefinition Report(int secondHeight) => new()
+        {
+            Fields = [new DatabaseField { Name = "ID", ColumnName = "ID", DataType = "Int32" }],
+            Sections =
+            [
+                new Section { Type = SectionType.ReportHeader, HeightTwips = 11400,
+                    Objects = [new TextObject { Name = "Notice", Text = "Notice", Bounds = new(0, 0, 2880, 240) }] },
+                new Section { Type = SectionType.ReportHeader, HeightTwips = secondHeight,
+                    Objects = [new TextObject { Name = "Form", Text = "Form", Bounds = new(0, 2040, 2880, 600) }] },
+                new Section { Type = SectionType.Details, HeightTwips = 240 }
+            ]
+        };
+
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(Report(13320)));
+        var ns = doc.Root!.Name.Namespace;
+        var table = doc.Descendants(ns + "Table").Single(t => (string?)t.Attribute("Name") == "TableReportHeader");
+        var fits = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(Report(2000)));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(table.Element(ns + "Top")!.Value, Is.EqualTo("570pt"), "below the first header");
+            Assert.That(table.Descendants(ns + "Textbox").Any(t => (string?)t.Attribute("Name") == "Form"));
+            Assert.That(table.Descendants(ns + "Rectangle").First().Element(ns + "KeepTogether")?.Value, Is.EqualTo("true"));
+            Assert.That(fits.Descendants(fits.Root!.Name.Namespace + "Table")
+                .Any(t => (string?)t.Attribute("Name") == "TableReportHeader"), Is.False);
+        });
+    }
+
     // Crystal draws a border 2pt outside an object's bounds, and per edge: an underline moves
     // down by 2pt but keeps its length. This engine centres a border on the item's edge, so
     // a bordered side is pushed out 30 twips (2pt less half a 1pt line) and padded back by

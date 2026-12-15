@@ -285,7 +285,9 @@ public class CrossTabTests
         var report = Report(Public("souvikduttachoudhury__ConsolidatedBalanceSheet.rpt"));
         var doc = XDocument.Parse(new RdlConverter().Convert(report));
         var ns = doc.Root!.Name.Namespace;
-        var matrix = doc.Descendants(ns + "Matrix").First();
+        // The assets' cross-tab, in the third report header; the liabilities', in the fourth, does
+        // not fit under it and is a table of its own, written first.
+        var matrix = doc.Descendants(ns + "Matrix").First(m => !m.Ancestors(ns + "Table").Any());
         var rowGrouping = matrix.Descendants(ns + "RowGrouping").Single();
 
         Assert.Multiple(() =>

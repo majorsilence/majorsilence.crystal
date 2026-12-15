@@ -1648,7 +1648,9 @@ public sealed class RdlConverter
                         && !s.Objects.Any(o => o.SuppressOverride == false))
             .ToList();
         var routedReportHeaders = report.Sections
-            .Where(s => s.Type == SectionType.ReportHeader && NeedsTableRouting(s) && !unprintedReportHeaders.Contains(s))
+            .Where(s => s.Type == SectionType.ReportHeader
+                        && (NeedsTableRouting(s) || !readsNoTable && MovesToNextPageWhole(report, s))
+                        && !unprintedReportHeaders.Contains(s))
             .ToList();
 
         // A grouped report with nothing in Details still prints each group's header and
@@ -3953,7 +3955,7 @@ public sealed class RdlConverter
             w.WriteElementString("PageBreakAtStart", RdlNs, "true");
         if (section.Type == SectionType.ReportHeader && section.NewPageAfter && section.NewPageAfterFormula is null)
             w.WriteElementString("PageBreakAtEnd", RdlNs, "true");
-        if (KeepsBandTogether(section))
+        if (KeepsBandTogether(section) || MovesToNextPageWhole(report, section))
             w.WriteElementString("KeepTogether", RdlNs, "true");
         w.WriteStartElement("ReportItems", RdlNs);
         _writingBeneath = beneath;
@@ -8976,6 +8978,25 @@ public sealed class RdlConverter
             renamed[name] = to;
         }
         return renamed;
+    }
+
+    // A report header below another that does not fit in what is left of the first page.
+    // Crystal keeps a section together by default and prints it whole at the top of the next
+    // page. Its objects placed one by one in the body each moved on only when it did not fit
+    // itself: a form's logo and title printed at the foot of the notice above it, and the
+    // form's lines on the page after. In a table of its own (WriteRoutedReportHeaders) the
+    // section is a row kept together, which the engine moves whole. One taller than a page
+    // runs on, as it did. A subreport prints in its frame, not on pages of its own.
+    private bool MovesToNextPageWhole(ReportDefinition report, Section section)
+    {
+        if (section.Type != SectionType.ReportHeader || Root is not null && !ReferenceEquals(Root, report)
+            || !section.KeepTogether || section.Suppress || section.Underlay || section.SuppressFormula is not null
+            || !HasRenderableContent(section))
+            return false;
+        int top = ReportHeaderSpaceTwips(report.Sections.TakeWhile(s => s != section));
+        int room = report.Page.HeightTwips - report.Page.TopMarginTwips - report.Page.BottomMarginTwips
+                   - report.Sections.Where(s => s.Type == SectionType.PageFooter && !s.Suppress).Sum(s => s.HeightTwips);
+        return top > 0 && top + section.HeightTwips > room && section.HeightTwips <= room;
     }
 
     private static int ReportHeaderSpaceTwips(IEnumerable<Section> sections) =>

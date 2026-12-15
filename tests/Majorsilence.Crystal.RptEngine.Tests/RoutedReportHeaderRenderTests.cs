@@ -88,4 +88,50 @@ public class RoutedReportHeaderRenderTests
 
         Assert.That(printed.Single(t => t.Text == "Third").Y, Is.GreaterThanOrEqualTo(grown.Y + grown.H - 0.05f));
     }
+
+    // A report header that does not fit under the one above it prints whole at the top of the
+    // next page, as Crystal keeps a section together: its title, which would fit at the foot
+    // of page one, printed there with the rest of its lines on page two.
+    [Test]
+    public async Task AHeaderThatDoesNotFit_PrintsWholeOnTheNextPage()
+    {
+        var definition = new ReportDefinition
+        {
+            ReportTitle = "Tender",
+            Fields = [new DatabaseField { Name = "T.Note", TableName = "T", ColumnName = "Note", DataType = "String" }],
+            Sections =
+            [
+                new Section { Type = SectionType.ReportHeader, HeightTwips = 11400,
+                    Objects = [new TextObject { Text = "Notice", Bounds = new(0, 0, 1440, 240) }] },
+                new Section { Type = SectionType.ReportHeader, HeightTwips = 13320,
+                    Objects = [new TextObject { Text = "Form", Bounds = new(0, 240, 1440, 240) },
+                        new TextObject { Text = "Lines", Bounds = new(0, 12000, 1440, 240) }] },
+                new Section { Type = SectionType.Details, HeightTwips = 240 },
+            ]
+        };
+        var data = new DataTable();
+        data.Columns.Add("Note", typeof(string));
+        data.Rows.Add("a");
+
+        string dir = Path.Combine(Path.GetTempPath(), "routedheaders-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var report = await ReportEngine.LoadAsync(definition, new RuntimeOverrides { Data = data }, dir, []);
+            using var pages = await report.BuildPages();
+            int PageOf(string text) => pages.Cast<Page>().ToList()
+                .FindIndex(p => p.Cast<PageItem>().OfType<PageText>().Any(t => t.Text == text));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(PageOf("Notice"), Is.EqualTo(0));
+                Assert.That(PageOf("Form"), Is.EqualTo(1));
+                Assert.That(PageOf("Lines"), Is.EqualTo(1));
+            });
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

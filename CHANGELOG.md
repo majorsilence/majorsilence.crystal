@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A report header that does not fit under the one above it prints whole on the next page,
+  as Crystal prints it.** Crystal keeps a section together by default. A report header written
+  free-form in the body had each of its objects moved on only when that object did not fit
+  itself, so a form's logo and title printed at the foot of the page above it and its lines on
+  the next. Such a header is now a table of its own whose band is kept together.
+
 
 - **A subreport set to Suppress Printing If No Records prints nothing without records, as
   Crystal prints it.** The option is read from byte 46 of the margins record
