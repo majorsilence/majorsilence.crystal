@@ -259,7 +259,7 @@ public sealed class RdlConverter
             FormulaTranspiler.GroupingOnField = outerGroupingOnField;
             FormulaTranspiler.DateReference = outerDateReference;
         }
-        string rdl = ScopeRecordFunctionsInTables(AddTrailingRoom(AddNoRowsPass(sb.ToString()), report));
+        string rdl = ScopeRecordFunctionsInTables(AddTrailingRoom(AddNoRowsPass(sb.ToString(), report.ConvertDatabaseNulls), report));
         rdl = report.Fields.OfType<DatabaseField>().Any() ? InlineFormulasInPageBands(rdl) : InlineFormulasOutsideDataRegions(rdl);
         return PrintsInAPageFooter(report) ? OwnPageNumbers(rdl) : rdl;
     }
@@ -2956,13 +2956,22 @@ public sealed class RdlConverter
     /// An ungrouped report makes the same pass over its Details, and so does a subreport
     /// given no rows: the Crystal runtime prints its group sections and Details once between
     /// its report header and footer.
+    ///
+    /// Where the record selection turned away the records that were read and the report
+    /// converts database nulls, the pass is over one record that holds every field's default
+    /// instead, where that record passes the selection itself: the Crystal runtime prints a
+    /// string field blank, a number 0, a formula what it makes of those ("0.0000"), a sum,
+    /// average, maximum or minimum 0 and a count 1, and a section suppressed where a sum is 0
+    /// does not print. With the option off, with a selection the defaults fail too, or with no
+    /// record read at all, the fields stay null and print blank, and so do the summaries.
     /// </summary>
-    private string AddNoRowsPass(string rdl)
+    private string AddNoRowsPass(string rdl, bool convertDatabaseNulls)
     {
         System.Xml.Linq.XNamespace ns = RdlNs;
         var doc = System.Xml.Linq.XDocument.Parse(rdl, System.Xml.Linq.LoadOptions.PreserveWhitespace);
         var items = doc.Root?.Element(ns + "Body")?.Element(ns + "ReportItems");
         if (items is null) return rdl;
+        var dataSets = doc.Root!.Element(ns + "DataSets")?.Elements(ns + "DataSet").ToList() ?? [];
 
         IEnumerable<System.Xml.Linq.XElement> RowsOf(System.Xml.Linq.XElement? band) =>
             band?.Element(ns + "TableRows")?.Elements(ns + "TableRow") ?? [];
@@ -2973,77 +2982,110 @@ public sealed class RdlConverter
         foreach (var table in items.Elements(ns + "Table"))
         {
             var groups = table.Element(ns + "TableGroups")?.Elements(ns + "TableGroup").ToList() ?? [];
-            var rows = groups.SelectMany(g => RowsOf(g.Element(ns + "Header")))
+            var source = groups.SelectMany(g => RowsOf(g.Element(ns + "Header")))
                 .Concat(RowsOf(table.Element(ns + "Details")))
                 .Concat(Enumerable.Reverse(groups).SelectMany(g => RowsOf(g.Element(ns + "Footer"))))
                 .Where(r => !AlwaysHidden(r, ns))
-                .Select(r => new System.Xml.Linq.XElement(r))
                 .ToList();
-            if (rows.Count == 0) continue;
+            if (source.Count == 0) continue;
 
-            // An item's name must be unique in the report, so each copied one is renamed, and
-            // a reference to it among these rows with it. A subreport's parameter names the
-            // subreport's own parameter and keeps its name.
-            var renamed = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var e in rows.SelectMany(r => r.Descendants()))
-                if (e.Attribute("Name") is { } name && e.Name.LocalName != "Parameter")
-                    name.Value = renamed[name.Value] = name.Value + "_NoRows";
             // A group's scope does not reach the table's footer, and over no rows a summary
             // has nothing to print.
             var scopes = groups.Select(g => g.Element(ns + "Grouping")?.Attribute("Name")?.Value)
                 .OfType<string>().Select(n => $"\"{n}\"").ToList();
-            foreach (var text in rows.SelectMany(r => r.DescendantNodes()).OfType<System.Xml.Linq.XText>().ToList())
+            string dataSet = table.Element(ns + "DataSetName")?.Value ?? "DataSet1";
+
+            // Crystal's record of defaults, where the report converts database nulls and a record
+            // selection (the DataSet's filter) turned away the records read. The runtime makes
+            // its pass over that record only where the record passes the selection itself:
+            // {Amount} = 0 does, {Years} = 1 does not, and then the fields are null as before.
+            // So the pass is written twice, each shown on the selection's answer for defaults.
+            Dictionary<string, string?>? dataSetFields = null;
+            string? passesOnDefaults = null;
+            if (convertDatabaseNulls && !BlankWithoutRows
+                && dataSets.FirstOrDefault(d => d.Attribute("Name")?.Value == dataSet) is { } ds
+                && ds.Element(ns + "Filters")?.Element(ns + "Filter")?.Element(ns + "FilterExpression")?.Value is { } filter
+                && filter.StartsWith('='))
             {
-                if (!text.Value.StartsWith('=')) continue;
-                // Over no record a formula that reads the data prints nothing, rather than what
-                // it makes of empty fields ("UNKNOWN TYPE"), and a colour formula on the record
-                // number colours nothing: the Crystal runtime prints a pick list's Details band
-                // with no rows blank and white. A formula of parameters and constants prints.
-                if (text.Parent?.Parent?.Name.LocalName != "Visibility")
-                    text.Value = FieldReference.Replace(text.Value, m =>
-                        IsDataFreeFormula(m.Groups[1].Value, []) ? m.Value : "Nothing");
-                if (text.Parent?.Ancestors(ns + "Style").Any() == true && ContainsAggregateCall(text.Value))
-                {
-                    text.Parent.Remove();
-                    continue;
-                }
-                if (text.Parent?.Name.LocalName == "Value"
-                    && (ContainsAggregateCall(text.Value) || scopes.Any(s => text.Value.Contains(s, StringComparison.Ordinal))))
-                {
-                    text.Value = "";
-                    continue;
-                }
-                if (scopes.Any(s => text.Value.Contains(s, StringComparison.Ordinal)))
-                {
-                    text.Parent?.Remove();
-                    continue;
-                }
-                text.Value = NoRowsReference.Replace(text.Value, m =>
-                    renamed.TryGetValue(m.Groups[2].Value, out var to) ? m.Groups[1].Value + to + m.Groups[3].Value : m.Value);
+                dataSetFields = ds.Element(ns + "Fields")?.Elements(ns + "Field")
+                    .Where(f => f.Attribute("Name") is not null)
+                    .GroupBy(f => f.Attribute("Name")!.Value, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First().Element(ns + "Value")?.Value, StringComparer.OrdinalIgnoreCase);
+                passesOnDefaults = dataSetFields is null ? null : OnDefaultRecord(filter, dataSetFields);
+                if (passesOnDefaults is null || ContainsAggregateCall(passesOnDefaults))
+                    (dataSetFields, passesOnDefaults) = (null, null);
             }
 
-            string dataSet = table.Element(ns + "DataSetName")?.Value ?? "DataSet1";
-            // A subreport set to Suppress Blank Subreport prints none of the pass, and keeps the
-            // room of it: each cell is left empty at its row's height.
-            if (BlankWithoutRows)
-                foreach (var cellItems in rows.SelectMany(r => r.Element(ns + "TableCells")!.Elements(ns + "TableCell"))
-                             .Select(tc => tc.Element(ns + "ReportItems")).OfType<System.Xml.Linq.XElement>().ToList())
-                    cellItems.ReplaceNodes(new System.Xml.Linq.XElement(ns + "Textbox",
-                        new System.Xml.Linq.XAttribute("Name", $"Textbox_{++_textboxCounter}_NoRows"),
-                        new System.Xml.Linq.XElement(ns + "Value", "")));
-            foreach (var row in rows)
+            var rows = Pass(null, "_NoRows", passesOnDefaults is null ? null : $"({passesOnDefaults[1..]})");
+            if (dataSetFields is not null)
+                rows.AddRange(Pass(dataSetFields, "_Default_NoRows", $"Not ({passesOnDefaults![1..]})"));
+
+            List<System.Xml.Linq.XElement> Pass(Dictionary<string, string?>? fields, string suffix, string? hiddenToo)
             {
-                var visibility = row.Element(ns + "Visibility");
-                string? own = visibility?.Element(ns + "Hidden")?.Value.Trim();
-                // Such a subreport's section suppressed by a formula on a field takes its room
-                // too: over no record the field is null and the formula answers nothing.
-                if (BlankWithoutRows && own is not null && FieldReference.IsMatch(own))
-                    own = null;
-                string? hidden = EitherHidden(own,
-                    $"=CountRows(\"{dataSet}\") > 0");
-                visibility?.Remove();
-                row.Element(ns + "Height")!.AddAfterSelf(
-                    new System.Xml.Linq.XElement(ns + "Visibility", new System.Xml.Linq.XElement(ns + "Hidden", hidden)));
+                var rows = source.Select(r => new System.Xml.Linq.XElement(r)).ToList();
+                // An item's name must be unique in the report, so each copied one is renamed, and
+                // a reference to it among these rows with it. A subreport's parameter names the
+                // subreport's own parameter and keeps its name.
+                var renamed = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var e in rows.SelectMany(r => r.Descendants()))
+                    if (e.Attribute("Name") is { } name && e.Name.LocalName != "Parameter")
+                        name.Value = renamed[name.Value] = name.Value + suffix;
+                foreach (var text in rows.SelectMany(r => r.DescendantNodes()).OfType<System.Xml.Linq.XText>().ToList())
+                {
+                    if (!text.Value.StartsWith('=')) continue;
+                    // Over no record a formula that reads the data prints nothing, rather than what
+                    // it makes of empty fields ("UNKNOWN TYPE"), and a colour formula on the record
+                    // number colours nothing: the Crystal runtime prints a pick list's Details band
+                    // with no rows blank and white. A formula of parameters and constants prints.
+                    // Over the record of defaults each expression reads the defaults.
+                    if (fields is not null && OnDefaultRecord(text.Value, fields) is { } onDefault)
+                        text.Value = onDefault;
+                    else if (text.Parent?.Parent?.Name.LocalName != "Visibility")
+                        text.Value = FieldReference.Replace(text.Value, m =>
+                            IsDataFreeFormula(m.Groups[1].Value, []) ? m.Value : "Nothing");
+                    if (text.Parent?.Ancestors(ns + "Style").Any() == true && ContainsAggregateCall(text.Value))
+                    {
+                        text.Parent.Remove();
+                        continue;
+                    }
+                    if (text.Parent?.Name.LocalName == "Value"
+                        && (ContainsAggregateCall(text.Value) || scopes.Any(s => text.Value.Contains(s, StringComparison.Ordinal))))
+                    {
+                        text.Value = "";
+                        continue;
+                    }
+                    if (scopes.Any(s => text.Value.Contains(s, StringComparison.Ordinal)))
+                    {
+                        text.Parent?.Remove();
+                        continue;
+                    }
+                    text.Value = NoRowsReference.Replace(text.Value, m =>
+                        renamed.TryGetValue(m.Groups[2].Value, out var to) ? m.Groups[1].Value + to + m.Groups[3].Value : m.Value);
+                }
+
+                // A subreport set to Suppress Blank Subreport prints none of the pass, and keeps the
+                // room of it: each cell is left empty at its row's height.
+                if (BlankWithoutRows)
+                    foreach (var cellItems in rows.SelectMany(r => r.Element(ns + "TableCells")!.Elements(ns + "TableCell"))
+                                 .Select(tc => tc.Element(ns + "ReportItems")).OfType<System.Xml.Linq.XElement>().ToList())
+                        cellItems.ReplaceNodes(new System.Xml.Linq.XElement(ns + "Textbox",
+                            new System.Xml.Linq.XAttribute("Name", $"Textbox_{++_textboxCounter}_NoRows"),
+                            new System.Xml.Linq.XElement(ns + "Value", "")));
+                foreach (var row in rows)
+                {
+                    var visibility = row.Element(ns + "Visibility");
+                    string? own = visibility?.Element(ns + "Hidden")?.Value.Trim();
+                    // Such a subreport's section suppressed by a formula on a field takes its room
+                    // too: over no record the field is null and the formula answers nothing.
+                    if (BlankWithoutRows && own is not null && FieldReference.IsMatch(own))
+                        own = null;
+                    string? hidden = EitherHidden(own,
+                        $"=CountRows(\"{dataSet}\") > 0" + (hiddenToo is null ? "" : " OrElse " + hiddenToo));
+                    visibility?.Remove();
+                    row.Element(ns + "Height")!.AddAfterSelf(
+                        new System.Xml.Linq.XElement(ns + "Visibility", new System.Xml.Linq.XElement(ns + "Hidden", hidden)));
+                }
+                return rows;
             }
 
             // The engine counts a footer's hidden rows at their height when it decides whether
@@ -3127,6 +3169,69 @@ public sealed class RdlConverter
         report.Sections.Where(s => s.Type == SectionType.ReportFooter).Reverse()
             .TakeWhile(s => s.Objects.Count == 0 && !s.Suppress && s.SuppressFormula is null && !s.SuppressBlank)
             .Sum(s => Math.Max(0, s.HeightTwips));
+
+    /// <summary>
+    /// An expression of the no-records pass as it reads on Crystal's record of defaults (see
+    /// AddNoRowsPass), or null when it grows too long to write. Each field reads its default:
+    /// a column the report converts nulls of gives the default its DataSet field gives a null,
+    /// a date or picture stays null, and a formula is its own expression read the same way. A
+    /// summary over the one record is the record's value, and a count of it 1.
+    /// </summary>
+    private string? OnDefaultRecord(string expr, Dictionary<string, string?> fields)
+    {
+        string Read(string e, int depth) => FieldReference.Replace(e, m =>
+        {
+            string name = m.Groups[1].Value;
+            if (IsDataFreeFormula(name, [])) return m.Value;
+            if (depth >= 12 || !fields.TryGetValue(name, out string? value) || value is null || !value.StartsWith('='))
+                return "Nothing";
+            if (StoredValueDefault.Match(value) is { Success: true } stored)
+                return stored.Groups[2].Value;
+            return "(" + Read(value[1..], depth + 1) + ")";
+        });
+        string result = OneRecordSummaries(Read(expr, 0));
+        return result.Length > 100_000 ? null : result;
+    }
+
+    // A converted-null column's DataSet field: its stored value, or the default for a null.
+    private static readonly System.Text.RegularExpressions.Regex StoredValueDefault =
+        new(@"^=IIf\(Fields!([A-Za-z0-9_]+)\.Value <> Nothing, Fields!\1\.Value, (.+)\)$");
+
+    private static readonly System.Text.RegularExpressions.Regex OneRecordSummary =
+        new(@"(?<![\w.!])(Sum|Avg|Min|Max|First|Last|CountDistinct|Count|RowNumber|Previous|Next)\s*\(");
+
+    // Summaries over one record: a sum, average, maximum, minimum, first or last is the
+    // record's value, a count and the record number 1, and the record before or after it null.
+    // Another aggregate (a running value, a count of the DataSet's rows) is left as it is.
+    private static string OneRecordSummaries(string expr)
+    {
+        for (int guard = 0; guard < 10_000; guard++)
+        {
+            var m = OneRecordSummary.Matches(expr).FirstOrDefault(x => expr[..x.Index].Count(c => c == '"') % 2 == 0);
+            if (m is null) break;
+            int open = m.Index + m.Length - 1, depth = 0, close = -1, argEnd = -1;
+            bool quoted = false;
+            for (int i = open; i < expr.Length && close < 0; i++)
+            {
+                char c = expr[i];
+                if (c == '"') quoted = !quoted;
+                else if (quoted) continue;
+                else if (c == '(') depth++;
+                else if (c == ')' && --depth == 0) close = i;
+                else if (c == ',' && depth == 1 && argEnd < 0) argEnd = i;
+            }
+            if (close < 0) break;
+            string first = expr[(open + 1)..(argEnd < 0 ? close : argEnd)];
+            string with = m.Groups[1].Value switch
+            {
+                "Count" or "CountDistinct" or "RowNumber" => "1",
+                "Previous" or "Next" => "Nothing",
+                _ => "(" + first + ")",
+            };
+            expr = expr[..m.Index] + with + expr[(close + 1)..];
+        }
+        return expr;
+    }
 
     // A name an expression refers to: a scope in quotes, or a report item.
     private static readonly System.Text.RegularExpressions.Regex NoRowsReference =

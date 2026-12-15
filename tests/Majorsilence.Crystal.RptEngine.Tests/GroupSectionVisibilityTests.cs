@@ -155,6 +155,105 @@ public class GroupSectionVisibilityTests
         Assert.That(two.Count(t => t == "LINE"), Is.EqualTo(2));
     }
 
+    // Grouped with a details table, its record selection turning every row away (each row has
+    // a code; a record of defaults, whose code is "", passes it). The Details
+    // print a code, an amount and a formula on both; the group footer a sum of the amounts,
+    // and a second footer is suppressed where that sum is 0.
+    private static ReportDefinition Selected(bool convertNulls, string selection = "{T.Code} = \"\"") => new()
+    {
+        ReportTitle = "Selected",
+        ConvertDatabaseNulls = convertNulls,
+        RecordSelectionFormula = selection,
+        Fields = [
+            new DatabaseField { Name = "Region", ColumnName = "Region", TableName = "T", DataType = "String" },
+            new DatabaseField { Name = "Code", ColumnName = "Code", TableName = "T", DataType = "String" },
+            new DatabaseField { Name = "Amount", ColumnName = "Amount", TableName = "T", DataType = "Float64" },
+            new FormulaField { Name = "Rate", FormulaText = "\"RATE \" + ToText({T.Amount}, 4) + \" \" + {T.Code}", ResultType = "String" }],
+        Groups = [new GroupDefinition { Level = 0, FieldName = "Region", TableName = "T" }],
+        Sections = [
+            new Section { Type = SectionType.GroupHeader, HeightTwips = 300, GroupLevel = 0, Objects = [
+                new TextObject { Name = "HeaderText", Text = "GROUP-HEADER", Bounds = new(0, 0, 2880, 240) }] },
+            new Section { Type = SectionType.Details, HeightTwips = 300, Objects = [
+                new FieldObject { Name = "CodeField", FieldName = "Code", Bounds = new(0, 0, 1440, 240) },
+                new FieldObject { Name = "AmountField", FieldName = "Amount", Bounds = new(1440, 0, 1440, 240) },
+                new FieldObject { Name = "RateField", FieldName = "@Rate", Bounds = new(2880, 0, 2880, 240) }] },
+            new Section { Type = SectionType.GroupFooter, HeightTwips = 300, GroupLevel = 0, Objects = [
+                new TextObject { Name = "TotalLabel", Text = "TOTAL", Bounds = new(0, 0, 1440, 240) },
+                new FieldObject { Name = "TotalField", FieldName = "Amount", SummaryFunction = AggregateFunction.Sum,
+                    Bounds = new(1440, 0, 1440, 240) }] },
+            new Section { Type = SectionType.GroupFooter, HeightTwips = 300, GroupLevel = 0,
+                SuppressFormula = "Sum ({T.Amount}, {T.Region}) = 0", Objects = [
+                new TextObject { Name = "NonZeroText", Text = "NON-ZERO", Bounds = new(0, 0, 2880, 240) }] }]
+    };
+
+    private static DataTable Coded(params (string Region, string Code, double Amount)[] rows)
+    {
+        var data = new DataTable();
+        data.Columns.Add("Region", typeof(string));
+        data.Columns.Add("Code", typeof(string));
+        data.Columns.Add("Amount", typeof(double));
+        foreach (var (region, code, amount) in rows)
+            data.Rows.Add(region, code, amount);
+        return data;
+    }
+
+    // Records read and all turned away by the record selection, with Convert Database NULL
+    // Values to Default on: the Crystal runtime makes its pass over one record of defaults.
+    // The amount prints 0, the formula what it makes of 0 and "", the sum 0, and the footer
+    // suppressed where the sum is 0 does not print.
+    [Test]
+    public async Task RecordsTheSelectionTurnsAway_WithNullsConverted_PrintTheirDefaults()
+    {
+        var printed = await Printed(Selected(convertNulls: true), Coded(("West", "A1", 5), ("East", "B2", 7)));
+
+        Assert.That(printed.Count(t => t == "GROUP-HEADER"), Is.EqualTo(1));
+        Assert.That(printed.Count(t => t.Trim() == "RATE 0.0000"), Is.EqualTo(1));
+        Assert.That(printed.Count(t => t.Trim() is "0" or "0.00"), Is.EqualTo(2), string.Join(" | ", printed));
+        Assert.That(printed, Does.Contain("TOTAL"));
+        Assert.That(printed, Does.Not.Contain("NON-ZERO"));
+        Assert.That(printed.Any(t => t.Contains("A1") || t.Contains("B2")), Is.False);
+    }
+
+    // With the option off the fields of that record are null: they and the formulas on them
+    // print blank, the sum prints nothing, and a suppress formula on it is null, so the
+    // footer prints.
+    [Test]
+    public async Task RecordsTheSelectionTurnsAway_WithNullsKept_PrintBlank()
+    {
+        var printed = await Printed(Selected(convertNulls: false), Coded(("West", "A1", 5)));
+
+        Assert.That(printed.Count(t => t == "GROUP-HEADER"), Is.EqualTo(1));
+        Assert.That(printed.Any(t => t.Contains("RATE")), Is.False);
+        Assert.That(printed.Any(t => t.Trim() is "0" or "0.00"), Is.False, string.Join(" | ", printed));
+        Assert.That(printed, Does.Contain("NON-ZERO"));
+    }
+
+    // A selection the record of defaults fails as well: the Crystal runtime makes its pass
+    // with the fields null, as with the option off.
+    [Test]
+    public async Task RecordsTheSelectionTurnsAway_ThatDefaultsFailToo_PrintBlank()
+    {
+        var printed = await Printed(Selected(convertNulls: true, "{T.Region} = \"Nowhere\""), Coded(("West", "A1", 5)));
+
+        Assert.That(printed.Count(t => t == "GROUP-HEADER"), Is.EqualTo(1));
+        Assert.That(printed.Any(t => t.Contains("RATE")), Is.False);
+        Assert.That(printed.Any(t => t.Trim() is "0" or "0.00"), Is.False, string.Join(" | ", printed));
+        Assert.That(printed, Does.Contain("NON-ZERO"));
+    }
+
+    // No record read at all: the fields stay null whatever the option says.
+    [Test]
+    public async Task NoRecordsRead_WithNullsConverted_PrintBlank()
+    {
+        var definition = Selected(convertNulls: true);
+        definition.RecordSelectionFormula = null;
+        var printed = await Printed(definition, Coded());
+
+        Assert.That(printed.Count(t => t == "GROUP-HEADER"), Is.EqualTo(1));
+        Assert.That(printed.Any(t => t.Contains("RATE")), Is.False);
+        Assert.That(printed.Any(t => t.Trim() is "0" or "0.00"), Is.False, string.Join(" | ", printed));
+    }
+
     [Test]
     public async Task WithADetailsTable_AndRows_NothingPrintsTwice()
     {

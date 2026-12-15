@@ -7,6 +7,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A report whose record selection turns every record away prints its fields' defaults, as
+  Crystal prints them, where it converts database nulls.** With records read and none
+  selected, Crystal's pass over the group sections and Details is over one record that holds
+  each field's default, where that record passes the selection itself: a number prints 0, a
+  string nothing, a formula what it makes of those ("0.0000"), a sum 0 and a count 1, and a
+  section suppressed where a sum is 0 does not print. That pass printed every field and
+  formula on the data blank, left out its summaries and printed such a section. With the
+  option off, or a selection the defaults fail too, it prints as before.
+
 - **A text set on one line prints the characters Crystal prints, aligned as Crystal aligns
   them.** Crystal lays a text that may not grow, in a box one line tall, out in the widths it
   measures lines with, keeps each character that starts within the box and drops the rest
