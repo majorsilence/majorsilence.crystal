@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A text field that may not grow prints only the lines of its own height in a detail row
+  another field grows, as Crystal prints it.** Crystal keeps such a box at the height it was
+  drawn when a growing object makes its section taller, and prints the lines that fit there.
+  A table cell's textbox is as tall as its row, so a list's fixed amount column, its value
+  two lines, printed both beside a description that grew to three, where Crystal prints the
+  first. Such a field is now placed in its cell at its own bounds, in a Rectangle.
+
 - **A Details section printed once starts and ends its page as it asks, as Crystal prints it.**
   A report that reads no table prints each Details section once, as a band in the body, and
   those bands ignored New Page Before and New Page After: a form's later sections, each set to

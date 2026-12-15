@@ -2576,6 +2576,7 @@ public sealed class RdlConverter
             w.WriteStartElement("TableCells", RdlNs);
             for (int si = 0; si < leadCols; si++)
                 WriteTableCell(w, string.Empty);
+            bool rowGrows = detailFieldObjects.Any(f => DetailCellGrows(f, report));
             for (int ci = 0; ci < columns.Count; ci++)
             {
                 // The column's own object first: a database field and a formula of the same
@@ -2620,10 +2621,11 @@ public sealed class RdlConverter
                 // Such a field is placed at its own width inside the cell, where Crystal cuts
                 // its line; the cell's own sides cut a label's address to a dot.
                 if (fo is not null && ci < colWidths.Count && ci < columnStarts.Count
-                    && fo.Bounds.Width > colWidths[ci] && PrintsOnOneLine(fo, report))
+                    && (fo.Bounds.Width > colWidths[ci] && PrintsOnOneLine(fo, report)
+                        || KeepsDrawnHeight(fo, report, rowGrows)))
                 {
                     WriteTableCell(w, cellVal, fo.Format, frame: CellFrameTwips(fo, columnStarts[ci]),
-                        lineBreak: TableCellLineBreak(fo, report), oneLine: true,
+                        lineBreak: TableCellLineBreak(fo, report), oneLine: PrintsOnOneLine(fo, report),
                         hidden: EitherHidden(DetailDuplicateHidden(fo, cellVal, report), CellSuppressed(fo, report)));
                     continue;
                 }
@@ -2807,6 +2809,7 @@ public sealed class RdlConverter
                 ? band.Objects.OfType<FieldObject>().OrderBy(o => o.Bounds.Left).ToList()
                 : [];
             int col = 0;
+            bool rowGrows = fields.Any(f => DetailCellGrows(f, report));
             for (int k = 0; k < fields.Count; k++)
             {
                 var fo = fields[k];
@@ -2832,10 +2835,15 @@ public sealed class RdlConverter
                 int padTop = height > 0 ? Math.Max(0, fo.Bounds.Top) : 0;
                 // In a cell of fixed height a field's lines run on to the foot of the cell.
                 int padBottom = height > 0 && !_detailCellsFixed ? Math.Max(0, height - padTop - fo.Bounds.Height) : 0;
+                // A text field that may not grow keeps the height it was drawn at in a row another
+                // field grows (see KeepsDrawnHeight).
+                bool keepsHeight = KeepsDrawnHeight(fo, report, rowGrows);
                 // A field's own suppress formula hides it here as in the single-band row: amounts
                 // a parameter suppresses do not print on any line of the band.
                 WriteTableCell(w, value, fo.Format, colSpan: end - start,
-                    inset: new CellInset(0, padRight, padTop, padBottom), boxHeightTwips: fo.Bounds.Height,
+                    inset: keepsHeight ? default : new CellInset(0, padRight, padTop, padBottom),
+                    frame: keepsHeight ? CellFrameTwips(fo, grid.Starts[start]) : null,
+                    boxHeightTwips: fo.Bounds.Height,
                     lineBreak: TableCellLineBreak(fo, report, spanWidth - padRight),
                     oneLine: PrintsOnOneLine(fo, report),
                     hidden: EitherHidden(DetailDuplicateHidden(fo, value, report), CellSuppressed(fo, report)));
@@ -5861,6 +5869,24 @@ public sealed class RdlConverter
         FieldObject field => field.Format?.CanGrow != true || NeverBreaks(field, report),
         _ => false,
     };
+
+    // Whether a detail field's cell grows, as WriteTableCell decides it: a field that may grow
+    // and is not set on one line, unless its line limit fits in its box, in a row whose cells
+    // are not of fixed height.
+    private bool DetailCellGrows(FieldObject? field, ReportDefinition? report) =>
+        field is { Format.CanGrow: true } && !_detailCellsFixed && !PrintsOnOneLine(field, report)
+        && !(LineLimitTwips(field.Format) is int limit && limit <= field.Bounds.Height);
+
+    // Whether a detail field is placed in its cell at its own bounds, the cell holding it in a
+    // Rectangle, rather than filling the cell: a text field that may not grow, in a row another
+    // field can grow. Crystal keeps a box that may not grow at the height it was drawn, and
+    // prints only the lines that fit there, when another object grows its section: a list's
+    // fixed amount column, holding two lines, prints its first beside a description that grew
+    // to three. A cell's textbox is as tall as its row, so in a grown row it printed every line.
+    // A number or a date holds no line break, and is left as it was.
+    private bool KeepsDrawnHeight(FieldObject? field, ReportDefinition? report, bool rowGrows) =>
+        rowGrows && field is not null && field.Bounds.Height > 0 && !DetailCellGrows(field, report)
+        && !NeverBreaks(field, report);
 
     // A field of a number, a date or any other type that is not text (see PrintsOnOneLine).
     private static bool NeverBreaks(FieldObject field, ReportDefinition? report) =>
