@@ -1684,7 +1684,8 @@ public sealed class RdlConverter
         var fieldBoundPageFooters = report.Sections
             .Where(s => (s.Type == SectionType.PageFooter || s.Type == SectionType.ReportFooter
                          || (!hasTable && !groupsWithoutTable && s.Type == SectionType.GroupFooter))
-                        && (NeedsTableRouting(s) || hasTable && PrintsAtBottomAsARow(s)))
+                        && (NeedsTableRouting(s) || hasTable && PrintsAtBottomAsARow(s)
+                            || hasTable && DrawsInReportFooter(s)))
             .ToList();
 
         // Free-form text/field objects from non-detail body sections. When a Table was
@@ -2284,8 +2285,14 @@ public sealed class RdlConverter
                     w.WriteStartElement("Header", RdlNs);
                     w.WriteElementString("RepeatOnNewPage", RdlNs, ghSection.RepeatGroupHeader ? "true" : "false");
                     w.WriteStartElement("TableRows", RdlNs);
+                    // With no detail columns to place it by - details that print only a
+                    // subreport, say - the caption has no cell of its own: the first column is
+                    // an even share of the page, so a caption wider than that was cut to its
+                    // first words and drawn at the table's edge rather than where it stands.
+                    // Crystal prints the header's objects where they are placed.
+                    bool ghNoColumnPositions = columnStarts.Count == 0 && hasCaptionObject;
                     if (ghExtras.Count > ghFreeCells || ghFieldsOutOfPlace || ghExtrasOutOfPlace || HoldsSeveralLines(ghSection)
-                        || DrawnBeneath(ghSection) || DrawsShape(ghSection))
+                        || DrawnBeneath(ghSection) || DrawsShape(ghSection) || ghNoColumnPositions)
                     {
                         WriteGroupBandFreeForm(w, ghSection, report, tableCols, tableLeftTwips, consumedExtras);
                     }
@@ -4114,6 +4121,14 @@ public sealed class RdlConverter
     private static bool PrintsAtBottomAsARow(Section section) =>
         section.PrintAtBottomOfPage && section.Type is SectionType.GroupFooter or SectionType.ReportFooter
         && !AlwaysSuppressed(section) && HasRenderableContent(section);
+
+    // A report footer that draws a line or a box: Crystal prints it once after the last record,
+    // as it prints the footer's text. The table's own footer row joins only the footer's
+    // text, so a rule closing a list under its last record went unprinted; it is written as a
+    // free-form row, where every object keeps its place.
+    private static bool DrawsInReportFooter(Section section) =>
+        section.Type == SectionType.ReportFooter && !AlwaysSuppressed(section)
+        && section.Objects.OfType<ShapeObject>().Any();
 
     // Whether the section is drawn beneath the ones after it, as a free-form row of no height.
     private bool DrawnBeneath(Section section) => _drawnBeneath.Contains(section);

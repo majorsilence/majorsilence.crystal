@@ -7,6 +7,16 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A group's caption over details that print only a subreport prints whole, where it is
+  placed, and a line in a report footer prints, as Crystal prints them.** A group header's
+  caption went into the table's first cell; with nothing but a subreport in the details
+  there are no detail columns to place it by, so the cell was an even share of the page and
+  the caption was cut to its first words and drawn at the table's edge. Such a header is now
+  written free-form, each object where it is placed. A report footer's line or box was
+  dropped where the details are a table, whose footer row joins only the footer's text: a
+  subreport listing a customer's orders lost the rule closing each list, and its room. Such
+  a footer is now a free-form row of the table's footer.
+
 - **A database field and a formula of the same name in the details each keep their own
   format.** The column for `{T.Rate}` took the format of the `{@Rate}` object beside it, so a
   rate printed with five decimals in Crystal printed as a bare number.

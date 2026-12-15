@@ -118,4 +118,63 @@ public class GroupBandPlacementTests
         Assert.That(cells, Has.Count.GreaterThan(1));
         Assert.That(cells.Last().Descendants(Rdl + "Value").Single().Value, Is.EqualTo("=Sum(Fields!Amount.Value)"));
     }
+
+    // A list grouped on region whose details print only a subreport of each customer's orders,
+    // closed by a rule in the subreport's report footer.
+    private static ReportDefinition RegionsWithSubreport(params ReportObject[] header) => new()
+    {
+        Fields =
+        [
+            new DatabaseField { Name = "Region", ColumnName = "Region", TableName = "Orders", DataType = "String" },
+            new DatabaseField { Name = "RegionName", ColumnName = "RegionName", TableName = "Orders", DataType = "String" },
+        ],
+        Groups = [new GroupDefinition { Level = 0, FieldName = "Region", TableName = "Orders" }],
+        Sections =
+        [
+            new Section { Type = SectionType.GroupHeader, GroupLevel = 0, HeightTwips = 240, Objects = [.. header] },
+            new Section { Type = SectionType.Details, HeightTwips = 540, Objects = [
+                new SubreportObject { Name = "Orders", SubreportName = "Orders", Bounds = new(120, 120, 11000, 300), Report = OrdersSubreport() }] },
+        ]
+    };
+
+    private static ReportDefinition OrdersSubreport() => new()
+    {
+        ReportTitle = "Orders",
+        Fields = [new DatabaseField { Name = "OrderNo", ColumnName = "OrderNo", TableName = "OrderLines", DataType = "String" }],
+        Sections =
+        [
+            new Section { Type = SectionType.Details, HeightTwips = 240, Objects = [
+                new FieldObject { Name = "OrderNoField", FieldName = "OrderNo", Bounds = new(120, 0, 1440, 221) }] },
+            new Section { Type = SectionType.ReportFooter, HeightTwips = 220, Objects = [
+                new LineObject { Name = "Rule", Bounds = new(120, 120, 11280, 0) }] },
+        ]
+    };
+
+    [Test]
+    public void ACaptionOverDetailsWithNoColumns_PrintsWhereItIsPlaced()
+    {
+        // With only a subreport in the details the table has no columns to place the caption
+        // by: it went into the first of nine even columns, cut to its first words and drawn
+        // at the table's edge.
+        var rdl = Converted(RegionsWithSubreport(
+            new TextObject { Name = "Caption", Text = "{Group #1} - {Orders.RegionName}", Bounds = new(120, 0, 3375, 240) }));
+
+        var caption = Band(rdl, "Header").Descendants(Rdl + "Textbox")
+            .Single(t => (t.Element(Rdl + "Value")?.Value ?? "").Contains("RegionName"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(Points(caption.Element(Rdl + "Left")?.Value), Is.EqualTo(6).Within(0.1));
+            Assert.That(Points(caption.Element(Rdl + "Width")?.Value), Is.EqualTo(168.75).Within(0.1));
+        });
+    }
+
+    [Test]
+    public void ARuleInAReportFooter_Prints()
+    {
+        // The table's own footer row joined only the footer's text, and the rule closing each
+        // customer's orders was lost.
+        var footer = Converted(OrdersSubreport()).Descendants(Rdl + "Table").Single().Element(Rdl + "Footer");
+
+        Assert.That(footer?.Descendants(Rdl + "Line").Count(), Is.EqualTo(1));
+    }
 }
