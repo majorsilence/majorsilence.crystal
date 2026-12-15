@@ -717,6 +717,34 @@ public class LetterLayoutTests
     }
 
     [Test]
+    public void AnEmptyParagraphOpenedByABoldBreak_IsABoldLine()
+    {
+        // A heading in bold, an empty line, and plain text: the empty line opens with the
+        // heading's bold line break, and Crystal sets it at bold's taller pitch.
+        var notice = new TextObject
+        {
+            Name = "Notice", Text = "Heading\n\nPay now.",
+            Bounds = new(0, 0, 9000, 1440),
+            Format = new ObjectFormat { FontName = "Arial", FontSize = 11, IsTextObject = true },
+            Runs =
+            [
+                new TextRun("Heading\n", "Arial", 11, true, false, false),
+                new TextRun("\nPay ", "Arial", 11, false, false, false),
+                new TextRun("now.", "Arial", 11, true, false, false),
+            ],
+            Paragraphs = [new(0, HorizontalAlignment.Center), new(8, HorizontalAlignment.Left), new(9, HorizontalAlignment.Left)],
+        };
+        var report = new ReportDefinition
+        {
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 1440, Objects = [notice] }],
+        };
+
+        string value = Textbox(Converted(report), "Notice").Element(Rdl + "Value")!.Value;
+
+        Assert.That(value, Does.Contain("<div style=\"text-align:left\"><span style=\"line-height:13.5pt\">&nbsp;</span></div>"));
+    }
+
+    [Test]
     public void ABoldRunTallerThanItsText_SetsItsLineAtItsOwnPitch()
     {
         // 11pt Arial for the screen is 17 pixels a line upright and 18 bold: Crystal sets a line

@@ -6099,12 +6099,18 @@ public sealed class RdlConverter
                 }
                 // An empty paragraph's line is in the font of the line break that opens it: a
                 // notice's two empty lines in 8pt under paragraphs in 12pt were each a 12pt line,
-                // and the heading after them 7pt lower than Crystal's.
+                // and the heading after them 7pt lower than Crystal's. So is its style: one opened
+                // by a bold line break is a bold line, which an 11pt tender form for the screen sets
+                // 14.85pt tall against 14.03pt upright; its empty lines under bold headings were
+                // set upright, and each pulled the rest of the form 0.8pt higher than Crystal's.
                 if (c == '\n' && starts.ContainsKey(at + 1))
                 {
                     if (starts.ContainsKey(at))
                         html.Append(previousRun is { } opener && RunFontStyle(opener, fmt, spacing) is { } blankFont
-                            ? $"<span style=\"{blankFont}\">&nbsp;</span>" : "&nbsp;");
+                            ? $"<span style=\"{blankFont}\">&nbsp;</span>"
+                            : previousRun is { } styledOpener && TallerStyledPitch(styledOpener, fmt) is double blankPitch
+                                ? $"<span style=\"line-height:{(blankPitch * spacing).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}pt\">&nbsp;</span>"
+                                : "&nbsp;");
                     at++;
                     previousRun = run;
                     continue;

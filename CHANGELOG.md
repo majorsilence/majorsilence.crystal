@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **An empty line opened by a bold line break is a bold line, as Crystal sets it.** Crystal
+  sets each line at the pitch of the tallest style on it, and an empty paragraph takes the style
+  of the line break that opens it. Empty lines under bold headings were set at the upright
+  pitch, and in a text for the screen in 11pt Arial each pulled the text below 0.8pt higher.
+
 - **A report header that does not fit under the one above it prints whole on the next page,
   as Crystal prints it.** Crystal keeps a section together by default. A report header written
   free-form in the body had each of its objects moved on only when that object did not fit
