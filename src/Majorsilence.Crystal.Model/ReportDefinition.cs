@@ -32,6 +32,13 @@ public sealed class ReportDefinition
     /// </summary>
     public string? PrinterName { get; init; }
 
+    /// <summary>
+    /// The resolution the template's printer settings ask for, in dots an inch; null where
+    /// they name none. Crystal measures the text of a report set for a printer at it where the
+    /// printer offers it (see RdlConverter's line breaks).
+    /// </summary>
+    public int? PrinterResolution { get; init; }
+
     public List<DataSource> DataSources { get; init; } = [];
 
     /// <summary>

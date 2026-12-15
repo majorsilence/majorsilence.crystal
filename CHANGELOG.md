@@ -7,6 +7,21 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Text is measured with the font's pair kerning, and on a printer in GDI's hinted widths,
+  as Crystal measures it.** Crystal moves kerned pairs ("To", "AV", " A") together when it
+  measures a line, both where it breaks a text object's lines and which characters a text
+  set on one line keeps; on a printer it measures in GDI's hinted advances at the
+  printer's resolution: at 600 dpi Arial 8pt's W is 66 pixels against a design width of 63.
+  The converter measured without kerning, and on a printer in design widths, so a one-line
+  label could lose a character Crystal prints (or keep one it drops) and a line could break
+  a word away from Crystal's.
+  A report set for a printer now has the room for its text worked out from the text itself,
+  as one set for no printer has, where it came from the font's average width; and one whose
+  printer settings ask for 300 or 1200 dpi is measured at that, not at 600
+  (`ReportDefinition.PrinterResolution`). The fonts' kerning pairs (Arial, Times New Roman,
+  Verdana) and Arial's hinted advances up to 300 pixels to the em are now in the
+  converter's tables, read from GDI.
+
 - **A report set to Suppress Printing If No Records prints nothing without records, as
   Crystal prints it.** The Crystal runtime exports such a report with no rows as one blank
   page, without its report header, page header or page footer. The option was acted on for

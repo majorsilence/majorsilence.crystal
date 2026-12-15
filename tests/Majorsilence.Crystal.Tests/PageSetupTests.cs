@@ -34,6 +34,22 @@ public class PageSetupTests
     private const int Orientation = 0x1, PaperCode = 0x2, Length = 0x4, Width = 0x8;
     private const int Portrait = 1, Landscape = 2;
 
+    // The print quality follows the paper, copies and source in the mask's order; a named
+    // quality (Windows' high is -4) is no resolution, and neither is a setting not given.
+    [Test]
+    public void PrinterResolution_IsThePrintQualityInDotsAnInch()
+    {
+        const int Copies = 0x100, Source = 0x200, Quality = 0x400, Duplex = 0x1000;
+        Assert.Multiple(() =>
+        {
+            Assert.That(RptParser.ReadPrinterResolution(
+                PrinterSettings(Orientation | PaperCode | Copies | Source | Quality, Portrait, 1, 1, 7, 300)), Is.EqualTo(300));
+            Assert.That(RptParser.ReadPrinterResolution(PrinterSettings(Orientation | Quality, Portrait, -4)), Is.Null);
+            Assert.That(RptParser.ReadPrinterResolution(PrinterSettings(Orientation | Duplex, Portrait, 300)), Is.Null);
+            Assert.That(RptParser.ReadPrinterResolution(null), Is.Null);
+        });
+    }
+
     // A real template's settings: the mask also carries scale, copies, source and quality,
     // which follow the paper and must not shift it.
     [Test]

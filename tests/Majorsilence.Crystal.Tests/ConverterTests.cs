@@ -2234,15 +2234,16 @@ public class ConverterTests
     // at a printer's 600, against the 6.95 drawn. The room comes off the side away from
     // the alignment, so the text still sits against its own edge; for justified text it is a
     // WrapInset, so the spread lines still reach the right edge (see JustifiedLineBreak).
-    // In a report set for no printer the heading's own hinted widths say where it breaks
-    // (CrystalLineBreaksRoom): "Amount Still" is 67 of the box's 78 pixels and "Amount Still
-    // Owing" 105, and the engine is given the middle of the room between the two, 6pt short.
+    // The heading's own hinted widths say where it breaks (CrystalLineBreaksRoom): "Amount
+    // Still" is 67 of the box's 78 pixels and "Amount Still Owing" 105, and the engine is
+    // given the middle of the room between the two, 6pt short. At a printer's 600 dpi the
+    // same words fit and break, so the room is the same.
     [TestCase(null, HorizontalAlignment.Right, "6pt", null, null)]
     [TestCase(null, HorizontalAlignment.Left, null, "6pt", null)]
     [TestCase(null, HorizontalAlignment.Default, null, "6pt", null)]
     [TestCase(null, HorizontalAlignment.Justify, null, null, "6pt")]
     [TestCase(null, HorizontalAlignment.Center, "3pt", "3pt", null)]
-    [TestCase("Office Laser", HorizontalAlignment.Right, "7.95pt", null, null)]
+    [TestCase("Office Laser", HorizontalAlignment.Right, "6pt", null, null)]
     public void RdlConverter_TextObject_IsGivenTheRoomCrystalBreaksItsLinesIn(string? printer,
         HorizontalAlignment align, string? paddingLeft, string? paddingRight, string? wrapInset)
     {
@@ -2458,6 +2459,37 @@ public class ConverterTests
         var box = doc.Descendants(ns + "Textbox").Single(t => (string?)t.Attribute("Name") == "Label");
 
         Assert.That((string?)box.Element(ns + "Value"), Is.EqualTo(printed));
+    }
+
+    // Crystal measures the characters of a one-line text with the font's pair kerning and
+    // GDI's hinted advances, on the screen and on a printer alike. Through the runtime, in
+    // Arial 8pt, "AVAV..." keeps its seventeenth character in a box 1,680 twips wide (112
+    // pixels at 96 dpi, each A and V a pixel closer than their advances) and its thirteenth
+    // at a printer's 600 dpi in one 1,152 wide (480 pixels, five closer); a row of Ws gains
+    // its ninth at 1,266 twips (528 pixels, eight of GDI's 66-pixel Ws where the design
+    // width is 63), not at 1,210.
+    [TestCase("AVAVAVAVAVAVAVAVAVAV", 1680, 240, false, 17)]
+    [TestCase("AVAVAVAVAVAVAVAVAVAV", 1665, 240, false, 16)]
+    [TestCase("AVAVAVAVAVAVAVAV", 1152, 190, true, 13)]
+    [TestCase("AVAVAVAVAVAVAVAV", 1150, 190, true, 12)]
+    [TestCase("WWWWWWWWWWWWWW", 1266, 190, true, 9)]
+    [TestCase("WWWWWWWWWWWWWW", 1230, 190, true, 8)]
+    public void RdlConverter_TextOnOneLine_IsMeasuredKernedInHintedAdvances(string text, int widthTwips,
+        int heightTwips, bool printer, int kept)
+    {
+        var report = new ReportDefinition
+        {
+            PrinterName = printer ? "Laser" : null,
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 720, Objects = [
+                new TextObject { Name = "Label", Text = text, Bounds = new(0, 0, widthTwips, heightTwips),
+                    Format = new ObjectFormat { FontName = "Arial", FontSize = 8 } }] }]
+        };
+
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report));
+        var ns = doc.Root!.Name.Namespace;
+        var box = doc.Descendants(ns + "Textbox").Single(t => (string?)t.Attribute("Name") == "Label");
+
+        Assert.That((string?)box.Element(ns + "Value"), Is.EqualTo(text[..kept]));
     }
 
     // Crystal's tab stops are a quarter inch apart from the object's left edge; the engine's

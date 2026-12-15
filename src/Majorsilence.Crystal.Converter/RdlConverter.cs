@@ -59,6 +59,14 @@ public sealed class RdlConverter
     // printer, so this is the root's setting.
     private bool _printerBound;
 
+    // The resolution Crystal measures the report's text at: the screen's 96 dpi for a report
+    // set for No Printer, the printer's otherwise. That is 600 unless the template's printer
+    // settings ask for 300 or 1200: through the runtime, the same sentence in Arial 10pt needs
+    // a box 9,748 twips wide in a report that asks for 300 dpi, 9,677 in one that asks for
+    // 1200 and 9,581 at 600. One that asks for 200, which the printer does not offer, or for
+    // one of Windows' named qualities, is measured at 600.
+    private int _measureDpi = 96;
+
     /// <summary>
     /// The BCP 47 tag carrying this report's number separators, for the styles that need it.
     /// See <see cref="NeedsSeparatorCulture"/>; null when the file records no separators.
@@ -210,6 +218,7 @@ public sealed class RdlConverter
     {
         _subreportNamePrefix = subreportNamePrefix;
         _printerBound = (Root ?? report).PrinterName is not null;
+        _measureDpi = !_printerBound ? 96 : (Root ?? report).PrinterResolution is (300 or 1200) and int dpi ? dpi : 600;
         _boxesBeneath = !HasSectionBackground(Root ?? report);
         var sb = new StringBuilder();
         var settings = new XmlWriterSettings
@@ -5755,7 +5764,7 @@ public sealed class RdlConverter
     /// tenth short of the right edge: 8pt bold headings 58.5pt wide go onto two lines,
     /// where this engine, measuring the font it draws, kept them on one. A report set for
     /// no printer is measured at 96 dpi, where the em is a whole number of pixels and the
-    /// widths are hinted (GdiWidthHints); one set for a printer at the printer's 600.
+    /// widths are hinted (GdiWidthHints); one set for a printer at the printer's (_measureDpi).
     /// Crystal measures its lines with the font's pair kerning, as the engine does when the
     /// report asks for kerning (as every converted report does). Before the engine kerned,
     /// Crystal's breaks were matched best with this room taken half a percent wider, which
@@ -5783,9 +5792,9 @@ public sealed class RdlConverter
             return default;
         int ppem = (int)Math.Round(size * 96 / 72, MidpointRounding.AwayFromZero);
         double measured = _printerBound
-            ? Math.Round(size * 600 / 72, MidpointRounding.AwayFromZero) * 72 / 600
+            ? Math.Round(size * _measureDpi / 72, MidpointRounding.AwayFromZero) * 72 / _measureDpi
             : ppem * 0.75 * GdiWidthHints.Ratio(family, fmt.Bold, fmt.Italic, ppem);
-        double room = (_printerBound || text is null ? null : CrystalLineBreaksRoom(fmt, family, size, ppem, widthTwips, text))
+        double room = (text is null ? null : CrystalLineBreaksRoom(fmt, family, size, _measureDpi, widthTwips, text))
             ?? widthTwips * EmPointsFor(family, size, fmt.Bold, fmt.Italic) / measured;
         int pad = (int)Math.Round((roomTwips ?? widthTwips) - room);
         if (pad <= 0)
@@ -5800,14 +5809,16 @@ public sealed class RdlConverter
 
     /// <summary>
     /// The room, in twips of the drawn font, that has the engine break a text object's own
-    /// text where Crystal breaks it, in a report set for no printer; null where it cannot be
-    /// worked out, and the room then comes from the font's average hinting.
+    /// text where Crystal breaks it; null where it cannot be worked out, and the room then
+    /// comes from the font's average hinting.
     ///
     /// Crystal breaks a line where its width, in GDI's hinted whole-pixel advances at the
-    /// screen's em (GdiAdvances), would pass the object's width rounded to whole pixels: in
+    /// resolution it formats for (GdiAdvances, _measureDpi), would pass the object's width rounded to whole pixels: in
     /// Arial 10pt (13 pixels) a line 576 pixels wide holds text of 576 hinted pixels and
-    /// breaks before a word that takes it to 582. (Crystal also kerns, which moves a line a
-    /// pixel at these sizes now and then; the table leaves kerning out.) A
+    /// breaks before a word that takes it to 582, both with the font's pair kerning
+    /// (GdiKerning), which moves a line a pixel at these sizes now and then. On a printer,
+    /// "Total Amount" in Arial 8pt stays on one line in a box 392 pixels wide: 389 kerned,
+    /// 400 without. A
     /// single ratio for the font cannot say this, as each glyph is hinted its own way and a
     /// line's hinted width can be a percent off the average: a letter's paragraph kept the
     /// next word on a line Crystal ends before it, and every line below moved down by one.
@@ -5817,11 +5828,12 @@ public sealed class RdlConverter
     /// knows in full, with no embedded field and no word longer than the line; paragraphs set
     /// by tab stops are left out.
     /// </summary>
-    private double? CrystalLineBreaksRoom(ObjectFormat fmt, string family, double size, int ppem, int widthTwips, string text)
+    private double? CrystalLineBreaksRoom(ObjectFormat fmt, string family, double size, int dpi, int widthTwips, string text)
     {
         if (text.Contains('{'))
             return null;
-        int boxPixels = (int)Math.Round(widthTwips * 96 / 1440.0, MidpointRounding.AwayFromZero);
+        int ppem = (int)Math.Round(size * dpi / 72, MidpointRounding.AwayFromZero);
+        int boxPixels = (int)Math.Round(widthTwips * dpi / 1440.0, MidpointRounding.AwayFromZero);
         double em = EmPointsFor(family, size, fmt.Bold, fmt.Italic);
         var fits = new List<double>();
         var breaks = new List<double>();
@@ -5836,17 +5848,17 @@ public sealed class RdlConverter
             {
                 int end = start + 1;
                 while (end < words.Length
-                       && GdiAdvances.Pixels(family, fmt.Bold, fmt.Italic, ppem, Line(words, start, end + 1)) is int px
+                       && GdiAdvances.KernedPixels(family, fmt.Bold, fmt.Italic, ppem, Line(words, start, end + 1)) is int px
                        && px <= boxPixels)
                     end++;
                 string line = Line(words, start, end);
-                if (GdiAdvances.Pixels(family, fmt.Bold, fmt.Italic, ppem, line) is not int linePx || linePx > boxPixels
-                    || TextWidths.Points(family, em, fmt.Bold, fmt.Italic, line) is not double lineWidth)
+                if (GdiAdvances.KernedPixels(family, fmt.Bold, fmt.Italic, ppem, line) is not int linePx || linePx > boxPixels
+                    || KernedPoints(line) is not double lineWidth)
                     return null;
                 fits.Add(lineWidth * 20);
                 if (end < words.Length)
                 {
-                    if (TextWidths.Points(family, em, fmt.Bold, fmt.Italic, Line(words, start, end + 1)) is not double withNext)
+                    if (KernedPoints(Line(words, start, end + 1)) is not double withNext)
                         return null;
                     breaks.Add(withNext * 20);
                 }
@@ -5875,6 +5887,12 @@ public sealed class RdlConverter
         return (bestLow + bestHigh) / 2;
 
         static string Line(string[] words, int start, int end) => string.Join(' ', words, start, end - start).TrimEnd(' ');
+
+        // A line's width as the engine measures it at the drawn em, kerned from the same table.
+        double? KernedPoints(string line) =>
+            TextWidths.Points(family, em, fmt.Bold, fmt.Italic, line) is double width
+                ? width + GdiKerning.Units(family, fmt.Bold, fmt.Italic, line) * em / 2048
+                : null;
     }
 
     // Whether Crystal breaks an object's text into lines by its font: a text object in one
@@ -6348,7 +6366,7 @@ public sealed class RdlConverter
         if (!HoldsOneLineOnly(text) || text.Text.Contains('{') || text.Text.Contains('\t')
             || text.Format is not { FontName: string family, FontSize: double size } fmt)
             return text.Text;
-        int dpi = _printerBound ? 600 : 96;
+        int dpi = _measureDpi;
         int ppem = (int)Math.Round(size * dpi / 72, MidpointRounding.AwayFromZero);
         int boxPixels = (int)Math.Round(text.Bounds.Width * dpi / 1440.0, MidpointRounding.AwayFromZero);
         var lines = text.Text.Split('\n');
@@ -6360,12 +6378,14 @@ public sealed class RdlConverter
             {
                 if (line[end] == '\r')
                     break;
-                if (LinePixels(family, fmt.Bold, fmt.Italic, ppem, dpi, line[..end]) is not int start)
+                if (LinePixels(family, fmt.Bold, fmt.Italic, ppem, dpi, line[..end]) is not int before)
                 {
                     keep = line.Length;
                     break;
                 }
-                if (start > boxPixels)
+                // A character starts where the text before it ends, moved by its kerning with
+                // the character before it.
+                if (before + GdiKerning.Pixels(family, fmt.Bold, fmt.Italic, ppem, line[end - 1], line[end]) > boxPixels)
                 {
                     keep = end;
                     break;
@@ -6377,14 +6397,18 @@ public sealed class RdlConverter
         return string.Join('\n', lines);
     }
 
-    // A line's width in whole pixels as Crystal measures it at dpi: GDI's hinted advances at
-    // 96 dpi (GdiAdvances); at a printer's 600, where hinting moves a glyph by a fraction of a
-    // pixel, the design advances each rounded to the pixel. Null where the tables do not
-    // hold the font or a character.
+    // A line's width in whole pixels as Crystal measures it at dpi: GDI's hinted advances
+    // with the font's pair kerning (GdiAdvances.KernedPixels), at the screen's 96 dpi or a
+    // printer's resolution alike. Through the runtime, a row of capital Ws in Arial 8pt, printed on
+    // a 600 dpi printer, gains its ninth W in a box 528 pixels wide: eight of GDI's hinted Ws
+    // at 67 pixels to the em, 66 pixels each where the design width is 63. A printer em the
+    // table does not reach takes the design advances each rounded to the pixel. Null where
+    // the tables do not hold the font or a character.
     private static int? LinePixels(string family, bool bold, bool italic, int ppem, int dpi, string line)
     {
-        if (dpi == 96)
-            return GdiAdvances.Pixels(family, bold, italic, ppem, line);
+        int? hinted = GdiAdvances.KernedPixels(family, bold, italic, ppem, line);
+        if (hinted is not null || dpi == 96)
+            return hinted;
         int px = 0;
         foreach (char c in line)
         {
@@ -6392,7 +6416,7 @@ public sealed class RdlConverter
                 return null;
             px += (int)Math.Round(units * ppem / 2048.0, MidpointRounding.AwayFromZero);
         }
-        return px;
+        return px + GdiKerning.Pixels(family, bold, italic, ppem, line);
     }
 
     // The line-break padding for a table cell holding obj, whose text the cell gives

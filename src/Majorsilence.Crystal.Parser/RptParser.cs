@@ -755,6 +755,7 @@ public sealed partial class RptParser
         report.PrinterName = ReadPrinterName(records.FirstOrDefault(r => r.Tag == TagPrinter))
             ?? (records.Any(r => r.Tag == TagNoPrinter || r.Tag == TagPrinter) ? null : "");
         var printerSettings = records.FirstOrDefault(r => r.Tag == TagPrinterSettings);
+        report.PrinterResolution = ReadPrinterResolution(printerSettings);
         if (ResolveMargins(records.FirstOrDefault(r => r.Tag == TagPageMargins),
                 records.Any(r => r.Tag == TagNoPrinter)) is var (left, right, top, bottom))
         {
@@ -885,6 +886,21 @@ public sealed partial class RptParser
             : paperCode is int code ? PaperSizeTwips(code) : null;
         bool? landscape = orientation switch { 1 => false, 2 => true, _ => null };
         return (paper, landscape);
+    }
+
+    // The resolution a template's printer settings ask for, in dots an inch: the DEVMODE's
+    // print quality, bit 0x400 of the mask. Null where it is not given, or is one of Windows'
+    // named qualities (draft to high), which are negative.
+    internal static int? ReadPrinterResolution(TslvRecord? settings)
+    {
+        const int PrintQuality = 0x400;
+        if (settings is null || settings.Data.Length < 4) return null;
+        int mask = settings.ReadInt16BE(2);
+        int at = 4;
+        for (int bit = 1; bit < PrintQuality; bit <<= 1)
+            if ((mask & bit) != 0) at += 2;
+        return (mask & PrintQuality) != 0 && at + 2 <= settings.Data.Length && (short)settings.ReadInt16BE(at) is > 0 and short dpi
+            ? dpi : null;
     }
 
     // The printer a template is set for, from record 3; null when it has none. A template set
@@ -4926,6 +4942,7 @@ public sealed partial class RptParser
         public string? NumberLanguage { get; set; }
 
         public string? PrinterName { get; set; }
+        public int? PrinterResolution { get; set; }
 
         /// <summary>Each percentage summary's column, the group it is in (1 the outermost) and
         /// the group whose total it is a share of (0 the grand total); see ExtractPercentageBases.</summary>
@@ -4954,6 +4971,7 @@ public sealed partial class RptParser
                 CrVersion = 0,  // version extraction not yet implemented
                 Page = Page.ToModel(),
                 PrinterName = PrinterName,
+                PrinterResolution = PrinterResolution,
                 DataSources = DataSources,
                 TableLinks = TableLinks,
                 Fields = Fields,

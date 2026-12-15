@@ -3,8 +3,8 @@ namespace Majorsilence.Crystal.Converter;
 /// <summary>
 /// The width of a line of text as the engine sets it: the sum of its characters' advance
 /// widths in the font, scaled from the font's em to the size it is drawn at, which is how
-/// the engine's PDF writer measures a line where it breaks one. No kerning is applied, as
-/// the engine applies none.
+/// the engine's PDF writer measures a line where it breaks one, before the pair kerning it
+/// adds (GdiKerning).
 ///
 /// The widths are in the tables below, so a report converts the same on every machine
 /// whatever fonts it has installed. Null for a family the tables do not hold, or for a line

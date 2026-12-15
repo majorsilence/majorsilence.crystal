@@ -52,6 +52,73 @@ public class HintedLineBreakTests
         });
     }
 
+    // A report set for a printer is measured at the printer's 600 dpi, again in GDI's hinted
+    // advances: Arial 8pt is 67 pixels to the em there, where a capital W is 66 pixels to its
+    // design 63. "Wim Wow Wax Wig Wad Wok" is 907 pixels, more than a 2,160-twip (900-pixel)
+    // box holds, so Crystal ends the first line before "Wok"; by design widths it fitted.
+    [Test]
+    public void TextInAReportForAPrinter_BreaksWhereHintedWidthsSay()
+    {
+        var report = new ReportDefinition
+        {
+            PrinterName = "Laser",
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 1440, Objects = [
+                new TextObject { Name = "Letter", Bounds = new(0, 0, 2160, 1440), Text = Words,
+                    Format = new ObjectFormat { FontName = "Arial", FontSize = 8 } }] }]
+        };
+
+        var doc = XDocument.Parse(new RdlConverter().Convert(report));
+        var ns = doc.Root!.Name.Namespace;
+        var box = doc.Descendants(ns + "Textbox").Single(t => (string?)t.Attribute("Name") == "Letter");
+        double inset = Points((string?)box.Element(ns + "Custom")?.Element(ns + "WrapInset"))
+                       + Points((string?)box.Element(ns + "Style")?.Element(ns + "PaddingRight"));
+        double room = 108 - inset;
+        double drawn = RdlConverter.EmPointsFor("Arial", 8);
+        // The engine kerns from the same table.
+        double Kerned(string line) => TextWidths.Points("Arial", drawn, false, false, line)!.Value
+                                      + GdiKerning.Units("Arial", false, false, line) * drawn / 2048;
+        double firstLine = Kerned("Wim Wow Wax Wig Wad");
+        double withNext = Kerned("Wim Wow Wax Wig Wad Wok");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(GdiAdvances.KernedPixels("Arial", false, false, 67, "Wim Wow Wax Wig Wad Wok"), Is.EqualTo(907));
+            Assert.That(room, Is.GreaterThanOrEqualTo(firstLine), "the first line fits");
+            Assert.That(room, Is.LessThan(withNext), "\"Wok\" goes to the second line");
+        });
+    }
+
+    // A report whose printer settings ask for 300 or 1200 dpi is measured at that. In Arial
+    // 10pt "Wim Wow Wax Wig Wad Wok" needs 2,746 twips at 300 dpi and 2,717 at 600, so a box
+    // 2,730 wide ends the first line before "Wok" at 300 and after it at 600. 200 dpi, which
+    // the printer does not offer, is measured at 600.
+    [TestCase(300, false)]
+    [TestCase(600, true)]
+    [TestCase(200, true)]
+    [TestCase(null, true)]
+    public void TextInAReportForAPrinter_IsMeasuredAtTheResolutionItAsksFor(int? resolution, bool holdsWok)
+    {
+        var report = new ReportDefinition
+        {
+            PrinterName = "Laser",
+            PrinterResolution = resolution,
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 1440, Objects = [
+                new TextObject { Name = "Letter", Bounds = new(0, 0, 2730, 1440), Text = Words,
+                    Format = new ObjectFormat { FontName = "Arial", FontSize = 10 } }] }]
+        };
+
+        var doc = XDocument.Parse(new RdlConverter().Convert(report));
+        var ns = doc.Root!.Name.Namespace;
+        var box = doc.Descendants(ns + "Textbox").Single(t => (string?)t.Attribute("Name") == "Letter");
+        double room = 136.5 - Points((string?)box.Element(ns + "Style")?.Element(ns + "PaddingRight"));
+        double drawn = RdlConverter.EmPointsFor("Arial", 10);
+        const string line = "Wim Wow Wax Wig Wad Wok";
+        double width = TextWidths.Points("Arial", drawn, false, false, line)!.Value
+                       + GdiKerning.Units("Arial", false, false, line) * drawn / 2048;
+
+        Assert.That(room >= width, Is.EqualTo(holdsWok));
+    }
+
     // Embedded fields leave the text unknown: the room stays the font's average one.
     [Test]
     public void TextWithAField_KeepsTheAverageRoom()
@@ -86,7 +153,8 @@ public class HintedLineBreakTests
             .SetName($"Advances {family}{(style.Item1 ? " Bold" : "")}{(style.Item2 ? " Italic" : "")}");
 
     // The table against GDI's own GetTextExtentPoint32, character by character at every em
-    // it holds. Windows only, and per family only where the font is installed.
+    // it holds (Arial's run on to a printer's sizes). Windows only, and per family only where
+    // the font is installed.
     [TestCaseSource(nameof(Faces))]
     public void HintedAdvances_AreGdisOwn(string family, bool bold, bool italic)
     {
@@ -94,13 +162,14 @@ public class HintedLineBreakTests
         Assume.That(Gdi.FaceFor(family), Is.EqualTo(family).IgnoreCase, $"{family} is not installed");
 
         var wrong = new List<string>();
-        for (int ppem = GdiAdvances.FirstPpem; ppem <= 40; ppem++)
+        for (int ppem = GdiAdvances.FirstPpem; ppem <= 300; ppem++)
             for (char c = ' '; c <= '~'; c++)
             {
-                int? ours = GdiAdvances.Pixels(family, bold, italic, ppem, c.ToString());
+                if (GdiAdvances.Pixels(family, bold, italic, ppem, c.ToString()) is not int ours)
+                    continue;
                 int gdi = Gdi.Width(family, ppem, bold, italic, c.ToString());
-                if (ours is int o && o != gdi)
-                    wrong.Add($"{ppem}px '{c}': {o} against {gdi}");
+                if (ours != gdi)
+                    wrong.Add($"{ppem}px '{c}': {ours} against {gdi}");
             }
 
         Assert.That(wrong, Is.Empty, $"{wrong.Count} differ, among them {string.Join("; ", wrong.Take(5))}");
