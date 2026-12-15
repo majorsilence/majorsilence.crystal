@@ -7,6 +7,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+
+- **A subreport ends with the room of an empty report footer above a suppressed one, as
+  Crystal prints it.** The empty report footers a subreport ends with were counted from the
+  last back, and a last footer suppressed by its box stopped the count: a subreport ending
+  in an empty 100-twip footer and a suppressed one lost the 100 twips, and every block
+  below it printed that much higher, the difference adding up down the page. A footer that
+  never prints no longer ends the count.
+
 - **A report whose record selection turns every record away prints its fields' defaults, as
   Crystal prints them, where it converts database nulls.** With records read and none
   selected, Crystal's pass over the group sections and Details is over one record that holds

@@ -3164,9 +3164,13 @@ public sealed class RdlConverter
     }
 
     // The height of the report footers a report ends with that hold nothing and print: not
-    // suppressed, by their box, a formula or Suppress Blank Section.
+    // suppressed, by their box, a formula or Suppress Blank Section. A footer whose box hides
+    // it and has no formula never prints, so it ends nothing: Crystal still prints an empty
+    // footer above it at its height, a subreport's 100-twip one above a suppressed last footer
+    // putting that much room under the subreport.
     internal static int EmptyLastReportFootersTwips(ReportDefinition report) =>
         report.Sections.Where(s => s.Type == SectionType.ReportFooter).Reverse()
+            .SkipWhile(s => s.Suppress && s.SuppressFormula is null)
             .TakeWhile(s => s.Objects.Count == 0 && !s.Suppress && s.SuppressFormula is null && !s.SuppressBlank)
             .Sum(s => Math.Max(0, s.HeightTwips));
 
