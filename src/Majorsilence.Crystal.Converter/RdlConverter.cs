@@ -262,13 +262,50 @@ public sealed class RdlConverter
         // A subreport set to Suppress Printing If No Records makes no pass when it has none:
         // the Crystal runtime prints a register's subreport so set, under employees it has no
         // records for, at the height of its object alone, where the same subreport without
-        // the option keeps the 47pt room of its pass.
+        // the option keeps the 47pt room of its pass. A main report so set prints nothing at
+        // all without records (see HiddenWithoutRecords).
         bool subreport = Root is not null && !ReferenceEquals(Root, report);
-        string body = subreport && report.SuppressIfNoRecords
-            ? sb.ToString() : AddNoRowsPass(sb.ToString(), report.ConvertDatabaseNulls, subreport);
+        string body = report.SuppressIfNoRecords
+            ? sb.ToString() : AddNoRowsPass(sb.ToString(), report, subreport);
+        if (!subreport && report.SuppressIfNoRecords && report.Fields.OfType<DatabaseField>().Any())
+            body = HiddenWithoutRecords(body);
         string rdl = ScopeRecordFunctionsInTables(AddTrailingRoom(body, report));
         rdl = report.Fields.OfType<DatabaseField>().Any() ? InlineFormulasInPageBands(rdl) : InlineFormulasOutsideDataRegions(rdl);
         return PrintsInAPageFooter(report) ? OwnPageNumbers(rdl) : rdl;
+    }
+
+    // A main report set to Suppress Printing If No Records prints nothing when it has no
+    // records: the Crystal runtime exports such a report with no rows as one blank page, with
+    // none of its report header, page header or page footer, where a report without the
+    // option prints its headers and the pass over its sections. So everything in the body,
+    // page header and page footer is hidden while the main dataset has no rows.
+    private static string HiddenWithoutRecords(string rdl)
+    {
+        System.Xml.Linq.XNamespace ns = RdlNs;
+        var doc = System.Xml.Linq.XDocument.Parse(rdl, System.Xml.Linq.LoadOptions.PreserveWhitespace);
+        var root = doc.Root;
+        if (root?.Element(ns + "DataSets")?.Elements(ns + "DataSet")
+                .Any(d => d.Attribute("Name")?.Value == "DataSet1") != true)
+            return rdl;
+        var items = new[]
+            {
+                root.Element(ns + "Body"), root.Element(ns + "PageHeader"), root.Element(ns + "PageFooter")
+            }
+            .Select(band => band?.Element(ns + "ReportItems")).OfType<System.Xml.Linq.XElement>()
+            .SelectMany(ri => ri.Elements()).ToList();
+        if (items.Count == 0) return rdl;
+        foreach (var item in items)
+        {
+            var visibility = item.Element(ns + "Visibility");
+            var hidden = visibility?.Element(ns + "Hidden");
+            string? either = EitherHidden(hidden?.Value.Trim(), "=CountRows(\"DataSet1\") = 0");
+            if (visibility is null)
+                item.Add(visibility = new System.Xml.Linq.XElement(ns + "Visibility"));
+            if (hidden is null)
+                visibility.AddFirst(hidden = new System.Xml.Linq.XElement(ns + "Hidden"));
+            hidden.Value = either!;
+        }
+        return doc.Declaration + doc.ToString(System.Xml.Linq.SaveOptions.DisableFormatting);
     }
 
     // Whether this report is a subreport placed in its parent's page footer.
@@ -2984,7 +3021,7 @@ public sealed class RdlConverter
     /// does not print. With the option off, with a selection the defaults fail too, or with no
     /// record read at all, the fields stay null and print blank, and so do the summaries.
     /// </summary>
-    private string AddNoRowsPass(string rdl, bool convertDatabaseNulls, bool subreport)
+    private string AddNoRowsPass(string rdl, ReportDefinition report, bool subreport)
     {
         System.Xml.Linq.XNamespace ns = RdlNs;
         var doc = System.Xml.Linq.XDocument.Parse(rdl, System.Xml.Linq.LoadOptions.PreserveWhitespace);
@@ -3021,7 +3058,7 @@ public sealed class RdlConverter
             // So the pass is written twice, each shown on the selection's answer for defaults.
             Dictionary<string, string?>? dataSetFields = null;
             string? passesOnDefaults = null;
-            if (convertDatabaseNulls && !BlankWithoutRows
+            if (report.ConvertDatabaseNulls && !BlankWithoutRows
                 && dataSets.FirstOrDefault(d => d.Attribute("Name")?.Value == dataSet) is { } ds
                 && ds.Element(ns + "Filters")?.Element(ns + "Filter")?.Element(ns + "FilterExpression")?.Value is { } filter
                 && filter.StartsWith('='))

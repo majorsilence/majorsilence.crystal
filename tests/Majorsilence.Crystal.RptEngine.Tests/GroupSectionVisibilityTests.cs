@@ -263,4 +263,40 @@ public class GroupSectionVisibilityTests
         Assert.That(printed.Count(t => t == "LINE"), Is.EqualTo(3));
         Assert.That(printed.Count(t => t == "GROUP-FOOTER"), Is.EqualTo(2));
     }
+
+    // A report set to Suppress Printing If No Records: the Crystal runtime exports it with no
+    // rows as one blank page, without its report header, page header or page footer, or the
+    // pass over its sections. With rows it prints as any report does.
+    private static ReportDefinition SuppressedWithoutRecords() => new()
+    {
+        ReportTitle = "Quiet",
+        SuppressIfNoRecords = true,
+        Fields = [new DatabaseField { Name = "Amount", ColumnName = "Amount", TableName = "T", DataType = "Float64" }],
+        Sections = [
+            new Section { Type = SectionType.ReportHeader, HeightTwips = 300, Objects = [
+                new TextObject { Name = "Title", Text = "TITLE", Bounds = new(0, 0, 2880, 240) }] },
+            new Section { Type = SectionType.PageHeader, HeightTwips = 300, Objects = [
+                new TextObject { Name = "Heading", Text = "HEADING", Bounds = new(0, 0, 2880, 240) }] },
+            new Section { Type = SectionType.Details, HeightTwips = 300, Objects = [
+                new TextObject { Name = "DetailLabel", Text = "LINE", Bounds = new(0, 0, 1440, 240) },
+                new FieldObject { Name = "AmountField", FieldName = "Amount", Bounds = new(2880, 0, 1440, 240) }] },
+            new Section { Type = SectionType.PageFooter, HeightTwips = 300, Objects = [
+                new TextObject { Name = "Foot", Text = "FOOT", Bounds = new(0, 0, 2880, 240) }] }]
+    };
+
+    [Test]
+    public async Task SuppressedIfNoRecords_WithNoRows_PrintsNothing_AndWithRows_Prints()
+    {
+        var amounts = new DataTable();
+        amounts.Columns.Add("Amount", typeof(double));
+        var none = await Printed(SuppressedWithoutRecords(), amounts.Clone());
+        amounts.Rows.Add(1.0);
+        var one = await Printed(SuppressedWithoutRecords(), amounts);
+
+        Assert.That(none.Where(t => t.Trim().Length > 0), Is.Empty, string.Join(" | ", none));
+        Assert.That(one, Does.Contain("TITLE"));
+        Assert.That(one, Does.Contain("HEADING"));
+        Assert.That(one, Does.Contain("LINE"));
+        Assert.That(one, Does.Contain("FOOT"));
+    }
 }

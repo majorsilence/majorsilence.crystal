@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A report set to Suppress Printing If No Records prints nothing without records, as
+  Crystal prints it.** The Crystal runtime exports such a report with no rows as one blank
+  page, without its report header, page header or page footer. The option was acted on for
+  subreports only, and a main report so set printed its headers and the pass Crystal makes
+  over the sections of a report without the option.
+
 - **An empty page header or subreport report footer set to Suppress Blank Section takes its
   height, as Crystal prints it.** A section with no objects has nothing to be blank, and the
   Crystal runtime prints it at its height with the option on as with it off. An empty page

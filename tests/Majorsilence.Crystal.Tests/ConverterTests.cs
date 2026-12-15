@@ -5785,7 +5785,9 @@ public class ConverterTests
         {
             Assert.That(PassRows(new RdlConverter { Root = new ReportDefinition(), RowSentinel = true }, Codes(true)), Is.Zero);
             Assert.That(PassRows(new RdlConverter { Root = new ReportDefinition(), RowSentinel = true }, Codes(false)), Is.Positive);
-            Assert.That(PassRows(new RdlConverter(), Codes(true)), Is.Positive, "a report of its own");
+            // A main report so set prints nothing at all without records.
+            Assert.That(PassRows(new RdlConverter(), Codes(true)), Is.Zero, "a report of its own");
+            Assert.That(PassRows(new RdlConverter(), Codes(false)), Is.Positive, "a report of its own without the option");
         });
     }
 
