@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A report left with a group that names no field prints without it, as Crystal prints it.**
+  A group whose condition field was taken away is still stored, with its header and footer
+  areas, but Crystal lists neither the group nor its areas and prints none of their sections.
+  The group was dropped and its sections kept, and with no group to put them in they were
+  written into the table's header and footer: an invoice Crystal prints as a blank page
+  printed in full. The group's areas are now left out with it.
+
 - **A group named by a formula prints the formula's value as its name, as Crystal prints
   it.** Crystal's Use a Formula as Group Name keeps the formula as "Group #N Name", and the
   parser dropped every formula named "Group #N ...", taking them all for internal ones. The

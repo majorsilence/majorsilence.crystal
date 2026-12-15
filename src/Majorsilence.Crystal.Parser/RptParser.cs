@@ -625,6 +625,10 @@ public sealed partial class RptParser
         return DataSourceKind.Native;
     }
 
+    // The report a Contents stream's records describe, on its own (no QESession, pictures or
+    // subreports), for tests that build the records.
+    internal static ReportDefinition FromRecords(List<TslvRecord> records) => BuildReport(records, []).ToModel();
+
     private static ReportBuilder BuildReport(List<TslvRecord> records, List<string> warnings)
     {
         var report = new ReportBuilder();
@@ -1622,21 +1626,31 @@ public sealed partial class RptParser
             // definitions (marked "@Row #N Order" / "@Column #N Order" / "@Detail Value
             // Grid #N Order" instead of "@Group #N Order") — skip anything that isn't a
             // real report group, or those axis fields leak in as phantom groups.
-            if (!ScanStrings(rec).Any(s => s.StartsWith("@Group #", StringComparison.Ordinal)))
+            if (ScanStrings(rec).FirstOrDefault(s => s.StartsWith("@Group #", StringComparison.Ordinal)) is not { } hook)
                 continue;
+            // The hook names the group's place among the report's groups, "@Group #N Order",
+            // which is the level (N - 1) its area pair's AreaPairCode gives.
+            int areaLevel = Regex.Match(hook, @"^@Group #(\d+)") is { Success: true } m
+                ? int.Parse(m.Groups[1].Value) - 1 : level;
 
             // tag-229 layout: MUTF-8 "Table.FieldName" at offset 0, then six bytes: two not
             // read, the date interval (nc+3), and the sort direction twice (nc+4, nc+5).
             // Each was found by changing one group setting through the runtime's object
             // model, saving a copy and comparing the records; the runtime's own group
             // options agree for every group in the public and third-party corpora.
+            //
+            // A group whose field is empty is no group: the runtime lists neither it nor its
+            // areas, and does not print their sections. Its area pair is skipped (ParseAreaPair).
             string? tableField = rec.ReadMutf8String(0, out int nc);
-            if (string.IsNullOrEmpty(tableField)) continue;
-
-            int dot = tableField.IndexOf('.');
-            string fieldName = dot >= 0 ? tableField[(dot + 1)..] : tableField;
-            string groupTable = dot > 0 ? tableField[..dot] : string.Empty;
-            if (string.IsNullOrEmpty(fieldName)) continue;
+            int dot = tableField?.IndexOf('.') ?? -1;
+            string fieldName = tableField is null ? string.Empty : dot >= 0 ? tableField[(dot + 1)..] : tableField;
+            string groupTable = dot > 0 ? tableField![..dot] : string.Empty;
+            if (string.IsNullOrEmpty(fieldName))
+            {
+                report.GroupAreasWithoutGroup.Add(areaLevel);
+                continue;
+            }
+            report.GroupLevelOfArea[areaLevel] = level;
 
             int dateCode = nc + 3 < rec.Data.Length ? rec.Data[nc + 3] : 0;
             int sortCode = nc + 4 < rec.Data.Length ? rec.Data[nc + 4] : 0;
@@ -1850,6 +1864,15 @@ public sealed partial class RptParser
                 // AreaPairCode: int8u = AreaPairKind, int16u = group level
                 if (rec.Data.Length >= 3)
                     groupLevel = rec.ReadInt16BE(1);
+                if (records[start].Tag == TagGroupAreaStart)
+                {
+                    if (report.GroupAreasWithoutGroup.Contains(groupLevel))
+                    {
+                        while (i < records.Count && records[i].Tag != endTag) i++;
+                        return i + 1;
+                    }
+                    groupLevel = report.GroupLevelOfArea.GetValueOrDefault(groupLevel, groupLevel);
+                }
                 // A group's area pair (tag-136) opens with its options: Int16 repeat group
                 // header on each page, Int16 keep group together. Found by turning each on
                 // through the runtime's object model and comparing the saved copies.
@@ -4852,6 +4875,10 @@ public sealed partial class RptParser
         public List<TableLink> TableLinks { get; } = [];
         public List<ReportField> Fields { get; } = [];
         public List<GroupDefinition> Groups { get; } = [];
+        // Group area pairs by the level their AreaPairCode gives: those of a group with no
+        // field, which do not print, and the level of each real group's (see ExtractGroups).
+        public HashSet<int> GroupAreasWithoutGroup { get; } = [];
+        public Dictionary<int, int> GroupLevelOfArea { get; } = [];
         public List<SortField> SortFields { get; } = [];
         public List<SectionBuilder> Sections { get; } = [];
         public string? RecordSelectionFormula { get; set; }
