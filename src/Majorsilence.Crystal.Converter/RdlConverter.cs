@@ -7114,9 +7114,20 @@ public sealed class RdlConverter
             && ChartLevelInRecordOrder(report, chart, level)
                 ? $"=Fields!{ChartOrderField(chart.ChartIndex, level)}.Value"
                 : null;
+        // A level of the chart's own "on change of" in ascending or descending order is charted
+        // in the order of its values, numbers as numbers: months 3, 11, 15, where the engine
+        // left to itself put the categories in the order of their text (11, 15, 3) and the
+        // series in the order the records came.
+        GroupSortOrder? ValueOrderFor(string field) => levels.IndexOf(field) is var level and >= 0
+            && level < chart.CategorySortOrders.Count
+            && chart.CategorySortOrders[level] is GroupSortOrder.Ascending or GroupSortOrder.Descending
+                ? chart.CategorySortOrders[level]
+                : null;
         string? SortFor(string field) => rankExpr is not null && field == levels[0] ? rankExpr
             : DateGroupFor(field) is { } g ? "=" + IntervalStart($"Fields!{field}.Value", g.Condition)
-            : RecordOrderFor(field);
+            : RecordOrderFor(field) ?? (ValueOrderFor(field) is not null ? $"=Fields!{field}.Value" : null);
+        bool SortsDown(string field) => SortFor(field) is { } sort && sort == $"=Fields!{field}.Value"
+            && ValueOrderFor(field) == GroupSortOrder.Descending;
 
         w.WriteElementString("Type", RdlNs, chart.Kind switch
         {
@@ -7193,7 +7204,7 @@ public sealed class RdlConverter
                 w.WriteStartElement("CategoryGrouping", RdlNs);
                 w.WriteStartElement("DynamicCategories", RdlNs);
                 WriteChartGrouping(w, $"{chartName}_Category_{categoryField}", GroupExprFor(categoryField), SortFor(categoryField),
-                    firstGroupExpr: RecordOrderFor(categoryField));
+                    firstGroupExpr: RecordOrderFor(categoryField), descending: SortsDown(categoryField));
                 w.WriteElementString("Label", RdlNs, LabelFor(categoryField));
                 w.WriteEndElement(); // DynamicCategories
                 w.WriteEndElement(); // CategoryGrouping
@@ -7206,7 +7217,8 @@ public sealed class RdlConverter
             w.WriteStartElement("SeriesGroupings", RdlNs);
             w.WriteStartElement("SeriesGrouping", RdlNs);
             w.WriteStartElement("DynamicSeries", RdlNs);
-            WriteChartGrouping(w, $"{chartName}_Series_{seriesLevel}", GroupExprFor(seriesLevel), SortFor(seriesLevel));
+            WriteChartGrouping(w, $"{chartName}_Series_{seriesLevel}", GroupExprFor(seriesLevel), SortFor(seriesLevel),
+                descending: SortsDown(seriesLevel));
             w.WriteElementString("Label", RdlNs, LabelFor(seriesLevel));
             w.WriteEndElement(); // DynamicSeries
             w.WriteEndElement(); // SeriesGrouping
@@ -7318,7 +7330,7 @@ public sealed class RdlConverter
     }
 
     private static void WriteChartGrouping(XmlWriter w, string name, string groupExpr, string? sortExpr = null,
-        string? firstGroupExpr = null)
+        string? firstGroupExpr = null, bool descending = false)
     {
         // Named per chart: a report with two charts over the same field (Top5USA-piechart's
         // bar and pie) otherwise declares the same grouping name twice, which the engine
@@ -7336,6 +7348,8 @@ public sealed class RdlConverter
             w.WriteStartElement("Sorting", RdlNs);
             w.WriteStartElement("SortBy", RdlNs);
             w.WriteElementString("SortExpression", RdlNs, sortExpr);
+            if (descending)
+                w.WriteElementString("Direction", RdlNs, "Descending");
             w.WriteEndElement(); // SortBy
             w.WriteEndElement(); // Sorting
         }

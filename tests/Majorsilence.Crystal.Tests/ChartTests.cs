@@ -69,6 +69,57 @@ public class ChartTests
         Assert.That(ChartDefinitionDecoder.MapStyle(styleType, subtype), Is.EqualTo((kind, stacking)));
     }
 
+    // A tag-289 record laid out as Crystal writes it: style, subtype, eight strings, eight
+    // face names, the settings block (legend shown, below the chart) and room after it.
+    private static Majorsilence.Crystal.Parser.Chunks.TslvRecord DefinitionRecord(byte[] styleAndSubtype)
+    {
+        var bytes = new List<byte>(styleAndSubtype);
+        void Text(string s)
+        {
+            var b = System.Text.Encoding.ASCII.GetBytes(s);
+            var length = new byte[4];
+            BinaryPrimitives.WriteInt32BigEndian(length, b.Length + 1);
+            bytes.AddRange(length);
+            bytes.AddRange(b);
+            bytes.Add(0);
+        }
+        Text("Usage by Month");
+        for (int i = 0; i < 7; i++) Text("");
+        for (int i = 0; i < 8; i++) Text("Arial");
+        bytes.AddRange(new byte[] { 0, 1, 2, 0, 1, 3, 2, 1, 0, 0, 2, 0 });
+        bytes.AddRange(new byte[64]);
+        return new Majorsilence.Crystal.Parser.Chunks.TslvRecord { Tag = 289, Data = [.. bytes] };
+    }
+
+    // A subtype of 128 or more takes two bytes, the first with its high bit set: a dual-axis
+    // bar chart's 1000 is 0x83 0xE8, a Gantt chart's 130 is 0x80 0x82. The strings start after
+    // it. Read as one byte, the title was looked for a byte early and the whole definition
+    // was dropped: the chart lost its legend, gridlines, axis titles and bold title.
+    [TestCase(new byte[] { 0, 0x83, 0xE8 }, 1000)]
+    [TestCase(new byte[] { 13, 0x80, 0x82 }, 130)]
+    [TestCase(new byte[] { 0, 3 }, 3)]
+    public void ASubtypeOfTwoBytes_IsReadAndTheDefinitionAfterIt(byte[] head, int subtype)
+    {
+        var definition = ChartDefinitionDecoder.Decode(DefinitionRecord(head));
+        Assert.That(definition, Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(definition!.Subtype, Is.EqualTo(subtype));
+            Assert.That(definition.Title, Is.EqualTo("Usage by Month"));
+            Assert.That(definition.ShowLegend, Is.True);
+            Assert.That(definition.LegendPosition, Is.EqualTo(ChartLegendPosition.Bottom));
+        });
+    }
+
+    // A dual-axis bar chart's subtypes are the single-axis ones plus 1000: 1000 is side by side.
+    [TestCase(1000, ChartStacking.None)]
+    [TestCase(1001, ChartStacking.Stacked)]
+    [TestCase(1002, ChartStacking.PercentStacked)]
+    public void ADualAxisBarChart_StacksAsItsSingleAxisSubtype(int subtype, ChartStacking stacking)
+    {
+        Assert.That(ChartDefinitionDecoder.MapStyle(0, subtype), Is.EqualTo((ChartKind.Column, stacking)));
+    }
+
     // ---------------------------------------------------------------------------------
     // Parser: text, legend and gridlines
     // ---------------------------------------------------------------------------------
@@ -495,9 +546,29 @@ public class ChartTests
                 var chart = RdlChart(doc, "Lines");
                 Assert.That(chart.Descendants(Rdl + "DynamicCategories").First().Descendants(Rdl + "GroupExpression").Select(e => e.Value),
                     Is.EqualTo(new[] { "=Fields!Period.Value" }));
-                Assert.That(chart.Descendants(Rdl + "SortExpression"), Is.Empty);
                 Assert.That(doc.Descendants(Rdl + "Field").Select(f => f.Attribute("Name")?.Value),
                     Has.None.StartsWith("CrystalChartOrder"));
+            }
+            Assert.That(RdlChart(grouped, "Lines").Descendants(Rdl + "SortExpression"), Is.Empty);
+        });
+    }
+
+    // Crystal charts a level in ascending or descending order in the order of its values,
+    // numbers as numbers (months 3, 11, 15). Left to itself the engine ordered the categories
+    // by their text (11, 15, 3) and the series as the records came.
+    [TestCase(GroupSortOrder.Ascending, null)]
+    [TestCase(GroupSortOrder.Descending, "Descending")]
+    public void AChartLevelThatIsSorted_IsSortedOnItsValues(GroupSortOrder order, string? direction)
+    {
+        var doc = XDocument.Parse(new RdlConverter().Convert(OrderedChartReport(order, order)));
+        var chart = RdlChart(doc, "Lines");
+        Assert.Multiple(() =>
+        {
+            foreach (var (level, field) in new[] { ("DynamicCategories", "Period"), ("DynamicSeries", "Year") })
+            {
+                var sortBy = chart.Descendants(Rdl + level).Single().Descendants(Rdl + "SortBy").Single();
+                Assert.That(sortBy.Element(Rdl + "SortExpression")?.Value, Is.EqualTo($"=Fields!{field}.Value"));
+                Assert.That(sortBy.Element(Rdl + "Direction")?.Value, Is.EqualTo(direction));
             }
         });
     }

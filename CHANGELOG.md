@@ -7,6 +7,17 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A chart whose subtype takes two bytes keeps its legend, gridlines and titles, and a
+  sorted chart charts its values in order, as Crystal draws them.** A chart's definition
+  stores its subtype in one byte, or in two when it is 128 or more (a dual-axis bar chart's
+  is 1000, a Gantt chart's 130); it was always read as one, so the title and everything
+  after it were looked for a byte early and the whole definition was dropped: such a chart
+  printed with no legend, no gridlines, no axis title and a plain title. A dual-axis bar
+  chart is now drawn as its single-axis subtype. And a chart level of the chart's own "on
+  change of" in ascending or descending order is now sorted on its values, numbers as
+  numbers: the engine, left to itself, put the months 11, 15, 3 and the series in the order
+  their records came.
+
 - **A report left with a group that names no field prints without it, as Crystal prints it.**
   A group whose condition field was taken away is still stored, with its header and footer
   areas, but Crystal lists neither the group nor its areas and prints none of their sections.

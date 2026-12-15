@@ -18,7 +18,8 @@ namespace Majorsilence.Crystal.Parser;
 ///   4 doughnut, ...) and byte 1 the subtype (0 side by side, 1 stacked, 2 percent for a bar;
 ///   30/31 for a flat or faked-3D pie). Both agreed with the runtime for every chart whose
 ///   strings are laid out this way.</item>
-///   <item>From byte 2, eight length-prefixed strings: title, subtitle, footnote, two that
+///   <item>After the subtype (one byte, or two for a subtype of 128 or more), eight
+///   length-prefixed strings: title, subtitle, footnote, two that
 ///   are empty in every file, the group (category) axis title, the data (value) axis title
 ///   and the series title. The runtime reports the same text, except that it blanks the
 ///   data title of a pie, which has no value axis.</item>
@@ -78,7 +79,16 @@ internal static class ChartDefinitionDecoder
         var d = rec.Data;
         if (d.Length < 3) return null;
 
-        int off = 2;
+        // The subtype is a number of one byte, or of two when its first byte's high bit is
+        // set (the rest of the two bytes, big-endian): Crystal numbers a style's subtypes
+        // from ten times the style (a Gantt chart's is 130, a funnel's 140) and a dual-axis
+        // bar chart's from 1000, which do not fit in seven bits. The strings follow it.
+        int subtype = d[1], off = 2;
+        if ((d[1] & 0x80) != 0)
+        {
+            subtype = ((d[1] & 0x7F) << 8) | d[2];
+            off = 3;
+        }
         var strings = new string?[8];
         for (int i = 0; i < strings.Length; i++)
         {
@@ -97,7 +107,7 @@ internal static class ChartDefinitionDecoder
         }
 
         int settings = off;
-        int styleType = d[0], subtype = d[1];
+        int styleType = d[0];
         bool showLegend = At(d, settings + 1) == 1;
         var legendPosition = At(d, settings + 2) switch
         {
@@ -132,7 +142,9 @@ internal static class ChartDefinitionDecoder
     /// <summary>The chart kind and stacking a Crystal style type and subtype draw as.</summary>
     internal static (ChartKind Kind, ChartStacking Stacking) MapStyle(int styleType, int subtype)
     {
-        ChartStacking BarStacking() => (subtype % 3) switch
+        // A dual-axis bar chart's subtypes (side by side, stacked, percent) are its single-axis
+        // ones plus 1000.
+        ChartStacking BarStacking() => (subtype % 1000 % 3) switch
         {
             1 => ChartStacking.Stacked,
             2 => ChartStacking.PercentStacked,
