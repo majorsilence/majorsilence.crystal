@@ -812,15 +812,22 @@ public class ShapeAndBandTests
         Assert.That((string?)spacer.Element(Rdl + "Visibility")?.Element(Rdl + "Hidden"), Is.EqualTo("true"));
     }
 
+    // Suppress Blank Section leaves out a section whose objects print nothing; one with no
+    // objects at all is not blank to Crystal. The runtime prints a work order's empty 2.8pt
+    // group header, set to suppress when blank and with its Suppress box ticked under a
+    // formula that is false, at its height under every task: drawn at 0 twips, everything
+    // below it moves up 2.8pt.
     [Test]
-    public void AnEmptyGroupSectionThatSuppressesBlank_TakesNoRow()
+    public void AnEmptyGroupSectionThatSuppressesBlank_TakesItsHeight()
     {
         var report = RuledListReport();
-        report.Sections[1] = new Section { Type = SectionType.GroupHeader, GroupLevel = 0, HeightTwips = 115, SuppressBlank = true };
+        report.Sections[1] = new Section { Type = SectionType.GroupHeader, GroupLevel = 0, HeightTwips = 56, SuppressBlank = true,
+            Suppress = true, SuppressFormula = "{Account} = \"\"" };
         var doc = XDocument.Parse(new RdlConverter().Convert(report));
-        var rows = doc.Descendants(Rdl + "TableGroup").Single().Element(Rdl + "Header")!.Descendants(Rdl + "TableRow");
+        var rows = doc.Descendants(Rdl + "TableGroup").Single().Element(Rdl + "Header")!.Descendants(Rdl + "TableRow").ToList();
 
-        Assert.That(rows.Select(r => (string?)r.Element(Rdl + "Height")), Is.EqualTo(new[] { "12pt" }));
+        Assert.That(rows.Select(r => (string?)r.Element(Rdl + "Height")), Is.EqualTo(new[] { "12pt", "2.8pt" }));
+        Assert.That((string?)rows[1].Element(Rdl + "Visibility")?.Element(Rdl + "Hidden"), Does.Contain("Account"));
     }
 
     // A group header holding only a field suppressed whatever the data prints nothing, and

@@ -8,6 +8,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 **Fixed**
 
 
+- **An empty group section set to Suppress Blank Section takes its height, as Crystal
+  prints it.** A section with no objects is not blank to Crystal: the runtime prints an
+  empty 2.8pt group header set so under every task, where we wrote no row and every task
+  printed 2.8pt higher, the difference adding up down the page. It is now a row of its
+  height, hidden where its suppress formula says.
+
+
 - **A subreport ends with the room of an empty report footer above a suppressed one, as
   Crystal prints it.** The empty report footers a subreport ends with were counted from the
   last back, and a last footer suppressed by its box stopped the count: a subreport ending

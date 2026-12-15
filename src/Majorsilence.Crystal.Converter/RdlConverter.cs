@@ -4266,8 +4266,10 @@ public sealed class RdlConverter
         var extras = QueueGroupRowExtras(surplus, usedTextObject: null);
         // A section with nothing in a cell still takes its height in Crystal, where a queue of
         // nothing wrote no row at all: a listing's blank 5.75pt section between each account's
-        // address and its first line was gone, and a rule alone in a section with it. One set
-        // to Suppress Blank Section takes nothing when it is empty.
+        // address and its first line was gone, and a rule alone in a section with it. So does
+        // one set to Suppress Blank Section: with no objects in it there is nothing to be
+        // blank, and the Crystal runtime prints a work order's empty 2.8pt group header, set
+        // so, at its height under every task.
         if (extras.Count == 0 && surplus.HeightTwips > 0 && !DrawnBeneath(surplus))
         {
             if (HasRenderableContent(surplus))
@@ -4275,8 +4277,6 @@ public sealed class RdlConverter
                 WriteGroupBandFreeForm(w, surplus, report, tableCols, tableLeftTwips, consumedExtras);
                 return;
             }
-            if (surplus.SuppressBlank)
-                return;
             StartTableRow(w, TwipsToRdl(surplus.HeightTwips), surplus);
             WriteRowVisibility(w, surplus, report);
             w.WriteStartElement("TableCells", RdlNs);
