@@ -1836,6 +1836,14 @@ public sealed partial class RptParser
     internal static bool IsSpecialDateField(string name) =>
         name.ToLowerInvariant() is "print date" or "data date" or "modification date" or "file creation date";
 
+    // The time Crystal prints for an object on the machine's formats; see where it is used.
+    internal const string MachineClock = "h':'mm':'sstt";
+
+    // The format a Print Time, Data Time or Modification Time object prints in: its time
+    // record's, or on the machine's formats the machine's clock. Null for any other field.
+    internal static string? SpecialTimeFormat(string? name, bool usesMachineFormats, string? recordFormat) =>
+        !IsSpecialTimeField(name) ? null : usesMachineFormats ? MachineClock : recordFormat;
+
     private static bool IsSpecialTimeField(string? name) =>
         name?.ToLowerInvariant() is "print time" or "data time" or "modification time";
 
@@ -2485,11 +2493,15 @@ public sealed partial class RptParser
         else if (dateFormat is null && usesMachineFormats && column is { TimeOnly: false }
                  && dateTimeJoin is (2, _))
             dateFormat = "d";
-        // Print Time and the other special times print in their object's time record, on the
-        // machine's formats too: a listing's "Printed: 3:05:07PM" on a machine whose long time
-        // is "h:mm:ss tt", and which the converter printed "3:05:07 PM".
-        if (dateFormat is null && timeFormat is not null && IsSpecialTimeField(name))
-            dateFormat = timeFormat;
+        // Print Time and the other special times print in their object's time record, where the
+        // converter printed "3:05:07 PM" for a listing's "Printed: 3:05:07PM". An object on the
+        // machine's formats takes the machine's clock instead of its record: the Crystal runtime reports the same 12-hour clock, hour without a leading zero and
+        // "AM" or "PM" straight after the seconds, for every Print Time on the machine's
+        // formats, whatever its record holds, and prints "3:12:12PM" for one whose record asks
+        // for a 24-hour clock, which printed "15:12:12". The machine's own settings cannot be
+        // known here, so that clock, the one Windows' English settings give, is written.
+        if (dateFormat is null && SpecialTimeFormat(name, usesMachineFormats, timeFormat) is { } clock)
+            dateFormat = clock;
 
         // The numeric record is carried by every field object, string ones included, where
         // it holds whatever the object was last defaulted to - Customer Name's says two

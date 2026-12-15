@@ -1121,6 +1121,17 @@ public class RptParserTests
             Is.EqualTo(expected));
     }
 
+    // A Print Time on the machine's formats prints the machine's 12-hour clock with AM or PM
+    // straight after it, "3:12:12PM", whatever its record says: the Crystal runtime reports that
+    // clock for one whose record asks for 24 hours. Off the machine's formats the record holds.
+    [TestCase("Print Time", true, "HH':'mm':'ss", "h':'mm':'sstt")]
+    [TestCase("Print Time", false, "HH':'mm':'ss", "HH':'mm':'ss")]
+    [TestCase("Modification Time", true, null, "h':'mm':'sstt")]
+    [TestCase("Print Date", true, "HH':'mm':'ss", null)]
+    public void RptParser_ASpecialTimeOnTheMachinesFormats_PrintsTheMachinesClock(
+        string field, bool machine, string? record, string? expected) =>
+        Assert.That(RptParser.SpecialTimeFormat(field, machine, record), Is.EqualTo(expected));
+
     // A parameter is a number where arithmetic reaches it, and not where it is the argument
     // of a function only strings go into: an address joined with ChrW(13) is not a sum.
     [TestCase("trim({?Town}) + ChrW(13) + trim({?Prov})", false, TestName = "UsedNumerically_InsideTrim_IsAString")]

@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A Print Time on the machine's formats prints the machine's clock, as Crystal prints
+  it.** An object set to the machine's formats (the flag in its common format record) prints
+  the time in the machine's clock whatever its own time record holds: the Crystal runtime
+  prints "3:12:12PM" for a listing's Print Time whose record asks for a 24-hour clock, which
+  printed "15:12:12". Off the machine's formats the record is read as before.
+
 - **A text field that may not grow prints only the lines of its own height in a detail row
   another field grows, as Crystal prints it.** Crystal keeps such a box at the height it was
   drawn when a growing object makes its section taller, and prints the lines that fit there.
