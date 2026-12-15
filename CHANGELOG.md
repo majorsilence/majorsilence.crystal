@@ -7,6 +7,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A total kept in a variable and added up in an inner group's footers prints, as Crystal
+  prints it.** A summary sets a Shared variable to 0 in a period's header, adds running
+  totals that start again with each inner group in that group's footer, and shows the
+  variable in the period's footer in a formula that only reads it. Neither running totals
+  added in a footer nor a formula that only reads were followed, so the period totals printed
+  nothing where Crystal prints them. They are now the running sum, over the period, of what
+  each record adds to those running totals. A period broken over a page under a repeated
+  header prints its whole total, where Crystal prints what was added after the break.
+
 - **Text is measured with the font's pair kerning, and on a printer in GDI's hinted widths,
   as Crystal measures it.** Crystal moves kerned pairs ("To", "AV", " A") together when it
   measures a line, both where it breaks a text object's lines and which characters a text

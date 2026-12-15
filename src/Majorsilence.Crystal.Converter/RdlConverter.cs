@@ -1175,7 +1175,8 @@ public sealed class RdlConverter
                          if (e is "=\"\"" || ReferencesUnknownField(e, dataSetFieldNames)) return null;
                          return CoerceStringFieldsForBoolean(CoerceStringFieldsForArithmetic(e, stringFieldNames), stringFieldNames);
                      },
-                     (e, level) => SameThroughGroup(e, level, n => formulaValueByName.GetValueOrDefault(n), 0)))
+                     (e, level) => SameThroughGroup(e, level, n => formulaValueByName.GetValueOrDefault(n), 0),
+                     (name, group) => RunningTotalPerRecord(report, name, group)))
             {
                 int i = formulaValues.FindIndex(v => v.Name.Equals(SanitizeName(name), StringComparison.OrdinalIgnoreCase));
                 if (i >= 0 && !recordCounters.Contains(name))
@@ -9317,6 +9318,38 @@ public sealed class RdlConverter
     /// value again only at a group, so any other reset, a field the report does not group on
     /// or any other formula, is left to run over the whole report.
     /// </summary>
+    /// <summary>
+    /// What a running total adds for one record, as Crystal formula text, where it sums and
+    /// starts again with group <paramref name="group"/>: its field, or under an evaluate formula
+    /// the field where the formula is true and 0 elsewhere. Read in that group's footer, the
+    /// total is this summed over the group's records. Null for any other running total.
+    /// </summary>
+    private static string? RunningTotalPerRecord(ReportDefinition report, string name, int group)
+    {
+        var f = report.Fields.OfType<RunningTotalField>()
+            .FirstOrDefault(r => r.Name.TrimStart('#').Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (f is null || f.Function != AggregateFunction.Sum || string.IsNullOrEmpty(f.SummarizedFieldName)
+            || ResetGroupNumber(f, report) != group)
+            return null;
+        // The summarized field is named as a formula, a table's column, or a bare column.
+        string summarized = f.SummarizedFieldName.Trim('{', '}');
+        if (summarized.IndexOfAny(['@', '#', '?', '.']) < 0)
+        {
+            if (report.Fields.OfType<DatabaseField>().FirstOrDefault(d =>
+                    d.ColumnName.Equals(summarized, StringComparison.OrdinalIgnoreCase)) is not { } column)
+                return null;
+            summarized = $"{column.TableName}.{column.ColumnName}";
+        }
+        string field = "{" + summarized + "}";
+        return f.EvaluateOn switch
+        {
+            RunningTotalCondition.None => field,
+            RunningTotalCondition.OnFormula when !string.IsNullOrWhiteSpace(f.EvaluateCondition) =>
+                $"if ({f.EvaluateCondition}) then {field} else 0",
+            _ => null,
+        };
+    }
+
     private static int? ResetGroupNumber(RunningTotalField f, ReportDefinition report)
     {
         switch (f.ResetOn)

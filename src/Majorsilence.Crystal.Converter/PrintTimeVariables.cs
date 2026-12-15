@@ -352,7 +352,7 @@ internal static class PrintTimeVariables
     /// </summary>
     internal static Dictionary<string, string> RunningBalances(ReportDefinition report,
         Dictionary<string, HashSet<FormulaField>> writers, Func<string, string?> transpile,
-        Func<string, int, bool> groupConstant)
+        Func<string, int, bool> groupConstant, Func<string, int, string?>? runningTotalPiece = null)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var carried = report.Fields.OfType<FormulaField>().Select(CarriedVariable).OfType<Carried>().ToList();
@@ -378,15 +378,21 @@ internal static class PrintTimeVariables
             if (Sites(add) is not { } addAt || addAt[0].Type is not (SectionType.Details or SectionType.GroupFooter)) continue;
 
             // A reset placed nowhere never runs, and the variable runs on from 0. One in a group
-            // header repeated on each page runs again there, part way through the group.
+            // header repeated on each page runs again there, part way through the group: in the
+            // details that drops the lines before the break from a statement's balance. Added up
+            // in an inner group's footers it is a summary's total, and is kept: it prints as
+            // Crystal prints it for a group on one page. For a group broken over a page Crystal
+            // prints only what was added after the last break, which RDL cannot say, and this
+            // prints the whole group's total.
             int? resetLevel = null;
             string? reset = null;
             if (resets.Count == 1 && (placements.ContainsKey(Name(resets[0].Field)) || referenced.Contains(Name(resets[0].Field))))
             {
                 if (Sites(resets[0]) is not { } resetAt || resetAt[0].Type != SectionType.GroupHeader) continue;
                 resetLevel = resetAt[0].Level;
-                if (report.Sections.Any(s => s.Type == SectionType.GroupHeader && s.GroupLevel == resetLevel && s.RepeatGroupHeader)
-                    || report.Groups.Any(g => g.Level == resetLevel && g.RepeatGroupHeader))
+                if (addAt[0].Type == SectionType.Details
+                    && (report.Sections.Any(s => s.Type == SectionType.GroupHeader && s.GroupLevel == resetLevel && s.RepeatGroupHeader)
+                        || report.Groups.Any(g => g.Level == resetLevel && g.RepeatGroupHeader)))
                     continue;
                 if (transpile(resets[0].Value) is not string resetExpr || !groupConstant(resetExpr[1..], resetLevel.Value)) continue;
                 reset = resetExpr[1..];
@@ -398,27 +404,101 @@ internal static class PrintTimeVariables
             if (addAt[0].Type == SectionType.GroupFooter)
             {
                 int level = addAt[0].Level;
-                var sum = Regex.Match(piece, @"^Sum\s*\((.+),\s*\{([^{}]+)\}\s*\)$", Ci | RegexOptions.Singleline);
-                if (!sum.Success || !Balanced(sum.Groups[1].Value) || resetLevel >= level
-                    || FormulaTranspiler.GroupingOnField?.Invoke(sum.Groups[2].Value.Trim()) != $"Group{level + 1}")
+                if (resetLevel >= level || GroupTotalPieces(piece, level + 1, runningTotalPiece) is not string perRecord)
                     continue;
-                piece = sum.Groups[1].Value;
+                piece = perRecord;
             }
             if (transpile(piece) is not string pieceExpr || pieceExpr is "=\"\"" or "=0") continue;
 
             // A formula adding nothing shows the balance in a group footer from the reset's group
             // inward, outside the accumulation's: there the running sum has every line before it.
             int addLevel = addAt[0].Type == SectionType.GroupFooter ? addAt[0].Level : int.MaxValue;
-            if (!shows.All(c => Sites(c) is [{ Type: SectionType.GroupFooter } at, ..]
-                    && at.Level >= (resetLevel ?? 0) && at.Level < addLevel))
+            bool ShowsBalance(List<Placement>? at) => at is [{ Type: SectionType.GroupFooter } first, ..]
+                && first.Level >= (resetLevel ?? 0) && first.Level < addLevel;
+            if (!shows.All(c => ShowsBalance(Sites(c))))
                 continue;
 
             string running = $"RunningValue({pieceExpr[1..]}, Sum, {(resetLevel is int l ? $"\"Group{l + 1}\"" : "Nothing")})";
             string balance = reset is null ? "=" + running : $"=({reset}) + {running}";
             result[Name(add.Field)] = balance;
             foreach (var c in shows) result[Name(c.Field)] = balance;
+            // A formula that only reads the variable ("formula = v") prints the same balance in
+            // those footers: a summary's period total, added up in an inner group's footer and
+            // shown in the outer group's, printed nothing where Crystal prints the total.
+            foreach (var r in report.Fields.OfType<FormulaField>())
+                if (!w.Contains(r) && ReadsOnly(r, add.Variable) && ShowsBalance(ReaderSites(report, r, placements)))
+                    result[Name(r)] = balance;
         }
         return result;
+    }
+
+    // What an accumulation placed in group n's footer adds up over the group's records, as
+    // Crystal formula text: each of its terms joined by "+" is the group's Sum of something
+    // ("Sum(x, {T.Inner})"), which by the footer is x summed over the group's records, or a
+    // running total that sums and starts again with group n, which by the footer has added each
+    // of the group's records where its evaluate formula is true. Null for any other term.
+    private static string? GroupTotalPieces(string piece, int group, Func<string, int, string?>? runningTotalPiece)
+    {
+        var terms = new List<string>();
+        int depth = 0, start = 0;
+        char quote = '\0';
+        for (int i = 0; i <= piece.Length; i++)
+        {
+            char c = i < piece.Length ? piece[i] : '+';
+            if (quote != '\0') { if (c == quote) quote = '\0'; continue; }
+            if (c is '"' or '\'') quote = c;
+            else if (c is '(' or '{' or '[') depth++;
+            else if (c is ')' or '}' or ']') depth--;
+            else if (c == '+' && depth == 0) { terms.Add(piece[start..i].Trim()); start = i + 1; }
+        }
+        var perRecord = new List<string>();
+        foreach (var term in terms)
+        {
+            var sum = Regex.Match(term, @"^Sum\s*\((.+),\s*\{([^{}]+)\}\s*\)$", Ci | RegexOptions.Singleline);
+            if (sum.Success && Balanced(sum.Groups[1].Value)
+                && FormulaTranspiler.GroupingOnField?.Invoke(sum.Groups[2].Value.Trim()) == $"Group{group}")
+                perRecord.Add(terms.Count == 1 ? sum.Groups[1].Value : "(" + sum.Groups[1].Value + ")");
+            else if (Regex.Match(term, @"^\{#([^{}]+)\}$") is { Success: true } rt
+                     && runningTotalPiece?.Invoke(rt.Groups[1].Value, group) is string each)
+                perRecord.Add("(" + each + ")");
+            else
+                return null;
+        }
+        return perRecord.Count == 0 ? null : string.Join(" + ", perRecord);
+    }
+
+    // Formula f declares v alone and does nothing but print it.
+    private static bool ReadsOnly(FormulaField f, string v) =>
+        Parse(f, restateBasic: true) is { } parsed && parsed.Declared.Count == 1 && parsed.Declared.ContainsKey(v)
+        && UseOf(parsed, v).Kind == Kind.Read && FinalExpression(parsed) is string shown
+        && Unwrap(shown).Equals(v, StringComparison.OrdinalIgnoreCase);
+
+    // Where formula f prints, with every formula that refers to it, when all are field objects
+    // and nothing else (a section, a selection, a text object) uses it; null otherwise.
+    private static List<Placement>? ReaderSites(ReportDefinition report, FormulaField f, Dictionary<string, List<Placement>> placements)
+    {
+        var sites = new List<Placement>();
+        var formulas = report.Fields.OfType<FormulaField>().ToList();
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var queue = new Queue<string>([Name(f)]);
+        while (queue.TryDequeue(out var name))
+        {
+            if (!visited.Add(name)) continue;
+            string reference = "{@" + name + "}";
+            bool Uses(string? text) => text?.Contains(reference, StringComparison.OrdinalIgnoreCase) == true;
+            if (Uses(report.RecordSelectionFormula) || Uses(report.GroupSelectionFormula)
+                || report.Sections.Any(s => Uses(s.SuppressFormula) || Uses(s.BackColorFormula)
+                    || Uses(s.NewPageBeforeFormula) || Uses(s.NewPageAfterFormula)
+                    || s.Objects.Any(o => Uses(o.SuppressFormula))))
+                return null;
+            if (placements.TryGetValue(name, out var at))
+            {
+                if (at.Any(p => p.Text)) return null;
+                sites.AddRange(at);
+            }
+            foreach (var g in formulas.Where(g => Uses(g.FormulaText))) queue.Enqueue(Name(g));
+        }
+        return sites.Count > 0 && sites.Select(p => (p.Type, p.Level)).Distinct().Count() == 1 ? sites : null;
     }
 
     // "x - x", the same field or bracketed expression taken from itself: an amount that adds
