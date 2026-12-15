@@ -8,6 +8,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 **Fixed**
 
 
+- **A subreport set to Suppress Printing If No Records prints nothing without records, as
+  Crystal prints it.** The option is read from byte 46 of the margins record
+  (`ReportDefinition.SuppressIfNoRecords`). Such a subreport made the pass over its sections
+  Crystal makes for others, and a register left 47pt of room under each employee the
+  subreport had no records for, where Crystal leaves only the subreport object's height.
+
+
 - **A subreport with no records prints a section suppressed on a field, as Crystal prints
   it.** In the pass Crystal makes over a subreport with no records, a suppress formula that
   reads a field reads null, and null does not suppress. This held only for a subreport set

@@ -5724,6 +5724,36 @@ public class ConverterTests
         });
     }
 
+    // A subreport set to Suppress Printing If No Records makes no pass at all: the Crystal
+    // runtime prints a register's subreport so set at the height of its object alone under
+    // each employee it has no records for, where the same subreport without the option keeps
+    // the 47pt room of its pass. A report of its own still has its pass.
+    [Test]
+    public void RdlConverter_SubreportSuppressedWithoutRecords_MakesNoPass()
+    {
+        static ReportDefinition Codes(bool suppressIfNoRecords) => new()
+        {
+            ReportTitle = "Codes",
+            SuppressIfNoRecords = suppressIfNoRecords,
+            Fields = [new DatabaseField { Name = "Code", ColumnName = "Code", DataType = "String" }],
+            Sections =
+            [
+                new Section { Type = SectionType.Details, HeightTwips = 285,
+                    Objects = [new FieldObject { Name = "CodeField", FieldName = "Code", Bounds = new(1500, 0, 1440, 240) }] }
+            ]
+        };
+        static int PassRows(RdlConverter converter, ReportDefinition report) =>
+            System.Xml.Linq.XDocument.Parse(converter.Convert(report)).Descendants()
+                .Count(e => e.Name.LocalName == "Textbox" && ((string?)e.Attribute("Name"))?.EndsWith("_NoRows") == true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(PassRows(new RdlConverter { Root = new ReportDefinition(), RowSentinel = true }, Codes(true)), Is.Zero);
+            Assert.That(PassRows(new RdlConverter { Root = new ReportDefinition(), RowSentinel = true }, Codes(false)), Is.Positive);
+            Assert.That(PassRows(new RdlConverter(), Codes(true)), Is.Positive, "a report of its own");
+        });
+    }
+
     // In that pass a formula that reads the data prints nothing, not what it makes of empty
     // fields, and a colour formula on the record number colours nothing, as the Crystal
     // runtime prints a pick list with no rows. A formula of parameters still prints.

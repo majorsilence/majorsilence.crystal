@@ -636,6 +636,7 @@ public sealed partial class RptParser
         ExtractPageSetup(records, report);
         report.DetailColumns = ReadDetailColumns(records.FirstOrDefault(r => r.Tag == TagDetailColumns));
         ExtractNullOptions(records, report);
+        report.SuppressIfNoRecords = ReadSuppressIfNoRecords(records.FirstOrDefault(r => r.Tag == TagPageMargins));
         ExtractFields(records, report);
         ExtractSqlExpressions(records, report);
         ExpandCustomFunctionCalls(records, report);
@@ -724,6 +725,13 @@ public sealed partial class RptParser
     // follows it, not the option of the report it sits in.
     internal static bool ReadCaseInsensitiveStrings(TslvRecord? options)
         => options is null || options.Data.Length <= 12 || options.Data[12] == 0;
+
+    // Byte 46 of record 102 (the margins' record) is "Suppress Printing If No Records". Given
+    // no records, the Crystal runtime prints nothing at all for a report that sets it, where
+    // one that does not prints its headers: given no rows, two that set it export an empty
+    // document. Few reports set it, about one in 230 main reports and subreports.
+    internal static bool ReadSuppressIfNoRecords(TslvRecord? record)
+        => record is not null && record.Data.Length > 46 && record.Data[46] != 0;
 
     // Page size was hardcoded to US Letter portrait before this record was identified,
     // which put every landscape report - 17 of the 88 sample files, and about one in five
@@ -4886,6 +4894,7 @@ public sealed partial class RptParser
         public bool ConvertDatabaseNulls { get; set; } = true;
         public bool ConvertOtherNulls { get; set; } = true;
         public bool CaseInsensitiveStrings { get; set; } = true;
+        public bool SuppressIfNoRecords { get; set; }
         public DetailColumns? DetailColumns { get; set; }
 
         /// <summary>All formula display names → Crystal text, including internal formulas
@@ -4944,6 +4953,7 @@ public sealed partial class RptParser
                 ConvertDatabaseNulls = ConvertDatabaseNulls,
                 ConvertOtherNulls = ConvertOtherNulls,
                 CaseInsensitiveStrings = CaseInsensitiveStrings,
+                SuppressIfNoRecords = SuppressIfNoRecords,
                 DetailColumns = DetailColumns
             };
         }

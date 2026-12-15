@@ -68,6 +68,13 @@ public sealed class ReportDefinition
     public bool CaseInsensitiveStrings { get; init; } = true;
 
     /// <summary>
+    /// The report's "Suppress Printing If No Records" option: given no records it prints
+    /// nothing at all, a subreport neither its sections nor the pass Crystal otherwise makes
+    /// over them.
+    /// </summary>
+    public bool SuppressIfNoRecords { get; init; }
+
+    /// <summary>
     /// Crystal's "Format with Multiple Columns" on the Details: each record prints in a cell of
     /// this size, several to the page's width, as on a sheet of mailing labels. Null for a
     /// report that prints its details one to the page's width.

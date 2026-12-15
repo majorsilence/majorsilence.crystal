@@ -217,6 +217,23 @@ public class PageSetupTests
         Assert.That(RptParser.ResolveMargins(margins, noPrinter: false), Is.EqualTo((240, 240, 240, 240)));
     }
 
+    // Byte 46 of the same record is Suppress Printing If No Records: given no rows, the Crystal
+    // runtime exports an empty document for a report that sets it.
+    [Test]
+    public void SuppressPrintingIfNoRecords_IsReadFromTheMarginsRecord()
+    {
+        var off = new byte[122];
+        var on = new byte[122];
+        on[46] = 1;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(RptParser.ReadSuppressIfNoRecords(new TslvRecord { Tag = 102, Data = on }), Is.True);
+            Assert.That(RptParser.ReadSuppressIfNoRecords(new TslvRecord { Tag = 102, Data = off }), Is.False);
+            Assert.That(RptParser.ReadSuppressIfNoRecords(null), Is.False, "a file without the record");
+        });
+    }
+
     [Test]
     public void Margins_TheReportsOwn_DoNotDependOnThePrinter()
     {

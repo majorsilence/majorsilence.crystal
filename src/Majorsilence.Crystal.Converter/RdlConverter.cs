@@ -259,8 +259,14 @@ public sealed class RdlConverter
             FormulaTranspiler.GroupingOnField = outerGroupingOnField;
             FormulaTranspiler.DateReference = outerDateReference;
         }
-        string rdl = ScopeRecordFunctionsInTables(AddTrailingRoom(AddNoRowsPass(sb.ToString(), report.ConvertDatabaseNulls,
-            subreport: Root is not null && !ReferenceEquals(Root, report)), report));
+        // A subreport set to Suppress Printing If No Records makes no pass when it has none:
+        // the Crystal runtime prints a register's subreport so set, under employees it has no
+        // records for, at the height of its object alone, where the same subreport without
+        // the option keeps the 47pt room of its pass.
+        bool subreport = Root is not null && !ReferenceEquals(Root, report);
+        string body = subreport && report.SuppressIfNoRecords
+            ? sb.ToString() : AddNoRowsPass(sb.ToString(), report.ConvertDatabaseNulls, subreport);
+        string rdl = ScopeRecordFunctionsInTables(AddTrailingRoom(body, report));
         rdl = report.Fields.OfType<DatabaseField>().Any() ? InlineFormulasInPageBands(rdl) : InlineFormulasOutsideDataRegions(rdl);
         return PrintsInAPageFooter(report) ? OwnPageNumbers(rdl) : rdl;
     }
