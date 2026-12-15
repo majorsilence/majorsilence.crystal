@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A group named by a formula prints the formula's value as its name, as Crystal prints
+  it.** Crystal's Use a Formula as Group Name keeps the formula as "Group #N Name", and the
+  parser dropped every formula named "Group #N ...", taking them all for internal ones. The
+  group's name printed the group's own value instead, and a formula reading the name read
+  that value: a header named "" printed the group's code, and the footers suppressed for an
+  empty name printed under every group. The formula is now kept and the group's name reads it.
+
 - **A group's caption over details that print only a subreport prints whole, where it is
   placed, and a line in a report footer prints, as Crystal prints them.** A group header's
   caption went into the table's first cell; with nothing but a subreport in the details

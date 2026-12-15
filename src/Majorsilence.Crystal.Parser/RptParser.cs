@@ -1028,8 +1028,10 @@ public sealed partial class RptParser
                 }
 
                 // Skip internal/invisible formula fields (section visibility, sort keys, etc.)
-                // These are identifiable by Crystal's internal naming pattern
-                if (displayName.Contains("_Visibility") || displayName.StartsWith("Group #")
+                // These are identifiable by Crystal's internal naming pattern. A group's name
+                // formula is kept (see IsGroupNameFormula).
+                if (displayName.Contains("_Visibility")
+                    || displayName.StartsWith("Group #") && !IsGroupNameFormula(displayName, formulaText)
                     || ObjectFormatHookNames.Contains(displayName))
                     continue;
 
@@ -1686,6 +1688,8 @@ public sealed partial class RptParser
             report.Groups.Add(new GroupDefinition
             {
                 Level     = level,
+                NameFormula = report.Fields.OfType<FormulaField>()
+                    .FirstOrDefault(f => f.Name == $"Group #{level + 1} Name")?.Name,
                 FieldName = fieldName,
                 TableName = groupTable,
                 SortOrder = sort,
@@ -1696,6 +1700,13 @@ public sealed partial class RptParser
             level++;
         }
     }
+
+    // A formula named "Group #N Name" with a body is Crystal's Use a Formula as Group Name:
+    // what the group's name prints, in its header's name field and wherever a formula reads
+    // {@Group #N Name}. An empty one says nothing, and the name is the group's value.
+    internal static bool IsGroupNameFormula(string name, string text) =>
+        System.Text.RegularExpressions.Regex.IsMatch(name, @"^Group #\d+ Name$")
+        && !string.IsNullOrWhiteSpace(text);
 
     // Where a group's sort direction formula is among the formula records, null when the
     // group has none. The tag-229 record names the

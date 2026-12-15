@@ -8144,6 +8144,9 @@ public sealed class RdlConverter
     /// </summary>
     private static string GroupNameExpression(GroupDefinition group)
     {
+        // A group named by a formula prints the formula's value as its name, whatever it groups on.
+        if (group.NameFormula is { } nameFormula)
+            return $"Fields!{SanitizeName(nameFormula)}.Value";
         string f = $"Fields!{GroupFieldName(group)}.Value";
         if (group.Condition == GroupCondition.EachValue)
             return f;

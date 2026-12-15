@@ -25,6 +25,12 @@ public sealed class GroupDefinition
     /// </summary>
     public GroupCondition Condition { get; init; } = GroupCondition.EachValue;
 
+    /// <summary>
+    /// Crystal's "Use a Formula as Group Name": the name of the formula field ("Group #2 Name")
+    /// whose value the group's name prints, null for a group named by its own value.
+    /// </summary>
+    public string? NameFormula { get; init; }
+
     // Settable: the flag is on the group's area, read after the group itself.
     public bool RepeatGroupHeader { get; set; }
 

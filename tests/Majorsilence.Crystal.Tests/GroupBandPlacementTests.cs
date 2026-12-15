@@ -177,4 +177,56 @@ public class GroupBandPlacementTests
 
         Assert.That(footer?.Descendants(Rdl + "Line").Count(), Is.EqualTo(1));
     }
+
+    // Grouped on region, and named by a formula: what the group's name prints.
+    private static ReportDefinition NamedByFormula(Section footer, params ReportObject[] header)
+    {
+        var report = Orders(footer, header);
+        return new ReportDefinition
+        {
+            Fields = [.. report.Fields, new FormulaField { Name = "Group #1 Name", FormulaText = "if {Orders.Region} = 'N' then 'North'" }],
+            Groups = [new GroupDefinition { Level = 0, FieldName = "Region", TableName = "Orders", NameFormula = "Group #1 Name" }],
+            Sections = report.Sections,
+        };
+    }
+
+    [Test]
+    public void AGroupNamedByAFormula_PrintsTheFormula()
+    {
+        // The group's name field printed the region itself, and a group the formula names ""
+        // printed its value where Crystal prints nothing.
+        var rdl = Converted(NamedByFormula(Footer(0),
+            new FieldObject { Name = "GroupName", FieldName = "Group #1", Bounds = new(0, 0, 1440, 240) }));
+
+        Assert.That(Band(rdl, "Header").Descendants(Rdl + "Value").Select(v => v.Value),
+            Does.Contain("=Fields!Group__1_Name.Value").And.No.Contain("=Fields!Region.Value"));
+    }
+
+    [Test]
+    public void AFormulaReadingTheGroupsName_ReadsTheNameFormula()
+    {
+        // A footer suppressed where the group's name is empty: it read the region, never
+        // empty, and printed under every group.
+        var report = NamedByFormula(new Section
+        {
+            Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 240, SuppressFormula = "{@Group #1 Name} = ''",
+            Objects = [new TextObject { Name = "Label", Text = "Totals", Bounds = new(0, 0, 1440, 240) }]
+        });
+
+        string hidden = Band(Converted(report), "Footer").Descendants(Rdl + "Hidden").First().Value;
+        Assert.That(hidden, Does.Contain("Fields!Group__1_Name.Value").And.Not.Contain("Fields!Region.Value"));
+    }
+
+    [Test]
+    public void AGroupNameFormula_IsKeptAndNamesItsGroup()
+    {
+        // Crystal's Use a Formula as Group Name keeps the formula as "Group #N Name"; an empty
+        // one is the group's own value, as are the other "Group #N" formulas.
+        Assert.Multiple(() =>
+        {
+            Assert.That(Majorsilence.Crystal.Parser.RptParser.IsGroupNameFormula("Group #2 Name", "'North'"), Is.True);
+            Assert.That(Majorsilence.Crystal.Parser.RptParser.IsGroupNameFormula("Group #2 Name", ""), Is.False);
+            Assert.That(Majorsilence.Crystal.Parser.RptParser.IsGroupNameFormula("Group #2 Order", "'North'"), Is.False);
+        });
+    }
 }
