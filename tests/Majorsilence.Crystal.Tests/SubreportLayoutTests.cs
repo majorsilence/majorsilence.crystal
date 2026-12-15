@@ -271,7 +271,8 @@ public class SubreportLayoutTests
             Assert.That(RoomRows(new RdlConverter { Root = parent, TrailingRoomTwips = 40 }, Usage(Footer(600))),
                 Is.EqualTo(new[] { "32pt" }), "with the room under a bottom border");
             Assert.That(RoomRows(new RdlConverter { Root = parent }, Usage(Footer(600, suppress: true))), Is.Empty, "suppressed");
-            Assert.That(RoomRows(new RdlConverter { Root = parent }, Usage(Footer(600, suppressBlank: true))), Is.Empty, "suppressed when blank");
+            Assert.That(RoomRows(new RdlConverter { Root = parent }, Usage(Footer(600, suppressBlank: true))),
+                Is.EqualTo(new[] { "30pt" }), "set to suppress when blank, with nothing to be blank");
             Assert.That(RoomRows(new RdlConverter { Root = parent }, Usage(Footer(600, formula: "{?Hide}"))), Is.Empty, "a suppress formula");
             Assert.That(RoomRows(new RdlConverter { Root = parent }, Usage(Footer(600), Footer(300, objects:
                 new TextObject { Name = "End", Text = "End", Bounds = new(0, 0, 1440, 240) }))), Is.Empty, "not the last");

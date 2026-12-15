@@ -43,14 +43,19 @@ public class EmptyPageHeaderTests
     }
 
     [Test]
-    public void OneSuppressedOrSetToSuppressWhenBlank_TakesNone()
+    public void OneSuppressed_TakesNone()
     {
-        Assert.Multiple(() =>
-        {
-            Assert.That(HeaderRowHeights(Letter(new Section { Type = SectionType.PageHeader, HeightTwips = 2340, Suppress = true })),
-                Is.EqualTo(new[] { "24pt" }));
-            Assert.That(HeaderRowHeights(Letter(new Section { Type = SectionType.PageHeader, HeightTwips = 2340, SuppressBlank = true })),
-                Is.EqualTo(new[] { "24pt" }));
-        });
+        Assert.That(HeaderRowHeights(Letter(new Section { Type = SectionType.PageHeader, HeightTwips = 2340, Suppress = true })),
+            Is.EqualTo(new[] { "24pt" }));
+    }
+
+    // Suppress Blank Section does not hide a section with nothing in it: the Crystal runtime
+    // prints an empty page header set so at its height, the page below it moving with it.
+    [Test]
+    public void OneSetToSuppressWhenBlank_KeepsItsRoom()
+    {
+        var spacer = new Section { Type = SectionType.PageHeader, HeightTwips = 2340, SuppressBlank = true };
+
+        Assert.That(HeaderRowHeights(Letter(spacer)), Is.EqualTo(new[] { "117pt", "24pt" }));
     }
 }

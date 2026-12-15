@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **An empty page header or subreport report footer set to Suppress Blank Section takes its
+  height, as Crystal prints it.** A section with no objects has nothing to be blank, and the
+  Crystal runtime prints it at its height with the option on as with it off. An empty page
+  header so set, beside one that holds the page's heading, and an empty report footer so set
+  at the end of a subreport took no room.
+
 - **A Print Time on the machine's formats prints the machine's clock, as Crystal prints
   it.** An object set to the machine's formats (the flag in its common format record) prints
   the time in the machine's clock whatever its own time record holds: the Crystal runtime

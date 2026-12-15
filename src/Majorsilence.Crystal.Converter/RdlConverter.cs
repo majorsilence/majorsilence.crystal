@@ -1678,12 +1678,14 @@ public sealed class RdlConverter
             // statement's spacer printed 0.95in above Crystal's without it. So is a plain empty
             // one beside a page header that is routed here, as a blank row of its height, the
             // room Crystal leaves for it on every page: a certificate's 1.6in spacer above its
-            // heading went missing, and the whole letter sat that much higher.
+            // heading went missing, and the whole letter sat that much higher. Suppress Blank
+            // Section does not hide one with nothing in it: the Crystal runtime prints an empty
+            // page header so set at its height, as it does with the option off.
             .Concat(report.Sections.Where(s => s.Type == SectionType.PageHeader && !readsNoTable
                                                && (HasRenderableContent(s)
                                                    || (s.BackColor is not null
                                                        || hasTable && TranspileSuppressFormula(s.SuppressFormula, report) is not null
-                                                       || s.SuppressFormula is null && !s.SuppressBlank
+                                                       || s.SuppressFormula is null && (!s.SuppressBlank || s.Objects.Count == 0)
                                                           && report.Sections.Any(o => o.Type == SectionType.PageHeader
                                                                                       && HasRenderableContent(o) && !o.Suppress))
                                                       && !AlwaysSuppressed(s) && s.HeightTwips > 0)))
@@ -3184,14 +3186,15 @@ public sealed class RdlConverter
     }
 
     // The height of the report footers a report ends with that hold nothing and print: not
-    // suppressed, by their box, a formula or Suppress Blank Section. A footer whose box hides
-    // it and has no formula never prints, so it ends nothing: Crystal still prints an empty
-    // footer above it at its height, a subreport's 100-twip one above a suppressed last footer
-    // putting that much room under the subreport.
+    // suppressed, by their box or a formula. A footer whose box hides it and has no formula
+    // never prints, so it ends nothing: Crystal still prints an empty footer above it at its
+    // height, a subreport's 100-twip one above a suppressed last footer putting that much room
+    // under the subreport. Suppress Blank Section does not hide a footer with nothing in it:
+    // the Crystal runtime keeps that footer's room under the subreport with the option on.
     internal static int EmptyLastReportFootersTwips(ReportDefinition report) =>
         report.Sections.Where(s => s.Type == SectionType.ReportFooter).Reverse()
             .SkipWhile(s => s.Suppress && s.SuppressFormula is null)
-            .TakeWhile(s => s.Objects.Count == 0 && !s.Suppress && s.SuppressFormula is null && !s.SuppressBlank)
+            .TakeWhile(s => s.Objects.Count == 0 && !s.Suppress && s.SuppressFormula is null)
             .Sum(s => Math.Max(0, s.HeightTwips));
 
     /// <summary>
