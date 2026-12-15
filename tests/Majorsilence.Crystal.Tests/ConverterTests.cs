@@ -2431,6 +2431,35 @@ public class ConverterTests
         Assert.That((string?)box.Element(ns + "Custom")?.Element(ns + "NoWrap"), Is.EqualTo(noWrap ? "true" : null));
     }
 
+    // Crystal lays a text set on one line out in the widths it measures lines with, keeps each
+    // character that starts within the box and drops the rest, then aligns what it kept: a
+    // right-aligned bold label loses its colon and prints against the box's right edge. A
+    // wider box keeps it, and text in a box of two lines is broken into lines, not cut. A
+    // report set for a printer measures at 600 dpi.
+    [TestCase("Account # :", true, HorizontalAlignment.Right, 840, 240, false, "Account #")]
+    [TestCase("Account # :", true, HorizontalAlignment.Right, 880, 240, false, "Account # :")]
+    [TestCase("Total Amount Owing", false, HorizontalAlignment.Left, 1300, 240, false, "Total Amount Owin")]
+    [TestCase("Total Amount Owing", false, HorizontalAlignment.Left, 1300, 480, false, "Total Amount Owing")]
+    [TestCase("Total Amount Owing", false, HorizontalAlignment.Left, 880, 190, true, "Total Amoun")]
+    [TestCase("Total Amount Owing", false, HorizontalAlignment.Left, 1380, 190, true, "Total Amount Owing")]
+    public void RdlConverter_TextOnOneLine_DropsTheCharactersThatStartPastItsBox(string text, bool bold,
+        HorizontalAlignment align, int widthTwips, int heightTwips, bool printer, string printed)
+    {
+        var report = new ReportDefinition
+        {
+            PrinterName = printer ? "Laser" : null,
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 720, Objects = [
+                new TextObject { Name = "Label", Text = text, Bounds = new(0, 0, widthTwips, heightTwips),
+                    Format = new ObjectFormat { FontName = "Arial", FontSize = 8, Bold = bold, HAlign = align } }] }]
+        };
+
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report));
+        var ns = doc.Root!.Name.Namespace;
+        var box = doc.Descendants(ns + "Textbox").Single(t => (string?)t.Attribute("Name") == "Label");
+
+        Assert.That((string?)box.Element(ns + "Value"), Is.EqualTo(printed));
+    }
+
     // Crystal's tab stops are a quarter inch apart from the object's left edge; the engine's
     // default is half an inch. A text whose value holds a tab asks for Crystal's, in the same
     // Custom element as NoWrap where it has both, and one without a tab asks for nothing.

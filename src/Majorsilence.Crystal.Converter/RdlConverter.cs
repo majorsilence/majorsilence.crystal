@@ -2173,7 +2173,7 @@ public sealed class RdlConverter
                     // column labels above the details, say: the group's name prints only where
                     // a field object puts it.
                     string ghCellValue = ghTextObj is not null
-                        ? ResolveTextWithFieldRefs(ghTextObj.Text, knownFieldsForGroups, groupNameMapForTable, report.ReportComments, report.ReportTitle, BuildParameterMap(report))
+                        ? ResolveTextWithFieldRefs(PrintedText(ghTextObj), knownFieldsForGroups, groupNameMapForTable, report.ReportComments, report.ReportTitle, BuildParameterMap(report))
                         : !hasCaptionObject || ghFieldObj is null ? string.Empty
                         : captionIsGroupName ? "=" + GroupNameExpression(grp)
                         : captionFieldValue is not null && !captionFieldValue.StartsWith('[') ? captionFieldValue
@@ -2345,7 +2345,7 @@ public sealed class RdlConverter
                             if (ghLabels.TryGetValue(ci, out var ghLabel))
                             {
                                 var ghLabelFrame = BandCellFrame(ghLabel, ci, columnStarts);
-                                WriteTableCell(w, ResolveTextWithFieldRefs(ghLabel.Text, knownFieldsForGroups,
+                                WriteTableCell(w, ResolveTextWithFieldRefs(PrintedText(ghLabel), knownFieldsForGroups,
                                     groupNameMapForTable, report.ReportComments, report.ReportTitle,
                                     BuildParameterMap(report)), ghLabel.Format,
                                     frame: ghLabelFrame,
@@ -4227,7 +4227,8 @@ public sealed class RdlConverter
                 return true;
             case TextObject text:
                 // Same leading-"=" hazard as in ResolveTextWithFieldRefs.
-                WriteTableCell(w, text.Text.StartsWith('=') || text.Text.Contains('\n') ? $"={QuoteLiteral(text.Text)}" : text.Text,
+                string printed = PrintedText(text);
+                WriteTableCell(w, printed.StartsWith('=') || printed.Contains('\n') ? $"={QuoteLiteral(printed)}" : printed,
                     text.Format, inset: QueuedCellInset(text), boxHeightTwips: text.Bounds.Height,
                     lineBreak: TableCellLineBreak(text, report, cellWidthTwips),
                     oneLine: PrintsOnOneLine(text, report), hidden: CellSuppressed(text, report));
@@ -5279,7 +5280,7 @@ public sealed class RdlConverter
                     // Runs in bold, italic or underline are written as html (see RunsAsHtml).
                     string? runsHtml = PrintsOnOneLine(text, report) ? null : RunsAsHtml(text);
                     var htmlFormat = runsHtml is null ? text.Format : HtmlBaseFormat(text);
-                    string textValue = ResolveTextWithFieldRefs(runsHtml ?? text.Text, knownFields, groupNameMap, report?.ReportComments ?? string.Empty, report?.ReportTitle ?? string.Empty, parameterMap,
+                    string textValue = ResolveTextWithFieldRefs(runsHtml ?? PrintedText(text), knownFields, groupNameMap, report?.ReportComments ?? string.Empty, report?.ReportTitle ?? string.Empty, parameterMap,
                         EmbeddedDateFormats(text, report), runsHtml is null ? null : HtmlValue);
                     w.WriteElementString("Value", RdlNs, textValue);
                     w.WriteElementString("CanGrow", RdlNs, textGrows && !_detailCellsFixed ? "true" : "false");
@@ -6139,6 +6140,67 @@ public sealed class RdlConverter
         text.Format is { CanGrow: false, FontSize: double size } fmt
         && LinePitchPoints(fmt, size) is double pitch
         && CrystalLinesIn(text.Bounds.Height, pitch * fmt.LineSpacing * 20) == 1;
+
+    // The text a text object prints. One set on one line (HoldsOneLineOnly) is cut where
+    // Crystal cuts it: Crystal lays the line out in the widths it measures lines with (see
+    // LineBreakInset), keeps each character that starts within the box and drops the rest
+    // whole, and only then aligns what it kept. Through the runtime, an 8pt bold label
+    // "Account # :" right-aligned in a box 42pt wide prints "Account #" against the box's
+    // right edge, its colon dropped, where this engine, measuring the narrower font it
+    // draws, fitted the whole label and printed it shifted left by the colon; a plain
+    // "Total Amount Owing" loses one letter at a time as its box narrows. Text holding a
+    // field or a tab is left whole, as are characters the width tables do not hold.
+    private string PrintedText(TextObject text)
+    {
+        if (!HoldsOneLineOnly(text) || text.Text.Contains('{') || text.Text.Contains('\t')
+            || text.Format is not { FontName: string family, FontSize: double size } fmt)
+            return text.Text;
+        int dpi = _printerBound ? 600 : 96;
+        int ppem = (int)Math.Round(size * dpi / 72, MidpointRounding.AwayFromZero);
+        int boxPixels = (int)Math.Round(text.Bounds.Width * dpi / 1440.0, MidpointRounding.AwayFromZero);
+        var lines = text.Text.Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i];
+            int keep = line.Length;
+            for (int end = 1; end < line.Length; end++)
+            {
+                if (line[end] == '\r')
+                    break;
+                if (LinePixels(family, fmt.Bold, fmt.Italic, ppem, dpi, line[..end]) is not int start)
+                {
+                    keep = line.Length;
+                    break;
+                }
+                if (start > boxPixels)
+                {
+                    keep = end;
+                    break;
+                }
+            }
+            if (keep < line.Length)
+                lines[i] = line[..keep].TrimEnd(' ') + (line.EndsWith('\r') ? "\r" : "");
+        }
+        return string.Join('\n', lines);
+    }
+
+    // A line's width in whole pixels as Crystal measures it at dpi: GDI's hinted advances at
+    // 96 dpi (GdiAdvances); at a printer's 600, where hinting moves a glyph by a fraction of a
+    // pixel, the design advances each rounded to the pixel. Null where the tables do not
+    // hold the font or a character.
+    private static int? LinePixels(string family, bool bold, bool italic, int ppem, int dpi, string line)
+    {
+        if (dpi == 96)
+            return GdiAdvances.Pixels(family, bold, italic, ppem, line);
+        int px = 0;
+        foreach (char c in line)
+        {
+            if (TextWidths.Units(family, bold, italic, c) is not int units)
+                return null;
+            px += (int)Math.Round(units * ppem / 2048.0, MidpointRounding.AwayFromZero);
+        }
+        return px;
+    }
 
     // The line-break padding for a table cell holding obj, whose text the cell gives
     // roomTwips across, or the object's own width where the cell frames it. A plain cell's

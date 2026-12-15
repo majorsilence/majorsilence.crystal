@@ -7,6 +7,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A text set on one line prints the characters Crystal prints, aligned as Crystal aligns
+  them.** Crystal lays a text that may not grow, in a box one line tall, out in the widths it
+  measures lines with, keeps each character that starts within the box and drops the rest
+  whole, and only then aligns what it kept: a right-aligned bold label "Account # :" in a box
+  42pt wide prints "Account #" against the box's right edge. The engine draws a smaller em
+  than Crystal measures with, so it fitted the whole label and printed it shifted left by the
+  colon. The converter now writes the text Crystal keeps.
+
 - **A chart whose subtype takes two bytes keeps its legend, gridlines and titles, and a
   sorted chart charts its values in order, as Crystal draws them.** A chart's definition
   stores its subtype in one byte, or in two when it is 128 or more (a dual-axis bar chart's
