@@ -259,7 +259,8 @@ public sealed class RdlConverter
             FormulaTranspiler.GroupingOnField = outerGroupingOnField;
             FormulaTranspiler.DateReference = outerDateReference;
         }
-        string rdl = ScopeRecordFunctionsInTables(AddTrailingRoom(AddNoRowsPass(sb.ToString(), report.ConvertDatabaseNulls), report));
+        string rdl = ScopeRecordFunctionsInTables(AddTrailingRoom(AddNoRowsPass(sb.ToString(), report.ConvertDatabaseNulls,
+            subreport: Root is not null && !ReferenceEquals(Root, report)), report));
         rdl = report.Fields.OfType<DatabaseField>().Any() ? InlineFormulasInPageBands(rdl) : InlineFormulasOutsideDataRegions(rdl);
         return PrintsInAPageFooter(report) ? OwnPageNumbers(rdl) : rdl;
     }
@@ -2965,7 +2966,7 @@ public sealed class RdlConverter
     /// does not print. With the option off, with a selection the defaults fail too, or with no
     /// record read at all, the fields stay null and print blank, and so do the summaries.
     /// </summary>
-    private string AddNoRowsPass(string rdl, bool convertDatabaseNulls)
+    private string AddNoRowsPass(string rdl, bool convertDatabaseNulls, bool subreport)
     {
         System.Xml.Linq.XNamespace ns = RdlNs;
         var doc = System.Xml.Linq.XDocument.Parse(rdl, System.Xml.Linq.LoadOptions.PreserveWhitespace);
@@ -3075,9 +3076,12 @@ public sealed class RdlConverter
                 {
                     var visibility = row.Element(ns + "Visibility");
                     string? own = visibility?.Element(ns + "Hidden")?.Value.Trim();
-                    // Such a subreport's section suppressed by a formula on a field takes its room
-                    // too: over no record the field is null and the formula answers nothing.
-                    if (BlankWithoutRows && own is not null && FieldReference.IsMatch(own))
+                    // A subreport's section suppressed by a formula on a field prints in the pass:
+                    // over no record the field is null, the formula answers nothing, and null does
+                    // not suppress. The Crystal runtime prints a register subreport's sub-code line,
+                    // suppressed where the sub-code is empty, under each employee it has no records
+                    // for; a subreport set to Suppress Blank Subreport keeps its room.
+                    if (subreport && own is not null && FieldReference.IsMatch(own))
                         own = null;
                     string? hidden = EitherHidden(own,
                         $"=CountRows(\"{dataSet}\") > 0" + (hiddenToo is null ? "" : " OrElse " + hiddenToo));

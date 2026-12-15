@@ -8,6 +8,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 **Fixed**
 
 
+- **A subreport with no records prints a section suppressed on a field, as Crystal prints
+  it.** In the pass Crystal makes over a subreport with no records, a suppress formula that
+  reads a field reads null, and null does not suppress. This held only for a subreport set
+  to Suppress Blank Subreport; others hid the section, and a register printed each employee
+  after one without records 12pt higher than Crystal.
+
+
 - **An empty group section set to Suppress Blank Section takes its height, as Crystal
   prints it.** A section with no objects is not blank to Crystal: the runtime prints an
   empty 2.8pt group header set so under every task, where we wrote no row and every task
