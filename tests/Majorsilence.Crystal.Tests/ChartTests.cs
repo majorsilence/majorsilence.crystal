@@ -655,6 +655,38 @@ public class ChartTests
         });
     }
 
+    // What a chart prints at each data point is the byte 28 before the definition's two
+    // further face names, and its number format the next: a chart and its copy set to show
+    // values differ only there, for a bar chart and a pie alike.
+    [TestCase("synthetic__chart_datalabel_bar_control.rpt", ChartDataPoints.None)]
+    [TestCase("synthetic__chart_datalabel_bar_showvalue.rpt", ChartDataPoints.Value)]
+    [TestCase("synthetic__chart_pie_control.rpt", ChartDataPoints.None)]
+    [TestCase("synthetic__chart_datalabel_pie_showvalue.rpt", ChartDataPoints.Value)]
+    public void WhatAChartPrintsAtItsPoints_IsRead(string file, ChartDataPoints points)
+    {
+        var chart = Charts(External(file)).Single();
+        Assert.That(chart.DataPoints, Is.EqualTo(points));
+        Assert.That(chart.DataPointFormat, Is.EqualTo("#,##0"));
+    }
+
+    // Crystal prints the values of a bar chart set to show them centred in each bar, in the
+    // chart's number format for them; a chart that shows none has no data label.
+    [Test]
+    public void AChartsValues_AreLabelsCentredInTheBars()
+    {
+        var shown = RdlChart(Convert(External("synthetic__chart_datalabel_bar_showvalue.rpt")), "Graph1");
+        var hidden = RdlChart(Convert(External("synthetic__chart_datalabel_bar_control.rpt")), "Graph1");
+        var label = shown.Descendants(Rdl + "DataPoint").Single().Element(Rdl + "DataLabel");
+        Assert.Multiple(() =>
+        {
+            Assert.That(label?.Element(Rdl + "Visible")?.Value, Is.EqualTo("true"));
+            Assert.That(label?.Element(Rdl + "Position")?.Value, Is.EqualTo("Center"));
+            Assert.That(label?.Element(Rdl + "Style")?.Element(Rdl + "Format")?.Value, Is.EqualTo("#,##0"));
+            Assert.That(label?.Element(Rdl + "Style")?.Element(Rdl + "VerticalAlign")?.Value, Is.EqualTo("Middle"));
+            Assert.That(hidden.Descendants(Rdl + "DataLabel"), Is.Empty);
+        });
+    }
+
     // ---------------------------------------------------------------------------------
     // Converter
     // ---------------------------------------------------------------------------------

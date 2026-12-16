@@ -88,6 +88,15 @@ public sealed class ChartObject : ReportObject
     public ChartFont CategoryLabelFont { get; init; } = new();
     public ChartFont ValueLabelFont { get; init; } = new();
 
+    /// <summary>What Crystal prints at each bar, point or slice: nothing, its label, its value or both.</summary>
+    public ChartDataPoints DataPoints { get; init; }
+
+    /// <summary>
+    /// The number format of the values <see cref="DataPoints"/> prints, as a .NET format
+    /// string; null when the file does not say.
+    /// </summary>
+    public string? DataPointFormat { get; init; }
+
     /// <summary>
     /// The chart's series colours in order, as "#RRGGBB". Empty when the file does not say
     /// which colours Crystal draws. Filled from the chart's own drawing-template stream
@@ -119,6 +128,11 @@ public enum ChartKind
 public enum ChartStacking
 {
     None, Stacked, PercentStacked
+}
+
+public enum ChartDataPoints
+{
+    None, Label, Value, LabelAndValue
 }
 
 public enum ChartLegendPosition

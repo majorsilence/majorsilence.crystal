@@ -7,6 +7,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A chart set to show its values prints them centred in each bar, as Crystal prints
+  them.** What a chart prints at each data point (nothing, its label, its value or both) is
+  a byte of the chart's definition, and the values' number format the byte after it; neither
+  was read, so a usage chart's bars stood without their amounts. A chart that shows values
+  now gives each data point a label in the chart's format (1,121.50), in the value axis
+  labels' type, centred in the bar (DataLabel Position Center, from Majorsilence Reporting
+  with centred column labels). A pie's labels and values are not drawn yet.
+
 - **A total kept in a variable and added up in an inner group's footers prints, as Crystal
   prints it.** A summary sets a Shared variable to 0 in a period's header, adds running
   totals that start again with each inner group in that group's footer, and shows the

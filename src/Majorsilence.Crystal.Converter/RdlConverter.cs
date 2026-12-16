@@ -7553,6 +7553,26 @@ public sealed class RdlConverter
         w.WriteElementString("Value", RdlNs, valueExpr);
         w.WriteEndElement(); // DataValue
         w.WriteEndElement(); // DataValues
+        // Crystal prints the values of a chart set to show them centred in each bar, in the
+        // value axis's labels' type and the chart's number format for them. The engine sets a
+        // side-by-side bar's label above the bar unless it asks for the Center position.
+        if (chart.DataPoints == ChartDataPoints.Value && chart.Kind is not (ChartKind.Pie or ChartKind.Doughnut))
+        {
+            w.WriteStartElement("DataLabel", RdlNs);
+            w.WriteStartElement("Style", RdlNs);
+            w.WriteElementString("Format", RdlNs, chart.DataPointFormat ?? "#,##0.00");
+            if (!string.IsNullOrEmpty(chart.ValueLabelFont.Name))
+                w.WriteElementString("FontFamily", RdlNs, chart.ValueLabelFont.Name);
+            if (chart.ValueLabelFont.SizePt is double size && size > 0)
+                w.WriteElementString("FontSize", RdlNs,
+                    size.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "pt");
+            w.WriteElementString("TextAlign", RdlNs, "Center");
+            w.WriteElementString("VerticalAlign", RdlNs, "Middle");
+            w.WriteEndElement(); // Style
+            w.WriteElementString("Visible", RdlNs, "true");
+            w.WriteElementString("Position", RdlNs, "Center");
+            w.WriteEndElement(); // DataLabel
+        }
         if (chart.Kind == ChartKind.Line)
         {
             // Crystal marks every series' points with a small square in the series' colour;

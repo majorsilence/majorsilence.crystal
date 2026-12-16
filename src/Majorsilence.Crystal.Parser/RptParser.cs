@@ -3087,6 +3087,8 @@ public sealed partial class RptParser
             CategoryAxisTitleFont = definition?.GroupTitleFont ?? new(),
             ValueAxisTitleFont = definition?.DataTitleFont ?? new(),
             LegendFont = definition?.LegendFont ?? new(),
+            DataPoints = definition?.DataPoints ?? Model.Objects.ChartDataPoints.None,
+            DataPointFormat = definition?.DataPointFormat,
             CategoryLabelFont = definition?.GroupLabelFont ?? new(),
             ValueLabelFont = definition?.DataLabelFont ?? new()
         };

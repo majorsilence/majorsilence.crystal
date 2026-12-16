@@ -54,7 +54,14 @@ internal static class ChartDefinitionDecoder
         ChartFont DataTitleFont,
         ChartFont LegendFont,
         ChartFont GroupLabelFont,
-        ChartFont DataLabelFont);
+        ChartFont DataLabelFont)
+    {
+        /// <summary>What Crystal prints beside each bar, point or slice.</summary>
+        public ChartDataPoints DataPoints { get; init; }
+
+        /// <summary>The number format of those values, as a .NET format string.</summary>
+        public string? DataPointFormat { get; init; }
+    }
 
     // Index of each text style in the face-name list and the per-style flag list.
     private const int FontTitle = 0, FontGroupTitle = 3, FontDataTitle = 4, FontLegend = 6, FontGroupLabel = 7;
@@ -124,7 +131,35 @@ internal static class ChartDefinitionDecoder
         var fonts = new ChartFont[8];
         for (int i = 0; i < fonts.Length; i++)
             fonts[i] = new ChartFont { Name = faces[i] };
-        ReadWeights(rec, settings, fonts);
+        int? faces2 = ReadWeights(rec, settings, fonts);
+
+        // The byte 28 before the two further face names holds what each data point prints
+        // (0 nothing, 1 its label, 2 its value, 3 both) and the next byte the value's number
+        // format. A chart set to show values carries a 2 there and its copy that shows none a
+        // 0, for a bar chart and a pie alike, and nothing else in the record changes. The
+        // formats are the runtime's list, in which 0 prints 2,357, 2 prints 1,121.50 and 4
+        // prints $1,121.50.
+        var dataPoints = ChartDataPoints.None;
+        string? dataPointFormat = null;
+        if (faces2 is int at && at >= 28)
+        {
+            dataPoints = d[at - 28] switch
+            {
+                1 => ChartDataPoints.Label,
+                2 => ChartDataPoints.Value,
+                3 => ChartDataPoints.LabelAndValue,
+                _ => ChartDataPoints.None
+            };
+            dataPointFormat = d[at - 27] switch
+            {
+                0 => "#,##0",
+                1 => "#,##0.0",
+                2 => "#,##0.00",
+                3 => "$#,##0",
+                4 => "$#,##0.00",
+                _ => null
+            };
+        }
 
         return new Definition(
             styleType, subtype,
@@ -136,7 +171,11 @@ internal static class ChartDefinitionDecoder
             fonts[FontGroupLabel],
             // The value-axis labels' weight was never seen to move with any setting; it
             // takes the group labels' face, which every corpus file has the same as theirs.
-            new ChartFont { Name = faces[FontGroupLabel] });
+            new ChartFont { Name = faces[FontGroupLabel] })
+        {
+            DataPoints = dataPoints,
+            DataPointFormat = dataPointFormat
+        };
     }
 
     /// <summary>The chart kind and stacking a Crystal style type and subtype draw as.</summary>
@@ -166,7 +205,8 @@ internal static class ChartDefinitionDecoder
         };
     }
 
-    private static void ReadWeights(TslvRecord rec, int settings, ChartFont[] fonts)
+    /// <returns>Where the two further face names start, or null when they are not found.</returns>
+    private static int? ReadWeights(TslvRecord rec, int settings, ChartFont[] fonts)
     {
         // The two further face names come after the settings block, whose length differs
         // by chart type; find them as the first pair of face names after it.
@@ -182,16 +222,17 @@ internal static class ChartDefinitionDecoder
             int block = start + used1 + used2 + 20 + 4 + 2;
             foreach (var (style, weightAt, italicAt) in WeightOffsets)
             {
-                if (block + italicAt >= d.Length) return;
+                if (block + italicAt >= d.Length) return start;
                 int weight = (d[block + weightAt] << 8) | d[block + weightAt + 1];
                 // A weight is 100-900 in hundreds; anything else means the layout is not
                 // the one decoded here, and the styles stay as they were.
-                if (weight is < 100 or > 900 || weight % 100 != 0) return;
+                if (weight is < 100 or > 900 || weight % 100 != 0) return start;
                 fonts[style].Bold = weight >= 600;
                 fonts[style].Italic = d[block + italicAt] == 1;
             }
-            return;
+            return start;
         }
+        return null;
     }
 
     private static int At(byte[] d, int i) => i < d.Length ? d[i] : -1;
