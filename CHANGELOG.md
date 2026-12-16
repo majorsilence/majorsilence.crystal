@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A subreport's border is outside its bounds, as in Crystal.** Crystal draws it where it
+  draws a field's, its outer edge 2pt out; it was drawn on the bounds. What the subreport
+  prints stays where it was.
+
 - **A number with no currency symbol prints a space in from its box's edge when it is aligned
   left, as in Crystal.** Crystal prints a space before such a number, and half of it shows
   when the number is centred. The number was set against the edge.

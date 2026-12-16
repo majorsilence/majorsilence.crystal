@@ -58,7 +58,7 @@ public class SubreportLayoutTests
         doc.Descendants(doc.Root!.Name.Namespace + local).Single(e => (string?)e.Attribute("Name") == name);
 
     // A subreport goes in a Rectangle placed where the object is, which carries the frame,
-    // and sits at the Rectangle's top left corner. The engine adds the Rectangle's offset to
+    // and sits in it by as much as the frame is outside the object. The engine adds the Rectangle's offset to
     // the subreport's own, so a subreport repeating the Rectangle's Left would print 16pt
     // further right again. The frame is held in a Rectangle of its own that is placed where
     // the object is (see ASubreport_IsHeldToItsBandsBottom).
@@ -73,12 +73,12 @@ public class SubreportLayoutTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(room.Element(ns + "Top")!.Value, Is.EqualTo("34pt"));
-            Assert.That(room.Element(ns + "Left")!.Value, Is.EqualTo("16pt"));
+            Assert.That(room.Element(ns + "Top")!.Value, Is.EqualTo("32.5pt"));
+            Assert.That(room.Element(ns + "Left")!.Value, Is.EqualTo("14.5pt"));
             Assert.That(frame.Element(ns + "Top")!.Value, Is.EqualTo("0pt"));
             Assert.That(frame.Element(ns + "Left")!.Value, Is.EqualTo("0pt"));
-            Assert.That(sub.Element(ns + "Top")!.Value, Is.EqualTo("0pt"));
-            Assert.That(sub.Element(ns + "Left")!.Value, Is.EqualTo("0pt"), "the frame already places it across");
+            Assert.That(sub.Element(ns + "Top")!.Value, Is.EqualTo("1.5pt"));
+            Assert.That(sub.Element(ns + "Left")!.Value, Is.EqualTo("1.5pt"), "the frame already places it across");
             Assert.That(frame.Element(ns + "Style")?.Element(ns + "BorderStyle")?.Element(ns + "Top")?.Value, Is.EqualTo("Solid"));
         });
     }

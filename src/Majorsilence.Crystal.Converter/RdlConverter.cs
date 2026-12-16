@@ -2078,9 +2078,12 @@ public sealed class RdlConverter
         // and a leading spacer column carries the difference. It is a column rather than an
         // indent on the band because the data columns must stay where the report drew them:
         // moving the table left without it would drag every detail row left with it.
-        static int LeftmostObjectTwips(IEnumerable<Section> sections) => sections
+        //
+        // A framed subreport starts at its border, outside its bounds, in a band placed by
+        // position; a group band may place it in a cell instead, at the cell's own edge.
+        static int LeftmostObjectTwips(IEnumerable<Section> sections, bool framed = true) => sections
             .SelectMany(s => s.Objects)
-            .Select(o => o.Bounds.Left)
+            .Select(o => framed && o is SubreportObject ? BorderFrame(o.Format, o.Bounds).Frame.Left : o.Bounds.Left)
             .DefaultIfEmpty(int.MaxValue)
             .Min();
 
@@ -2092,7 +2095,7 @@ public sealed class RdlConverter
                                               LeftmostObjectTwips(fieldBoundPageFooters ?? [])),
                                      Math.Min(LeftmostObjectTwips(bandGrid?.FreeFormBands ?? []),
                                               LeftmostObjectTwips(groupHeaders.Concat(groupFooters)
-                                                  .Where(s => !AlwaysSuppressed(s)))));
+                                                  .Where(s => !AlwaysSuppressed(s)), framed: false)));
         int leadWidthTwips = bandLeftTwips == int.MaxValue
             ? 0
             : Math.Max(0, firstColumnTwips - Math.Max(0, bandLeftTwips));
@@ -5772,23 +5775,29 @@ public sealed class RdlConverter
                     // a first prints over the first's rows once they reach it, as the Crystal
                     // runtime prints them. So the frame is held as a framed growing object is
                     // (WriteGrowthHolderStart).
+                    //
+                    // Crystal's border is outside the object's bounds, as a field's is (see
+                    // BorderFrame), and what the subreport prints stays where it was. RDL has
+                    // no place left of the container's edge, which the offset makes 0 here.
                     string subName = SanitizeName(sub.Name.Length > 0 ? sub.Name : $"subreport_{++_textboxCounter}");
-                    bool subHeld = WriteGrowthHolderStart(w, section, sub, sub.Bounds, true, subName, itemHidden, leftOffsetTwips, topOffsetTwips);
+                    var (subFrame, subInset) = BorderFrame(sub.Format, sub.Bounds with { Left = sub.Bounds.Left - leftOffsetTwips });
+                    subFrame = subFrame with { Left = subFrame.Left + leftOffsetTwips };
+                    bool subHeld = WriteGrowthHolderStart(w, section, sub, subFrame, true, subName, itemHidden, leftOffsetTwips, topOffsetTwips);
                     w.WriteStartElement("Rectangle", RdlNs);
                     w.WriteAttributeString("Name", subName + "_Frame");
                     if (subHeld)
-                        WriteObjectPosition(w, sub.Bounds with { Left = 0, Top = 0 });
+                        WriteObjectPosition(w, subFrame with { Left = 0, Top = 0 });
                     else
                     {
-                        WriteObjectPosition(w, sub.Bounds, leftOffsetTwips, topOffsetTwips);
+                        WriteObjectPosition(w, subFrame, leftOffsetTwips, topOffsetTwips);
                         WriteItemVisibility(w, itemHidden);
                     }
                     WriteFrameStyle(w, sub.Format);
                     w.WriteStartElement("ReportItems", RdlNs);
                     w.WriteStartElement("Subreport", RdlNs);
                     w.WriteAttributeString("Name", subName);
-                    w.WriteElementString("Top", RdlNs, TwipsToRdl(0));
-                    w.WriteElementString("Left", RdlNs, TwipsToRdl(0));
+                    w.WriteElementString("Top", RdlNs, TwipsToRdl(subInset.Top));
+                    w.WriteElementString("Left", RdlNs, TwipsToRdl(subInset.Left));
                     w.WriteElementString("Width", RdlNs, TwipsToRdl(sub.Bounds.Width));
                     w.WriteElementString("Height", RdlNs, TwipsToRdl(sub.Bounds.Height));
                     // Companion .rdl written by the batch caller under this name
