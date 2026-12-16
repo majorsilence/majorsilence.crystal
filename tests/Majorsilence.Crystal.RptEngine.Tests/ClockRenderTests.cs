@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using Majorsilence.Crystal.Model;
 using Majorsilence.Crystal.Model.Fields;
 using Majorsilence.Crystal.Model.Objects;
@@ -54,5 +55,17 @@ public class ClockRenderTests
         var printed = await Printed(left, new(2024, 1, 5, 15, 0, 0), new(2024, 1, 5, 10, 30, 0), new(2024, 1, 5, 0, 5, 0));
 
         Assert.That(printed, Is.EqualTo(new[] { " 3:00:00PM", "10:30:00AM", "12:05:00AM" }));
+    }
+
+    [Test]
+    public async Task ADateAndTimeOnTheMachinesFormats_PrintsTheShortDateThenTheClock()
+    {
+        var machine = new ObjectFormat { FormatAfterMachineDate = "'  'h':'mm':'sstt", HAlign = HorizontalAlignment.Left };
+        var day = new DateTime(2024, 1, 5, 15, 0, 0);
+        var printed = await Printed(machine, day, day.AddHours(-5), null);
+
+        string date = day.ToString("d", CultureInfo.CurrentCulture);
+        Assert.That(printed.Take(2), Is.EqualTo(new[] { date + "   3:00:00PM", date + "  10:00:00AM" }));
+        Assert.That(printed.Skip(2).All(string.IsNullOrEmpty), Is.True, "a null date prints nothing");
     }
 }

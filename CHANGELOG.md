@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A date and time on the machine's formats prints as Crystal prints it**: the machine's short
+  date, the separator in the field's record and Crystal's clock, "2024-06-19  12:00:00PM". It
+  printed .NET's "2024-06-19 12:00:00 PM". The parser reads what follows the date as
+  `ObjectFormat.FormatAfterMachineDate`.
+
 - **A time prints a space before an hour of one digit, as Crystal prints it**: " 3:00:00PM"
   under "10:00:00AM", so that the minutes line up. It shows where the time is aligned left or
   centred, and is for the 12-hour clock without a leading zero, the machine's clock included.

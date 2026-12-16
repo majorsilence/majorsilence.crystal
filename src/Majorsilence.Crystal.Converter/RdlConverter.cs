@@ -4811,6 +4811,19 @@ public sealed class RdlConverter
     }
 
     /// <summary>
+    /// The format of a date and time on the machine's formats, as an expression: the short date
+    /// of the machine that renders it, quoted, then the separator and Crystal's clock. Null for
+    /// any other field, and for a value that is not an expression.
+    /// </summary>
+    private static string? MachineDateTimeFormat(ObjectFormat fmt, string? valueExpr)
+    {
+        if (fmt.FormatAfterMachineDate is not { } clock || ComparableValue(valueExpr) is not { } value)
+            return null;
+        string time = ClockFormat(fmt with { FormatString = clock }, valueExpr)?[1..] ?? $"\"{clock}\"";
+        return $"=\"'\" & Format({value}, \"d\") & \"'\" & {time}";
+    }
+
+    /// <summary>
     /// The format of a number with no currency symbol, aligned left or centred: Crystal prints a
     /// space before it, which shows only where the number is not set against its right edge.
     /// Null for any other format, one with a currency symbol too (see FixedSymbolFormat). What a
@@ -5212,6 +5225,8 @@ public sealed class RdlConverter
             w.WriteElementString("Format", RdlNs, DateOrderFormat(fmt) ?? CurrencySymbolFormat(fmt)
                 ?? PlainNumberFormat(fmt) ?? ClockFormat(fmt, valueExpr)
                 ?? OneSymbolPerPage(fmt, FixedSymbolFormat(fmt, valueExpr) ?? fmt.FormatString, section));
+        else if (MachineDateTimeFormat(fmt, valueExpr) is { } machineFormat)
+            w.WriteElementString("Format", RdlNs, machineFormat);
         // A field Crystal interprets as HTML draws its tags as styles, as the engine does a
         // value whose format is html; written as plain text, a pay listing's "<b>Pay Period:</b>"
         // printed its tags.
@@ -5225,7 +5240,7 @@ public sealed class RdlConverter
             w.WriteElementString("Language", RdlNs, _separatorCulture);
         // A time with AM or PM prints Crystal's designators, which are English (see
         // RptParser.BuildTimeFormat), where the machine's own may be "a.m." and "p.m.".
-        else if (fmt.FormatString is { } timeFormat && System.Text.RegularExpressions.Regex.IsMatch(System.Text.RegularExpressions.Regex.Replace(timeFormat, "'[^']*'", ""), "tt"))
+        else if ((fmt.FormatString ?? MachineDateTimeFormat(fmt, valueExpr)) is { } timeFormat && System.Text.RegularExpressions.Regex.IsMatch(System.Text.RegularExpressions.Regex.Replace(timeFormat, "'[^']*'", ""), "tt"))
             w.WriteElementString("Language", RdlNs, "en-US");
         if (fmt.HAlign != HorizontalAlignment.Default)
             w.WriteElementString("TextAlign", RdlNs, RdlTextAlign(fmt.HAlign));

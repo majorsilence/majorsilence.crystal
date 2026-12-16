@@ -80,6 +80,13 @@ public sealed record ObjectFormat
     public string? FormatString { get; init; }
 
     /// <summary>
+    /// How a date and time on the machine's own formats goes on after the machine's short date:
+    /// the format of its separator and time. Null for any other field, and for one that prints
+    /// only its date or its time.
+    /// </summary>
+    public string? FormatAfterMachineDate { get; init; }
+
+    /// <summary>
     /// A date field's Date Order formula, in Crystal syntax, returning one of Crystal's date
     /// order constants: 0 year-month-day, 1 day-month-year, 2 month-day-year. Null when the
     /// field has none and its order is the one in <see cref="FormatString"/>.

@@ -562,6 +562,8 @@ public class RptParserTests
 
         Assert.That(date.Format?.FormatString, Is.Null,
             "this field defers to the machine, so writing any format is wrong");
+        Assert.That(date.Format?.FormatAfterMachineDate, Is.EqualTo("'  'h':'mm':'sstt"),
+            "what follows the machine's short date is Crystal's");
     }
 
     // A date and time on the machine's formats whose date-time record says "date only" prints

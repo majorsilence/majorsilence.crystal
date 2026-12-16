@@ -2518,6 +2518,13 @@ public sealed partial class RptParser
         else if (dateFormat is null && usesMachineFormats && column is { TimeOnly: false }
                  && dateTimeJoin is (2, _))
             dateFormat = "d";
+        // One whose record prints both prints the machine's short date, the record's separator
+        // and the machine's clock: "2024-06-19  12:00:00PM", where .NET's own "2024-06-19
+        // 12:00:00 PM" was printed. The short date is the machine's that renders the report, so
+        // the converter writes the format as an expression.
+        string? machineJoin = dateFormat is null && usesMachineFormats && column is { TimeOnly: false, DateOnly: false }
+            && summaryFunction is null or AggregateFunction.Maximum or AggregateFunction.Minimum
+            && dateTimeJoin is (0, var between) ? FormatLiteral(between) + MachineClock : null;
         // Print Time and the other special times print in their object's time record, where the
         // converter printed "3:05:07 PM" for a listing's "Printed: 3:05:07PM". An object on the
         // machine's formats takes the machine's clock instead of its record: the Crystal runtime reports the same 12-hour clock, hour without a leading zero and
@@ -2591,6 +2598,7 @@ public sealed partial class RptParser
                 FontName = format.FontName, FontSize = format.FontSize, Bold = format.Bold,
                 Italic = format.Italic, Underline = format.Underline, ForeColor = foreColor,
                 HAlign = hAlign, FormatString = dateFormat,
+                FormatAfterMachineDate = machineJoin,
                 SuppressIfDuplicated = suppressIfDuplicated,
                 BorderLeft = borders?.L ?? 0, BorderRight = borders?.R ?? 0,
                 BorderTop = borders?.T ?? 0, BorderBottom = borders?.B ?? 0,
