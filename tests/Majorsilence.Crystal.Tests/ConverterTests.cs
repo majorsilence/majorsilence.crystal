@@ -6900,6 +6900,73 @@ public class ConverterTests
         Assert.That(FieldValue(doc, "Closing"), Does.Not.Contain("RunningValue"));
     }
 
+    // A list kept in a string variable and printed in the details: the group header empties it
+    // (under "if not InRepeatedGroupHeader"), and the details formula adds each record's line
+    // and shows it. Crystal prints the group's lines so far on each record; the value is the
+    // lines joined over the group's records so far. Before, it was the empty value of a variable.
+    [TestCase(true, "=Join(RunningValue((Fields!Desc.Value + Chr(10)), Aggregate, \"Group1\"), \"\")", TestName = "a list emptied in the group header")]
+    [TestCase(false, "=Join(RunningValue((Fields!Desc.Value + Chr(10)), Aggregate, Nothing), \"\")", TestName = "a list nothing empties")]
+    public void AListBuiltInTheDetails_IsTheLinesSoFar(bool reset, string expected)
+    {
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(RunningList(reset)));
+
+        Assert.That(FieldValue(doc, "AddLine"), Is.EqualTo(expected));
+    }
+
+    // Placed in a group footer, or with the reset in a header repeated on each page, the list
+    // keeps its empty value: a footer adds once for many records, and a repeated header empties
+    // it part way through the group.
+    [TestCase("footer", TestName = "a list added to in a group footer")]
+    [TestCase("repeat", TestName = "a list emptied in a repeated group header")]
+    public void AListItCannotFollow_KeepsItsEmptyValue(string variant)
+    {
+        var report = RunningList(true, variant == "footer" ? SectionType.GroupFooter : SectionType.Details);
+        if (variant == "repeat") report.Groups[0].RepeatGroupHeader = true;
+
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report));
+
+        Assert.That(FieldValue(doc, "AddLine"), Does.Not.Contain("RunningValue"));
+    }
+
+    // A formula that only reads the list, in the group's footer, is left as it was: a list is
+    // followed in the details alone.
+    [Test]
+    public void AListReadInAGroupFooter_KeepsItsEmptyValue()
+    {
+        var report = RunningList(true);
+        report.Fields.Add(new FormulaField { Name = "ShowLines", ResultType = "String",
+            FormulaText = "whileprintingrecords;\r\nstringvar lines;\r\nlines" });
+        report.Sections.Add(new Section { Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 240,
+            Objects = [new FieldObject { Name = "Show1", FieldName = "@ShowLines", Bounds = new(0, 0, 2880, 240) }] });
+
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report));
+
+        Assert.That(FieldValue(doc, "AddLine"), Does.Contain("RunningValue"));
+        Assert.That(FieldValue(doc, "ShowLines"), Does.Not.Contain("RunningValue"));
+    }
+
+    private static ReportDefinition RunningList(bool reset, SectionType addIn = SectionType.Details) => new()
+    {
+        ReportTitle = "Running List",
+        Fields =
+        [
+            new DatabaseField { Name = "T.Account", TableName = "T", ColumnName = "Account", DataType = "String" },
+            new DatabaseField { Name = "T.Desc", TableName = "T", ColumnName = "Desc", DataType = "String" },
+            new FormulaField { Name = "ResetLines", ResultType = "String",
+                FormulaText = "whileprintingrecords;\r\nstringvar lines;\r\nif not inrepeatedgroupheader then lines := \"\";" },
+            new FormulaField { Name = "AddLine", ResultType = "String",
+                FormulaText = "//{@AddLine} goes in the details\r\nwhileprintingrecords;\r\nstringvar lines := lines + {T.Desc} + chr(10);" },
+        ],
+        Groups = [new GroupDefinition { Level = 0, FieldName = "Account", TableName = "T", Condition = GroupCondition.EachValue }],
+        Sections =
+        [
+            new Section { Type = SectionType.GroupHeader, GroupLevel = 0, HeightTwips = 240,
+                Objects = reset ? [new FieldObject { Name = "Reset1", FieldName = "@ResetLines", Bounds = new(0, 0, 1440, 240) }] : [] },
+            new Section { Type = addIn, GroupLevel = 0, HeightTwips = 240,
+                Objects = [new FieldObject { Name = "Add1", FieldName = "@AddLine", Bounds = new(0, 0, 2880, 240), Format = new ObjectFormat { CanGrow = true } }] },
+        ]
+    };
+
     private static ReportDefinition RunningBalance(SectionType addIn, string piece, string opening = "{@Opening}")
     {
         var line = new FieldObject { Name = "Line1", FieldName = "@LineBalance", Bounds = new(1500, 0, 1440, 240) };

@@ -7,6 +7,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A list built record by record in a variable and printed in the details grows down the
+  records, as Crystal prints it.** A formula placed in the details that adds each record's
+  line to a string variable ("x := x + {T.Desc} + chr(10)"), emptied in the group header,
+  prints the group's lines so far: the n-th record prints n lines. It is now the lines joined
+  over the group's records so far (`Join(RunningValue(line, Aggregate, group), "")`, which
+  needs Majorsilence.Reporting with RunningValue's Aggregate); before, each record printed
+  nothing, or 0. With no reset the list runs on through the report, as it does in Crystal.
+
 - **A chart set to show its values prints them centred in each bar, as Crystal prints
   them.** What a chart prints at each data point (nothing, its label, its value or both) is
   a byte of the chart's definition, and the values' number format the byte after it; neither

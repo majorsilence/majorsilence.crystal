@@ -349,6 +349,12 @@ internal static class PrintTimeVariables
     /// nothing, so Crystal prints what the variable holds there: the balance after the group's
     /// last line, which is the same running sum read at that footer. And a formula that refers
     /// to the accumulation but is placed nowhere runs nowhere, so it does not count as a use.
+    ///
+    /// A string is listed the same way: "stringvar x := x + {T.Desc} + chr(10)", placed in the
+    /// details, with "x := """ in the group header (often under "if not InRepeatedGroupHeader").
+    /// Crystal prints what the variable holds on each record, the group's pieces so far, so the
+    /// n-th record of a group prints n lines: the pieces joined over the group's records so far,
+    /// Join(RunningValue(piece, Aggregate, group), ""). Written as "", each record printed nothing.
     /// </summary>
     internal static Dictionary<string, string> RunningBalances(ReportDefinition report,
         Dictionary<string, HashSet<FormulaField>> writers, Func<string, string?> transpile,
@@ -376,6 +382,8 @@ internal static class PrintTimeVariables
                 && c.Variable.Equals(add.Variable, StringComparison.OrdinalIgnoreCase)).ToList();
             if (resets.Count > 1 || w.Count != 1 + resets.Count + shows.Count) continue;
             if (Sites(add) is not { } addAt || addAt[0].Type is not (SectionType.Details or SectionType.GroupFooter)) continue;
+            // A string is a list of the records' pieces, and only in the details, record by record.
+            if (add.Text && (addAt[0].Type != SectionType.Details || shows.Count > 0 || resets.Any(r => !r.Text))) continue;
 
             // A reset placed nowhere never runs, and the variable runs on from 0. One in a group
             // header repeated on each page runs again there, part way through the group: in the
@@ -394,8 +402,11 @@ internal static class PrintTimeVariables
                     && (report.Sections.Any(s => s.Type == SectionType.GroupHeader && s.GroupLevel == resetLevel && s.RepeatGroupHeader)
                         || report.Groups.Any(g => g.Level == resetLevel && g.RepeatGroupHeader)))
                     continue;
-                if (transpile(resets[0].Value) is not string resetExpr || !groupConstant(resetExpr[1..], resetLevel.Value)) continue;
-                reset = resetExpr[1..];
+                // An empty string is a list's usual start, which the transpiler gives back as no
+                // value at all.
+                if (resets[0].Text && resets[0].Value is "\"\"" or "''") reset = "\"\"";
+                else if (transpile(resets[0].Value) is not string resetExpr || !groupConstant(resetExpr[1..], resetLevel.Value)) continue;
+                else reset = resetExpr[1..];
             }
 
             // In a group's footer the piece added is that group's total, which by the footer is
@@ -418,13 +429,18 @@ internal static class PrintTimeVariables
             if (!shows.All(c => ShowsBalance(Sites(c))))
                 continue;
 
-            string running = $"RunningValue({pieceExpr[1..]}, Sum, {(resetLevel is int l ? $"\"Group{l + 1}\"" : "Nothing")})";
-            string balance = reset is null ? "=" + running : $"=({reset}) + {running}";
+            string scope = resetLevel is int l ? $"\"Group{l + 1}\"" : "Nothing";
+            string running = add.Text
+                ? $"Join(RunningValue({pieceExpr[1..]}, Aggregate, {scope}), \"\")"
+                : $"RunningValue({pieceExpr[1..]}, Sum, {scope})";
+            string balance = reset is null or "\"\"" ? "=" + running : $"=({reset}) {(add.Text ? "&" : "+")} {running}";
             result[Name(add.Field)] = balance;
             foreach (var c in shows) result[Name(c.Field)] = balance;
             // A formula that only reads the variable ("formula = v") prints the same balance in
             // those footers: a summary's period total, added up in an inner group's footer and
-            // shown in the outer group's, printed nothing where Crystal prints the total.
+            // shown in the outer group's, printed nothing where Crystal prints the total. A list
+            // is followed in the details alone.
+            if (add.Text) continue;
             foreach (var r in report.Fields.OfType<FormulaField>())
                 if (!w.Contains(r) && ReadsOnly(r, add.Variable) && ShowsBalance(ReaderSites(report, r, placements)))
                     result[Name(r)] = balance;
@@ -515,9 +531,10 @@ internal static class PrintTimeVariables
         return false;
     }
 
-    // A formula that sets a carried numeric variable and shows it: "v := value" (a reset) or
-    // "v := v + value" (an accumulation), optionally followed by "v", in either syntax.
-    private sealed record Carried(FormulaField Field, string Variable, string Value, bool Accumulates);
+    // A formula that sets a carried numeric or string variable and shows it: "v := value" (a
+    // reset, optionally under "if not InRepeatedGroupHeader") or "v := v + value" (an
+    // accumulation), optionally followed by "v", in either syntax.
+    private sealed record Carried(FormulaField Field, string Variable, string Value, bool Accumulates, bool Text = false);
 
     private static Carried? CarriedVariable(FormulaField f)
     {
@@ -533,7 +550,7 @@ internal static class PrintTimeVariables
         }
         if (SplitStatements(text) is not { } statements) return null;
         string? v = null;
-        bool shared = false;
+        bool shared = false, isText = false;
         var rest = new List<string>();
         foreach (var s in statements)
         {
@@ -545,9 +562,11 @@ internal static class PrintTimeVariables
                 if (name == BasicStatements.Result) continue;
                 string type = d.Groups[2].Value;
                 if (v is not null || d.Groups[3].Length > 0 || d.Groups[1].Value.Equals("Local", StringComparison.OrdinalIgnoreCase)
-                    || !(type.Equals("Number", StringComparison.OrdinalIgnoreCase) || type.Equals("Currency", StringComparison.OrdinalIgnoreCase)))
+                    || !(type.Equals("Number", StringComparison.OrdinalIgnoreCase) || type.Equals("Currency", StringComparison.OrdinalIgnoreCase)
+                        || type.Equals("String", StringComparison.OrdinalIgnoreCase)))
                     return null;
                 v = name;
+                isText = type.Equals("String", StringComparison.OrdinalIgnoreCase);
                 shared = d.Groups[1].Value.Equals("Shared", StringComparison.OrdinalIgnoreCase);
                 if (d.Groups[5].Success) rest.Add(name + " := " + d.Groups[5].Value);
                 continue;
@@ -563,14 +582,20 @@ internal static class PrintTimeVariables
         else if (rest.Count == 2 && rest[1].Equals(v, StringComparison.OrdinalIgnoreCase))
             rest.RemoveAt(1);
         if (rest.Count != 1) return null;
-        var assignment = Regex.Match(rest[0], $@"^{V}\s*:=\s*(.+)$", Ci | RegexOptions.Singleline);
+        // A reset in a group header that is not repeated on each page always runs. In a repeated
+        // one it runs only where the group starts, which is the total RunningBalances gives for
+        // an accumulation in a footer; it takes none for one in the details.
+        var onlyInNewGroup = Regex.Match(rest[0], @"^if\s+not\s+InRepeatedGroupHeader\s+then\s+(.+)$", Ci | RegexOptions.Singleline);
+        var assignment = Regex.Match(onlyInNewGroup.Success ? Unwrap(onlyInNewGroup.Groups[1].Value) : rest[0],
+            $@"^{V}\s*:=\s*(.+)$", Ci | RegexOptions.Singleline);
         if (!assignment.Success) return null;
         string value = Unwrap(assignment.Groups[1].Value);
         var accumulation = Regex.Match(value, $@"^{V}\s*\+\s*(.+)$", Ci | RegexOptions.Singleline);
+        if (onlyInNewGroup.Success && accumulation.Success) return null;
         string piece = accumulation.Success ? accumulation.Groups[1].Value.Trim() : value;
         if (piece.Contains(":=") || Regex.IsMatch(StripStrings(piece), $@"(?<![\w.{{@]){V}\b", Ci) || !Balanced(piece))
             return null;
-        return new Carried(f, v, piece, accumulation.Success);
+        return new Carried(f, v, piece, accumulation.Success, isText);
     }
 
     // The kinds of section where formula name is evaluated: where it is placed, where each

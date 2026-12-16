@@ -32,7 +32,7 @@ public class PrintTimeVariableTests
         string reset = "whileprintingrecords; stringvar list; if not inrepeatedgroupheader then list := \"\";",
         string accumulate = "whileprintingrecords; stringvar list := list + {T.Item} + chr(10);",
         string show = "whileprintingrecords; stringvar list; trim(list)",
-        SectionType showIn = SectionType.GroupFooter) => new()
+        SectionType showIn = SectionType.GroupFooter, bool detailsSuppressed = true) => new()
     {
         ReportTitle = "Listed",
         Fields = [
@@ -52,7 +52,7 @@ public class PrintTimeVariableTests
                 new FieldObject { Name = "RegionName", FieldName = "Region", Bounds = new(0, 0, 2880, 240) },
                 Placed("ResetList", left: 3000, width: 100),
                 Placed("ResetTotal", left: 3200, width: 100)] },
-            new Section { Type = SectionType.Details, HeightTwips = 240, Suppress = true, Objects = [
+            new Section { Type = SectionType.Details, HeightTwips = 240, Suppress = detailsSuppressed, Objects = [
                 new FieldObject { Name = "ItemField", FieldName = "Item", Bounds = new(0, 0, 1440, 240) },
                 Placed("AddItem", left: 1500, width: 100),
                 Placed("AddAmount", left: 1700, width: 100)] },
@@ -461,5 +461,37 @@ public class PrintTimeVariableTests
 
         // East adds 2.50; West adds 4.00, 1.00 and 0.50 on top of it.
         Assert.That(printed, Is.EqualTo(new[] { "East", "2.50", "5.00", "West", "8.00", "16.00" }), string.Join("|", printed));
+    }
+
+    // The list's accumulation placed in a details section that prints. Crystal prints what the
+    // variable holds on each record: the region's items so far, one more line on each record,
+    // starting again after each region header's reset. Before, each record printed nothing.
+    [Test]
+    public async Task AListPrintedInTheDetails_GrowsRecordByRecord()
+    {
+        var report = Report(detailsSuppressed: false);
+        report.Sections[1].Objects.RemoveAll(o => o.Name is "ItemField" or "o_AddItem" or "o_AddAmount");
+        report.Sections[1].Objects.Add(Placed("AddItem", width: 2880));
+        var printed = await Printed(report);
+
+        Assert.That(printed.Where(t => !t.StartsWith("TOTAL") && t is not ("East" or "West" or "0")),
+            Is.EqualTo(new[] { "Apple", "Apple\nPear", "Apple\nPear", "Fig", "Fig\nKiwi", "Fig\nKiwi\nLime", "Fig\nKiwi\nLime" }),
+            string.Join("|", printed));
+    }
+
+    // With no reset, the list runs on through the report: Crystal never empties it.
+    [Test]
+    public async Task AListNothingResets_PrintedInTheDetails_RunsOnFromGroupToGroup()
+    {
+        var report = Report(detailsSuppressed: false);
+        report.Fields.RemoveAll(f => f.Name == "ResetList");
+        report.Sections[0].Objects.RemoveAll(o => o.Name == "o_ResetList");
+        report.Sections[1].Objects.RemoveAll(o => o.Name is "ItemField" or "o_AddItem" or "o_AddAmount");
+        report.Sections[1].Objects.Add(Placed("AddItem", width: 2880));
+        var printed = await Printed(report);
+
+        Assert.That(printed.Where(t => !t.StartsWith("TOTAL") && t is not ("East" or "West" or "0")).Take(5),
+            Is.EqualTo(new[] { "Apple", "Apple\nPear", "Apple\nPear\nFig", "Apple\nPear\nFig\nKiwi", "Apple\nPear\nFig\nKiwi\nLime" }),
+            string.Join("|", printed));
     }
 }
