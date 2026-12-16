@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A letter's paragraph at the left keeps its ragged edge among justified ones, as Crystal
+  prints it.** Each paragraph of a text object has its own alignment. One at the left in a
+  justified box was spread to both edges with the rest, and a justified one under a heading
+  at the left was not spread; a paragraph longer than a line is now set in its own
+  alignment.
+
 - **A letter's lines break where Crystal breaks them, around fields and in more than one
   font.** The text before a paragraph's first field, and all of a text in several fonts or
   with indents, is now broken as Crystal breaks it, each run measured in GDI's hinted widths

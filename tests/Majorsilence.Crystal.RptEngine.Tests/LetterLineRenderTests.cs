@@ -30,9 +30,30 @@ public class LetterLineRenderTests
             }));
     }
 
+    // A paragraph justified and one at the left, whichever comes first and gives the box its
+    // alignment: Crystal spreads the first's lines and leaves the other's ragged.
+    [TestCase(HorizontalAlignment.Justify)]
+    [TestCase(HorizontalAlignment.Left)]
+    public async Task AJustifiedParagraphAndOneAtTheLeft_EachKeepsItsOwn(HorizontalAlignment first)
+    {
+        const string one = "the garden gate was left open all night so seven hens walked", two = "they were missing from their coop near the old barn today";
+        var second = first == HorizontalAlignment.Left ? HorizontalAlignment.Justify : HorizontalAlignment.Left;
+        var ends = await LineEnds(first, [new(0, first), new(one.Length + 1, second)], new TextRun(one + "\n" + two, "Arial", 10, false, false, false));
+
+        Assert.That(ends, Has.Count.EqualTo(4));
+        Assert.Multiple(() =>
+        {
+            Assert.That(ends[first == HorizontalAlignment.Justify ? 0 : 2], Is.EqualTo(150).Within(0.5), "a justified line reaches the right edge");
+            Assert.That(ends[first == HorizontalAlignment.Justify ? 2 : 0], Is.LessThan(149), "a line at the left does not");
+        });
+    }
+
     private static async Task<List<string>> Lines(HorizontalAlignment align, TextParagraph[] paragraphs, params TextRun[] runs) =>
         (await Laid(align, paragraphs, runs)).Select(l => string.Join(" ",
             string.Concat(l.Select(t => t.Text)).Split([' ', ' '], StringSplitOptions.RemoveEmptyEntries))).ToList();
+
+    private static async Task<List<float>> LineEnds(HorizontalAlignment align, TextParagraph[] paragraphs, params TextRun[] runs) =>
+        (await Laid(align, paragraphs, runs)).Select(l => l.Max(t => t.X + t.W) - l[0].HtmlParent.X).ToList();
 
     // The letter's lines, each the pieces of text set on it.
     private static async Task<List<List<PageText>>> Laid(HorizontalAlignment align, TextParagraph[] paragraphs, TextRun[] runs)

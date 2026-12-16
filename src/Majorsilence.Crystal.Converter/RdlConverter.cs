@@ -6311,17 +6311,33 @@ public sealed class RdlConverter
         return style;
     }
 
-    // Whether the paragraphs of a text object that print are aligned apart, a justified one
-    // counting as at the left: text whose paragraphs are only justified or at the left stays
-    // plain text, which justifies them all, a paragraph at the left that fits on one line as
-    // well. Paragraphs of which one is indented are set apart too: a textbox has no indent, so
-    // a bullet's lines all started under the bullet, and a paragraph indented at both sides
-    // ran the box's full width.
+    // Whether the paragraphs of a text object that print are aligned apart. A justified one
+    // counts as at the left where each prints on one line, or where the box is justified and
+    // only the justified ones are longer: such text stays plain, and one line looks the same
+    // either way. Otherwise the two are set apart, or a letter's paragraph at the left was
+    // spread to the right edge where Crystal leaves it ragged, and one justified under a
+    // heading at the left was left ragged. Paragraphs of which one is indented are set apart
+    // too: a textbox has no indent, so a bullet's lines all started under the bullet, and a
+    // paragraph indented at both sides ran the box's full width.
     private static bool AlignsParagraphsApart(TextObject text) =>
         PrintingParagraphs(text.Text, text.Paragraphs).Any(p => p.Indented)
         || PrintingParagraphs(text.Text, text.Paragraphs).Select(p => p.LineSpacing).Distinct().Count() > 1
         || PrintingParagraphs(text.Text, text.Paragraphs).Select(p => p.Alignment is HorizontalAlignment.Default or HorizontalAlignment.Justify ? HorizontalAlignment.Left : p.Alignment)
-            .Distinct().Count() > 1;
+            .Distinct().Count() > 1
+        || PrintingParagraphs(text.Text, text.Paragraphs).Select(p => p.Alignment is HorizontalAlignment.Justify).Distinct().Count() > 1
+            && PrintingParagraphs(text.Text, text.Paragraphs).Any(p =>
+                (p.Alignment is HorizontalAlignment.Justify) != (text.Format?.HAlign is HorizontalAlignment.Justify) && RunsOn(text, p));
+
+    // Whether a paragraph is longer than its text object is wide without what its fields hold,
+    // and so prints on more than one line.
+    private static bool RunsOn(TextObject text, TextParagraph paragraph)
+    {
+        int end = text.Text.IndexOf('\n', paragraph.Start);
+        string own = System.Text.RegularExpressions.Regex.Replace(
+            text.Text[paragraph.Start..(end < 0 ? text.Text.Length : end)], @"\{[^{}]*\}", "");
+        return RunsFormat(text) is { FontName: { } family, FontSize: double size } fmt
+            && TextWidths.Points(family, size, fmt.Bold, fmt.Italic, own) * 20 > text.Bounds.Width;
+    }
 
     // Whether a paragraph's text is field references and nothing else that prints.
     private static bool HoldsOnlyFields(string paragraph) =>
