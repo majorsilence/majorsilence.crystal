@@ -7,6 +7,17 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A letter's lines break where Crystal breaks them, around fields and in more than one
+  font.** The text before a paragraph's first field, and all of a text in several fonts or
+  with indents, is now broken as Crystal breaks it, each run measured in GDI's hinted widths
+  in its own font and each paragraph in what its indents leave of the width; such text had
+  its room from the font's average width, and a word that stayed on the line above moved all
+  that followed by a line. The room also suits the text after a field, for values of several
+  lengths. Where no single room makes every break, because the engine's widths order two
+  lines the other way round, the next line's first words are joined by no-break spaces so
+  that they go down together, or, where that line is the last and too short for it, a line
+  break is written in.
+
 - **A line with a word ending in "Y." or "y," breaks where Crystal breaks it.** Crystal closes
   kerned pairs up when it measures a line, but not a pair with a full stop or a comma in it.
   Those were closed up too, and a notice in capitals kept a word on a line that Crystal ends

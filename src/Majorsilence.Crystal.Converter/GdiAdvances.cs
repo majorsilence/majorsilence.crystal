@@ -3,7 +3,7 @@ namespace Majorsilence.Crystal.Converter;
 /// <summary>
 /// GDI's hinted advance widths, glyph by glyph: what Crystal measures a line with, at the
 /// screen's 96 dpi or a printer's 600, to decide where it breaks (see
-/// RdlConverter.CrystalLineBreaksRoom) and what a one-line text keeps. At a whole number of
+/// CrystalLines) and what a one-line text keeps. At a whole number of
 /// pixels to the em each glyph's advance is rounded by the font's own instructions, so it can be a pixel or two off its
 /// design width scaled to the em; GdiWidthHints holds the average of that over a sample,
 /// this the glyphs themselves.

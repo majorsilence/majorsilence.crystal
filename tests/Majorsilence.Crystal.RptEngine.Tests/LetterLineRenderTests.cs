@@ -1,0 +1,67 @@
+using System.Data;
+using Majorsilence.Crystal.Model;
+using Majorsilence.Crystal.Model.Fields;
+using Majorsilence.Crystal.Model.Objects;
+using Majorsilence.Crystal.Runtime;
+using Majorsilence.Reporting.Rdl;
+using NUnit.Framework;
+
+namespace Majorsilence.Crystal.RptEngine.Tests;
+
+/// <summary>
+/// A letter in more than one font, whose lines the engine lays out itself: it ends each one
+/// where Crystal does, by GDI's hinted widths.
+/// </summary>
+[TestFixture]
+public class LetterLineRenderTests
+{
+    // In Arial 10pt at the screen's 96 dpi, 200 pixels wide. By the engine's widths the second
+    // line with "trees" is narrower than the first line, so no one width breaks both; Crystal
+    // measures it at more than 200 pixels and ends the line before it.
+    [TestCase(HorizontalAlignment.Left)]
+    [TestCase(HorizontalAlignment.Justify)]
+    public async Task ALetterInTwoFonts_BreaksWhereCrystalDoes(HorizontalAlignment align)
+    {
+        const string text = "garden willow old their before down to a foxes anyone all coop so trees missing near";
+        Assert.That(await Lines(align, [], new TextRun(text, "Arial", 10, false, false, false), new TextRun(" ends", "Arial", 10, true, false, false)),
+            Is.EqualTo(new[]
+            {
+                "garden willow old their before down", "to a foxes anyone all coop so", "trees missing near ends",
+            }));
+    }
+
+    private static async Task<List<string>> Lines(HorizontalAlignment align, TextParagraph[] paragraphs, params TextRun[] runs) =>
+        (await Laid(align, paragraphs, runs)).Select(l => string.Join(" ",
+            string.Concat(l.Select(t => t.Text)).Split([' ', ' '], StringSplitOptions.RemoveEmptyEntries))).ToList();
+
+    // The letter's lines, each the pieces of text set on it.
+    private static async Task<List<List<PageText>>> Laid(HorizontalAlignment align, TextParagraph[] paragraphs, TextRun[] runs)
+    {
+        var definition = new ReportDefinition
+        {
+            ReportTitle = "Letter",
+            Fields = [new DatabaseField { Name = "Code", ColumnName = "Code", TableName = "T", DataType = "String" }],
+            Sections = [new Section { Type = SectionType.Details, HeightTwips = 2880, Objects = [
+                new TextObject { Name = "Letter", Bounds = new(0, 0, 3000, 2880), Text = string.Concat(runs.Select(r => r.Text)), Runs = runs,
+                    Paragraphs = paragraphs, Format = new ObjectFormat { FontName = "Arial", FontSize = 10, HAlign = align } }] }]
+        };
+        var data = new DataTable();
+        data.Columns.Add("Code");
+        data.Rows.Add("a");
+        string dir = Path.Combine(Path.GetTempPath(), "letterlines-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var report = await ReportEngine.LoadAsync(definition, new RuntimeOverrides { Data = data }, dir, []);
+            using var pages = await report.BuildPages();
+            var html = pages.Cast<Page>().SelectMany(p => p.Cast<PageItem>().OfType<PageTextHtml>()).Single();
+            await html.Build(pages.G);
+            return html.Cast<PageItem>().OfType<PageText>().Where(t => t is not PageTextHtml && !string.IsNullOrWhiteSpace(t.Text))
+                .GroupBy(t => Math.Round(t.Y + t.H)).OrderBy(g => g.Key).Select(g => g.OrderBy(t => t.X).ToList()).ToList();
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+}

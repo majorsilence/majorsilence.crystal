@@ -5529,15 +5529,19 @@ public sealed class RdlConverter
                     }
                     // Runs in bold, italic or underline are written as html (see RunsAsHtml).
                     string? runsHtml = PrintsOnOneLine(text, report) ? null : RunsAsHtml(text);
+                    // Its lines as Crystal breaks them, where its widths are known (LinesOf).
+                    var lines = runsHtml is not null || BreaksIntoLines(text, report)
+                        ? LinesOf(text, textRoom.Width, runsHtml is not null) : null;
+                    if (lines is { Joined.Count: > 0 } or { Broken.Count: > 0 })
+                        runsHtml = runsHtml is null ? null : RunsAsHtml(text, lines);
                     var htmlFormat = runsHtml is null ? text.Format : HtmlBaseFormat(text);
-                    string textValue = ResolveTextWithFieldRefs(runsHtml ?? PrintedText(text), knownFields, groupNameMap, report?.ReportComments ?? string.Empty, report?.ReportTitle ?? string.Empty, parameterMap,
+                    string textValue = ResolveTextWithFieldRefs(runsHtml ?? WithLineEnds(PrintedText(text), lines), knownFields, groupNameMap, report?.ReportComments ?? string.Empty, report?.ReportTitle ?? string.Empty, parameterMap,
                         EmbeddedDateFormats(text, report), runsHtml is null ? null : HtmlValue);
                     w.WriteElementString("Value", RdlNs, textValue);
                     w.WriteElementString("CanGrow", RdlNs, textGrows && !_detailCellsFixed ? "true" : "false");
                     var (textBreak, textWrapInset) = JustifiedLineBreak(text.Format,
                         BreaksIntoLines(text, report) || runsHtml is not null
-                            ? runsHtml is null ? LineBreakInset(text.Format, textRoom.Width, text: text.Text)
-                                : LineBreakInset(RunsFormat(text), textRoom.Width)
+                            ? LineBreakInset(runsHtml is null ? text.Format : RunsFormat(text), textRoom.Width, crystalRoom: lines?.RoomTwips)
                             : default);
                     // Paragraphs aligned apart are each aligned against the object's own edges,
                     // where padding on the side away from one alignment would move the others:
@@ -5857,7 +5861,7 @@ public sealed class RdlConverter
     /// 7% narrower than their design widths and its lower case 1% wider - so a given line
     /// can still break a word away from where Crystal breaks it.
     /// </summary>
-    private CellInset LineBreakInset(ObjectFormat? fmt, int widthTwips, int? roomTwips = null, string? text = null)
+    private CellInset LineBreakInset(ObjectFormat? fmt, int widthTwips, int? roomTwips = null, double? crystalRoom = null)
     {
         if (fmt?.FontName is not string family || fmt.FontSize is not double size || size <= 0
             || widthTwips <= 0 || !WinMetrics.ContainsKey(family))
@@ -5866,8 +5870,7 @@ public sealed class RdlConverter
         double measured = _printerBound
             ? Math.Round(size * _measureDpi / 72, MidpointRounding.AwayFromZero) * 72 / _measureDpi
             : ppem * 0.75 * GdiWidthHints.Ratio(family, fmt.Bold, fmt.Italic, ppem);
-        double room = (text is null ? null : CrystalLineBreaksRoom(fmt, family, size, _measureDpi, widthTwips, text))
-            ?? widthTwips * EmPointsFor(family, size, fmt.Bold, fmt.Italic) / measured;
+        double room = crystalRoom ?? widthTwips * EmPointsFor(family, size, fmt.Bold, fmt.Italic) / measured;
         int pad = (int)Math.Round((roomTwips ?? widthTwips) - room);
         if (pad <= 0)
             return default;
@@ -5880,91 +5883,52 @@ public sealed class RdlConverter
     }
 
     /// <summary>
-    /// The room, in twips of the drawn font, that has the engine break a text object's own
-    /// text where Crystal breaks it; null where it cannot be worked out, and the room then
-    /// comes from the font's average hinting.
-    ///
-    /// Crystal breaks a line where its width, in GDI's hinted whole-pixel advances at the
-    /// resolution it formats for (GdiAdvances, _measureDpi), would pass the object's width rounded to whole pixels: in
-    /// Arial 10pt (13 pixels) a line 576 pixels wide holds text of 576 hinted pixels and
-    /// breaks before a word that takes it to 582, both with the font's pair kerning
-    /// (GdiKerning), which moves a line a pixel at these sizes now and then. On a printer,
-    /// "Total Amount" in Arial 8pt stays on one line in a box 392 pixels wide: 389 kerned,
-    /// 400 without. A
-    /// single ratio for the font cannot say this, as each glyph is hinted its own way and a
-    /// line's hinted width can be a percent off the average: a letter's paragraph kept the
-    /// next word on a line Crystal ends before it, and every line below moved down by one.
-    /// So the converter breaks the text as Crystal does, then takes the middle of the room
-    /// the engine, measuring design widths at the drawn em, needs to make the same breaks:
-    /// at least each line's width, less than each line with the next word. Only for text it
-    /// knows in full, with no embedded field and no word longer than the line; paragraphs set
-    /// by tab stops are left out.
+    /// The lines Crystal breaks a text object into, and the room that has the engine break it
+    /// into the same (CrystalLines); null where nothing breaks or the text's widths are not
+    /// known, and the room then comes from the font's average hinting. asHtml is whether the
+    /// text is written as html (RunsAsHtml), each run in its own font.
     /// </summary>
-    private double? CrystalLineBreaksRoom(ObjectFormat fmt, string family, double size, int dpi, int widthTwips, string text)
+    private CrystalLines.Result? LinesOf(TextObject text, int widthTwips, bool asHtml)
     {
-        if (text.Contains('{'))
+        if (text.Format is not { FontSize: double size } fmt || widthTwips <= 0)
             return null;
-        int ppem = (int)Math.Round(size * dpi / 72, MidpointRounding.AwayFromZero);
-        int boxPixels = (int)Math.Round(widthTwips * dpi / 1440.0, MidpointRounding.AwayFromZero);
-        double em = EmPointsFor(family, size, fmt.Bold, fmt.Italic);
-        var fits = new List<double>();
-        var breaks = new List<double>();
-        foreach (var paragraph in text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+        var baseFormat = asHtml ? HtmlBaseFormat(text)! : fmt;
+        IReadOnlyList<TextRun> runs = asHtml && text.Runs.Count > 0 ? text.Runs
+            : [new TextRun(text.Text, fmt.FontName, size, fmt.Bold, fmt.Italic, fmt.Underline)];
+        var fonts = new List<CrystalLines.Font>();
+        var fontAt = new List<byte>();
+        foreach (var run in runs)
         {
-            // A paragraph with a tab is set by tab stops, which these widths do not hold.
-            if (paragraph.Contains('\t'))
-                continue;
-            var words = paragraph.Split(' ');
-            int start = 0;
-            while (start < words.Length)
+            string? family = run.FontName ?? baseFormat.FontName;
+            if (family is null || (run.FontSize ?? baseFormat.FontSize) is not double points)
+                return null;
+            // Html is drawn at the upright em, whatever the run's style (see RunFontStyle).
+            var font = new CrystalLines.Font(family, points, run.Bold, run.Italic,
+                asHtml ? EmPointsFor(family, points) : EmPointsFor(family, points, run.Bold, run.Italic));
+            int index = fonts.IndexOf(font);
+            if (index < 0)
             {
-                int end = start + 1;
-                while (end < words.Length
-                       && GdiAdvances.KernedPixels(family, fmt.Bold, fmt.Italic, ppem, Line(words, start, end + 1)) is int px
-                       && px <= boxPixels)
-                    end++;
-                string line = Line(words, start, end);
-                if (GdiAdvances.KernedPixels(family, fmt.Bold, fmt.Italic, ppem, line) is not int linePx || linePx > boxPixels
-                    || KernedPoints(line) is not double lineWidth)
-                    return null;
-                fits.Add(lineWidth * 20);
-                if (end < words.Length)
-                {
-                    if (KernedPoints(Line(words, start, end + 1)) is not double withNext)
-                        return null;
-                    breaks.Add(withNext * 20);
-                }
-                // The spaces a line breaks at do not start the next one.
-                start = end;
-                while (start < words.Length - 1 && words[start].Length == 0)
-                    start++;
+                index = fonts.Count;
+                fonts.Add(font);
             }
+            fontAt.AddRange(Enumerable.Repeat((byte)Math.Min(index, 255), run.Text.Length));
         }
-        if (breaks.Count == 0)
+        if (fonts.Count > 255 || fontAt.Count != text.Text.Length)
             return null;
-        // The design widths are not hinted, so now and then no one room makes every break:
-        // the room is then the one that makes the most of them.
-        double bestLow = 0, bestHigh = 0;
-        int fewest = int.MaxValue;
-        foreach (double low in fits.Concat(breaks).Append(0).Distinct().Order())
+
+        bool apart = asHtml && AlignsParagraphsApart(text);
+        var paragraphs = new List<CrystalLines.Paragraph>();
+        for (int start = 0; start <= text.Text.Length;)
         {
-            double high = breaks.Where(b => b > low).DefaultIfEmpty(low + 20 * size).Min();
-            int wrong = fits.Count(f => f > low) + breaks.Count(b => b <= low);
-            if (wrong < fewest)
-            {
-                fewest = wrong;
-                (bestLow, bestHigh) = (low, high);
-            }
+            int end = text.Text.IndexOf('\n', start);
+            if (end < 0) end = text.Text.Length;
+            int last = end > start && text.Text[end - 1] == '\r' ? end - 1 : end;
+            var own = apart ? text.Paragraphs.LastOrDefault(p => p.Start <= start) : null;
+            paragraphs.Add(new(start, last, own?.LeftIndentTwips ?? 0, own?.RightIndentTwips ?? 0,
+                own?.FirstLineIndentTwips ?? 0, (own?.Alignment ?? fmt.HAlign) == HorizontalAlignment.Justify));
+            start = end + 1;
         }
-        return (bestLow + bestHigh) / 2;
-
-        static string Line(string[] words, int start, int end) => string.Join(' ', words, start, end - start).TrimEnd(' ');
-
-        // A line's width as the engine measures it at the drawn em, kerned from the same table.
-        double? KernedPoints(string line) =>
-            TextWidths.Points(family, em, fmt.Bold, fmt.Italic, line) is double width
-                ? width + GdiKerning.Units(family, fmt.Bold, fmt.Italic, line) * em / 2048
-                : null;
+        return CrystalLines.For(text.Text, fonts, [.. fontAt], paragraphs, widthTwips, _measureDpi, asHtml);
     }
 
     // Whether Crystal breaks an object's text into lines by its font: a text object in one
@@ -6208,7 +6172,7 @@ public sealed class RdlConverter
     // one font or in runs, each paragraph in a <div> of its own alignment: Crystal aligns each
     // paragraph on its own, and a textbox has one alignment, so a form's centred title and its
     // lines at the left all printed centred.
-    private string? RunsAsHtml(TextObject text)
+    private string? RunsAsHtml(TextObject text, CrystalLines.Result? lines = null)
     {
         bool aligned = AlignsParagraphsApart(text);
         if (text.Runs.Count < 2 && !aligned || HtmlBaseFormat(text) is not { } fmt)
@@ -6279,6 +6243,8 @@ public sealed class RdlConverter
                 inReference = c == '{' || inReference && c != '}';
                 html.Append(c switch
                 {
+                    ' ' when lines?.Joined.Contains(at - 1) == true => "&nbsp;",
+                    ' ' when lines?.Broken.Contains(at - 1) == true => "<br>",
                     '\n' => "<br>",
                     '\t' => "<tab>",
                     ' ' when !inReference && (previous == '\n' || next == ' ') => "&nbsp;",
@@ -6469,6 +6435,20 @@ public sealed class RdlConverter
         return string.Join('\n', lines);
     }
 
+    // The text with its lines' ends written in where the room alone would not make them: a
+    // no-break space between words that go to the next line together, or a line break (LinesOf).
+    private static string WithLineEnds(string text, CrystalLines.Result? lines)
+    {
+        if (lines is null || lines.Joined.Count + lines.Broken.Count == 0)
+            return text;
+        var written = text.ToCharArray();
+        foreach (int at in lines.Joined)
+            written[at] = '\u00A0';
+        foreach (int at in lines.Broken)
+            written[at] = '\n';
+        return new string(written);
+    }
+
     // A line's width in whole pixels as Crystal measures it at dpi: GDI's hinted advances
     // with the font's pair kerning (GdiAdvances.KernedPixels), at the screen's 96 dpi or a
     // printer's resolution alike. Through the runtime, a row of capital Ws in Arial 8pt, printed on
@@ -6476,7 +6456,7 @@ public sealed class RdlConverter
     // at 67 pixels to the em, 66 pixels each where the design width is 63. A printer em the
     // table does not reach takes the design advances each rounded to the pixel. Null where
     // the tables do not hold the font or a character.
-    private static int? LinePixels(string family, bool bold, bool italic, int ppem, int dpi, string line)
+    internal static int? LinePixels(string family, bool bold, bool italic, int ppem, int dpi, string line)
     {
         int? hinted = GdiAdvances.KernedPixels(family, bold, italic, ppem, line);
         if (hinted is not null || dpi == 96)

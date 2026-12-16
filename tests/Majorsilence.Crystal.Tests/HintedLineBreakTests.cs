@@ -154,25 +154,57 @@ public class HintedLineBreakTests
         });
     }
 
-    // Embedded fields leave the text unknown: the room stays the font's average one.
-    [Test]
-    public void TextWithAField_KeepsTheAverageRoom()
+    // The text before a field is known, and breaks as it would without the field: "Wit" goes to
+    // the second line, whether the text is plain or, in two fonts, written as html.
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TextWithAField_BreaksTheLinesBeforeItWhereHintedWidthsSay(bool inRuns)
     {
-        static string? Inset(string text)
-        {
-            var report = new ReportDefinition
-            {
-                Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 1440, Objects = [
-                    new TextObject { Name = "Letter", Bounds = new(0, 0, 3000, 1440), Text = text,
-                        Format = new ObjectFormat { FontName = "Arial", FontSize = 10, HAlign = HorizontalAlignment.Justify } }] }]
-            };
-            var doc = XDocument.Parse(new RdlConverter().Convert(report));
-            var ns = doc.Root!.Name.Namespace;
-            return (string?)doc.Descendants(ns + "Textbox").Single(t => (string?)t.Attribute("Name") == "Letter")
-                .Element(ns + "Custom")?.Element(ns + "WrapInset");
-        }
+        const string text = Words + " {@Name}";
+        var box = Letter(text, HorizontalAlignment.Justify,
+            inRuns ? [new(text[..^7], "Arial", 10, false, false, false), new("{@Name}", "Arial", 10, true, false, false)] : []);
+        double room = 150 - Points((string?)box.Element(box.Name.Namespace + "Custom")?.Element(box.Name.Namespace + "WrapInset"));
+        double drawn = RdlConverter.EmPointsFor("Arial", 10);
 
-        Assert.That(Inset(Words + " {@Name}"), Is.EqualTo(Inset("an ordinary line of words")));
+        Assert.Multiple(() =>
+        {
+            Assert.That(room, Is.GreaterThan(TextWidths.Points("Arial", drawn, false, false, "Wim Wow Wax Wig Wad Wok")!.Value));
+            Assert.That(room, Is.LessThan(TextWidths.Points("Arial", drawn, false, false, "Wim Wow Wax Wig Wad Wok Wit")!.Value));
+        });
+    }
+
+    // In a 200-pixel box Crystal ends the second line before "trees", with which it would be
+    // too wide in pixels; but at 13 pixels to the em its "t", "s" and spaces are hinted wide
+    // and the first line's "r" and "w" narrow, and by design widths the first line is wider
+    // still. No one room breaks both, so "trees" is joined to the word after it, and the two
+    // do not fit.
+    [TestCase(HorizontalAlignment.Left)]
+    [TestCase(HorizontalAlignment.Justify)]
+    public void ALineTheRoomWouldNotEnd_EndsByJoiningTheNextWords(HorizontalAlignment align) =>
+        Assert.That(Value(Letter("garden willow old their before down to a foxes anyone all coop so trees missing near", align)),
+            Is.EqualTo("garden willow old their before down to a foxes anyone all coop so trees\u00A0missing near"));
+
+    // The same where the next line is the last and one word long: there is nothing to join it
+    // to, so a line break ends the line. A justified line is not spread before a line break, so
+    // there the word is left to fall where it fits.
+    [TestCase(HorizontalAlignment.Left, "his\" & Chr(10) & \"gate")]
+    [TestCase(HorizontalAlignment.Justify, "his gate")]
+    public void ALastWordTheRoomWouldKeep_IsBrokenBefore(HorizontalAlignment align, string end) =>
+        Assert.That(Value(Letter("open down garden coop roof willow trees sat was hens a back his gate", align)),
+            Does.Contain(end));
+
+    private static string? Value(XElement box) => (string?)box.Element(box.Name.Namespace + "Value");
+
+    private static XElement Letter(string text, HorizontalAlignment align, params TextRun[] runs)
+    {
+        var report = new ReportDefinition
+        {
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 1440, Objects = [
+                new TextObject { Name = "Letter", Bounds = new(0, 0, 3000, 1440), Text = text, Runs = runs,
+                    Format = new ObjectFormat { FontName = "Arial", FontSize = 10, HAlign = align } }] }]
+        };
+        var doc = XDocument.Parse(new RdlConverter().Convert(report));
+        return doc.Descendants(doc.Root!.Name.Namespace + "Textbox").Single(t => (string?)t.Attribute("Name") == "Letter");
     }
 
     private static double Points(string? value) =>

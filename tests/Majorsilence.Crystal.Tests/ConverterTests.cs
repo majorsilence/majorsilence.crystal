@@ -2234,7 +2234,7 @@ public class ConverterTests
     // at a printer's 600, against the 6.95 drawn. The room comes off the side away from
     // the alignment, so the text still sits against its own edge; for justified text it is a
     // WrapInset, so the spread lines still reach the right edge (see JustifiedLineBreak).
-    // The heading's own hinted widths say where it breaks (CrystalLineBreaksRoom): "Amount
+    // The heading's own hinted widths say where it breaks (CrystalLines): "Amount
     // Still" is 67 of the box's 78 pixels and "Amount Still Owing" 105, and the engine is
     // given the middle of the room between the two, 6pt short. At a printer's 600 dpi the
     // same words fit and break, so the room is the same.
@@ -2269,12 +2269,13 @@ public class ConverterTests
     }
 
     // Text in pieces that differ in weight, or in size too, is written as html with each
-    // piece in its own, and is given the room of most of its text (RunsFormat): here the
-    // object's 8pt bold. Text in more than one size was left the whole box, and broke lines
-    // later than Crystal once each piece printed in its own size.
-    [TestCase(8.0, "9.95pt")]
-    [TestCase(11.0, "9.95pt")]
-    public void RdlConverter_TextInSeveralSizes_IsGivenTheRoomOfMostOfIt(double secondSize, string? paddingRight)
+    // piece in its own, and each is measured in its own (CrystalLines): here "Amount Still" in
+    // 8pt bold ends the line, and the room is midway between that and the line with "Owing",
+    // wider in 11pt than in 8pt. Text in more than one size was left the whole box, and broke
+    // lines later than Crystal once each piece printed in its own size.
+    [TestCase(8.0, "5.25pt")]
+    [TestCase(11.0, "1.45pt")]
+    public void RdlConverter_TextInSeveralSizes_IsMeasuredEachPieceInItsOwn(double secondSize, string? paddingRight)
     {
         var report = new ReportDefinition
         {
