@@ -7,6 +7,16 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A column prints its own table's value where two tables have one of its name.** A DataSet
+  field was made for the first table's column, and for another's only where a group or a
+  formula read it. A field placed on the page, one in a text object, a summary, a running
+  total, a sort, a subreport's link and a section's or an object's condition read the first
+  table's: a freight manifest headed by region, country, province, city, facility, carrier
+  and service level printed the shipment mode's name for each. Each now reads the table it
+  names. `FieldObject.TableName` and `RunningTotalField.SummarizedTableName` give that table.
+  Data is given as before: table by table, or joined with columns named "Table.Column", and a
+  joined table with one column of the name still gives it to both.
+
 - **A formula named like a column a subreport is linked on prints its own value.** A formula
   that shares a column's name keeps it and the column goes by another, except where a
   subreport was linked on that name, where the column kept it and the formula printed the

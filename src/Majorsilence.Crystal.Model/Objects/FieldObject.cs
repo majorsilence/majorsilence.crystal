@@ -8,6 +8,13 @@ public sealed class FieldObject : ReportObject
     public string FieldName { get; init; } = string.Empty;
 
     /// <summary>
+    /// The table of the column <see cref="FieldName"/> names, by the alias the report uses;
+    /// empty for a formula, running total, parameter or special field. Two tables can have a
+    /// column of one name.
+    /// </summary>
+    public string TableName { get; init; } = string.Empty;
+
+    /// <summary>
     /// Aggregate function when this object is a Crystal summary field
     /// (field reference of the form "Sum of Table.Column"); null for plain fields.
     /// </summary>

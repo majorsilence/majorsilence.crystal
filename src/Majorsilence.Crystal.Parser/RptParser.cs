@@ -534,9 +534,17 @@ public sealed partial class RptParser
             dbFields.Add(grouped);
         }
 
-        // A formula too (see ColumnsFormulasNameInAnotherTable).
+        // A formula too (see ColumnsFormulasNameInAnotherTable), and everything else that names a
+        // table's column: a section's or an object's formula, a text object, a placed field, a
+        // running total and a sort.
+        var objects = report.Sections.SelectMany(s => s.Objects).ToList();
         var formulaTexts = report.Fields.OfType<FormulaField>().Select(f => f.FormulaText)
-            .Append(report.RecordSelectionFormula ?? "").Append(report.GroupSelectionFormula ?? "");
+            .Append(report.RecordSelectionFormula ?? "").Append(report.GroupSelectionFormula ?? "")
+            .Concat(TableNamingTexts(report.FormulaTexts.Values, objects).OfType<string>())
+            .Concat(objects.OfType<Model.Objects.FieldObject>().Select(o => (o.TableName, o.FieldName))
+                .Concat(report.Fields.OfType<RunningTotalField>().Select(r => (r.SummarizedTableName, r.SummarizedFieldName)))
+                .Concat(report.SortFields.Select(s => (s.TableName, s.FieldName)))
+                .Where(c => c.Item1.Length > 0).Select(c => $"{{{c.Item1}.{c.Item2}}}"));
         foreach (var named in ColumnsFormulasNameInAnotherTable(dbFields, formulaTexts, tables))
             report.Fields.Add(named);
     }
@@ -1126,7 +1134,7 @@ public sealed partial class RptParser
                 int typeCode = ch113.ReadInt16LE(consumed);
 
                 int afterTag113 = ch113.StreamOffset + 8 + ch113.Data.Length;
-                string summarizedField = string.Empty;
+                string summarizedField = string.Empty, summarizedTable = string.Empty;
                 AggregateFunction function = AggregateFunction.Sum;
                 if (afterTag113 + 4 < ch126.Data.Length)
                 {
@@ -1136,6 +1144,7 @@ public sealed partial class RptParser
                     {
                         int dot = summarizedFull.IndexOf('.');
                         summarizedField = dot >= 0 ? summarizedFull[(dot + 1)..] : summarizedFull;
+                        summarizedTable = dot > 0 && summarizedFull[0] != '@' ? summarizedFull[..dot] : string.Empty;
                     }
                 }
 
@@ -1155,6 +1164,7 @@ public sealed partial class RptParser
                     Name = name,
                     DataType = MapCrValueType(typeCode),
                     SummarizedFieldName = summarizedField,
+                    SummarizedTableName = summarizedTable,
                     Function = function,
                     ResetOn = reset.On,
                     ResetGroup = reset.Group,
@@ -2349,10 +2359,7 @@ public sealed partial class RptParser
             // Backfill TableName on the matching DatabaseField if we found a table prefix
             if (!string.IsNullOrEmpty(tableName) && report is not null)
             {
-                var dbField = report.Fields.OfType<DatabaseField>()
-                    .FirstOrDefault(f => string.Equals(f.ColumnName, fieldRef, StringComparison.OrdinalIgnoreCase));
-                if (dbField is not null && string.IsNullOrEmpty(dbField.TableName))
-                    dbField.TableName = tableName;
+                ClaimTable(report.Fields.OfType<DatabaseField>().ToList(), tableName, fieldRef);
             }
         }
 
@@ -2600,6 +2607,7 @@ public sealed partial class RptParser
         {
             Name = objectName,
             FieldName = name,
+            TableName = tableName ?? string.Empty,
             SummaryFunction = summaryFunction,
             Bounds = bounds,
             Format = format

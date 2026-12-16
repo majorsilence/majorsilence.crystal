@@ -914,7 +914,7 @@ public sealed class RdlConverter
         var m = System.Text.RegularExpressions.Regex.Match(expression.Trim(),
             @"^\(*\s*(?:Not\s*\(*\s*)?Fields!(\w+)\.Value\s*\)*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         return m.Success && dbFields.Any(f => f.DataType == "Boolean"
-            && string.Equals(ColumnFieldName(f), m.Groups[1].Value, StringComparison.OrdinalIgnoreCase));
+            && string.Equals(OwnColumn(f.TableName, f.ColumnName) ?? ColumnFieldName(f), m.Groups[1].Value, StringComparison.OrdinalIgnoreCase));
     }
 
     private void WriteDataSets(XmlWriter w, ReportDefinition report)
@@ -1068,7 +1068,7 @@ public sealed class RdlConverter
             // loop above), so "String" and "no type at all" are the same case.
             var stringFieldNames = dbFields
                 .Where(f => RdlFieldTypeName(f.DataType) is null)
-                .Select(ColumnFieldName)
+                .Select(f => OwnColumn(f.TableName, f.ColumnName) ?? ColumnFieldName(f))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             // Which formulas assign each variable, across the whole report tree.
             var variableWriters = Formula.VariableWriters.Collect(Root ?? report);
@@ -1217,7 +1217,7 @@ public sealed class RdlConverter
                     // ("@Line_Credit") rather than a plain field — strip the marker like
                     // every other field reference does, or SanitizeName turns the leading
                     // "@" into a literal "_" that never matches a real DataSet field.
-                    : $"Fields!{ReadFieldName(f.SummarizedFieldName)}.Value";
+                    : $"Fields!{OwnColumn(f.SummarizedTableName, f.SummarizedFieldName) ?? ReadFieldName(f.SummarizedFieldName)}.Value";
                 string aggFn = f.Function switch
                 {
                     AggregateFunction.Count => "Count",
@@ -2392,7 +2392,7 @@ public sealed class RdlConverter
                         {
                             if (HeaderColumnField(ci) is FieldObject ghFo)
                             {
-                                string ghField = ReadFieldName(ghFo.FieldName);
+                                string ghField = ColumnRead(ghFo, SanitizeName(NormalizeFieldName(ghFo.FieldName)));
                                 var ghFoFrame = BandCellFrame(ghFo, ci, columnStarts);
                                 WriteTableCell(w, BuildSummaryExpression(ghFo.SummaryFunction, ghField, PercentageScope(ghFo, gi)), ghFo.Format,
                                     frame: ghFoFrame,
@@ -2462,8 +2462,8 @@ public sealed class RdlConverter
                             // "null = plain field" rule doesn't apply here, so only route through it for
                             // Percentage, which needs its two-part expression regardless.
                             return (fo.SummaryFunction == AggregateFunction.Percentage
-                                ? BuildSummaryExpression(fo.SummaryFunction, SanitizeName(foNorm), PercentageScope(fo, gi))
-                                : $"={RdlAggregateFunction(fo.SummaryFunction)}(Fields!{SanitizeName(foNorm)}.Value)", fo);
+                                ? BuildSummaryExpression(fo.SummaryFunction, SanitizeName(OwnColumn(fo.TableName, fo.FieldName) ?? foNorm), PercentageScope(fo, gi))
+                                : $"={RdlAggregateFunction(fo.SummaryFunction)}(Fields!{SanitizeName(OwnColumn(fo.TableName, fo.FieldName) ?? foNorm)}.Value)", fo);
                         if (fo is not null && SpecialFieldExpression(fo.FieldName, report.ReportComments, report.ReportTitle) is string sfe)
                             return (sfe, fo);
                         // Fallback: a summary field the parser could not name (e.g. SumofXYZ) sitting in
@@ -2643,7 +2643,7 @@ public sealed class RdlConverter
                 own ??= fo;
                 if (dataSetFieldsByName.TryGetValue(columns[ci], out string? realColumnName) && own is not null
                     && string.Equals(NormalizeFieldName(own.FieldName), columns[ci], StringComparison.OrdinalIgnoreCase))
-                    realColumnName = ColumnRead(own.FieldName, realColumnName);
+                    realColumnName = ColumnRead(own, realColumnName);
                 string cellVal = realColumnName is not null
                     ? WritesLineBreak(columns[ci], report) ? WithoutFinalLineBreak($"Fields!{SanitizeName(realColumnName)}.Value",
                             WritesCarriageReturn(columns[ci], report))
@@ -2873,7 +2873,7 @@ public sealed class RdlConverter
 
                 string norm = NormalizeFieldName(fo.FieldName);
                 if (dataSetFieldsByName.TryGetValue(norm, out string? realColumnName))
-                    realColumnName = ColumnRead(fo.FieldName, realColumnName);
+                    realColumnName = ColumnRead(fo, realColumnName);
                 string value = realColumnName is not null
                     ? WritesLineBreak(norm, report) ? WithoutFinalLineBreak($"Fields!{SanitizeName(realColumnName)}.Value",
                             WritesCarriageReturn(norm, report))
@@ -4059,7 +4059,7 @@ public sealed class RdlConverter
         foreach (var sf in sortFields)
         {
             w.WriteStartElement("SortBy", RdlNs);
-            w.WriteElementString("SortExpression", RdlNs, $"=Fields!{ReadFieldName(sf.FieldName)}.Value");
+            w.WriteElementString("SortExpression", RdlNs, $"=Fields!{OwnColumn(sf.TableName, sf.FieldName) ?? ReadFieldName(sf.FieldName)}.Value");
             if (sf.Direction == SortDirection.Descending)
                 w.WriteElementString("Direction", RdlNs, "Descending");
             w.WriteEndElement();
@@ -4454,7 +4454,7 @@ public sealed class RdlConverter
         string lookupName = NormalizeFieldName(field.FieldName);
         if (knownFields.TryGetValue(lookupName, out string? realFieldName))
         {
-            realFieldName = ColumnRead(field.FieldName, realFieldName);
+            realFieldName = ColumnRead(field, realFieldName);
             // Summary fields (grand totals in report header/footer) aggregate
             // over the whole DataSet scope; plain fields render the raw value.
             // Use the DataSet's own declared casing (realFieldName), not the
@@ -6447,9 +6447,11 @@ public sealed class RdlConverter
             return null;
         string bare = NormalizeFieldName(field.FieldName).TrimStart('?');
         string column = bare.Contains('.') ? bare[(bare.IndexOf('.') + 1)..] : bare;
+        bool own = OwnColumn(field.TableName, field.FieldName) is not null;
         return report.Fields.FirstOrDefault(f => f switch
         {
-            DatabaseField db => string.Equals(db.ColumnName, column, StringComparison.OrdinalIgnoreCase),
+            DatabaseField db => string.Equals(db.ColumnName, column, StringComparison.OrdinalIgnoreCase)
+                && (!own || string.Equals(db.TableName, field.TableName, StringComparison.OrdinalIgnoreCase)),
             ParameterField p => string.Equals(p.Name.TrimStart('?'), bare, StringComparison.OrdinalIgnoreCase),
             _ => string.Equals(FieldKey(f), bare, StringComparison.OrdinalIgnoreCase),
         }) switch
@@ -6785,9 +6787,11 @@ public sealed class RdlConverter
             (string, string?)? formula = parent.Fields.OfType<FormulaField>().FirstOrDefault(f =>
                 string.Equals(f.Name.TrimStart('@'), name, StringComparison.OrdinalIgnoreCase)) is { } fo
                     ? (FieldKey(fo), fo.ResultType) : null;
-            (string, string?)? column = parent.Fields.OfType<DatabaseField>().FirstOrDefault(f =>
-                string.Equals(f.ColumnName, name, StringComparison.OrdinalIgnoreCase)) is { } db
-                    ? (ColumnRead(name, name), db.DataType) : null;
+            var columns = parent.Fields.OfType<DatabaseField>().Where(f =>
+                string.Equals(f.ColumnName, name, StringComparison.OrdinalIgnoreCase)).ToList();
+            (string, string?)? column = (columns.FirstOrDefault(f => string.Equals($"{f.TableName}.{f.ColumnName}", source,
+                    StringComparison.OrdinalIgnoreCase)) ?? columns.FirstOrDefault()) is { } db
+                    ? (ColumnRead(source.StartsWith('@') ? name : source, name), db.DataType) : null;
             return source.StartsWith('@') ? formula ?? column : column ?? formula;
         }
         // "Table.Column" → "Column", and a formula's or parameter's name without its marker.
@@ -7876,7 +7880,7 @@ public sealed class RdlConverter
         {
             if (obj is not FieldObject { SummaryFunction: null } field) return null;
             text = System.Text.RegularExpressions.Regex.Replace(text, @"\bCurrentFieldValue\b",
-                "{" + field.FieldName.Trim('{', '}') + "}", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                "{" + (OwnColumn(field.TableName, field.FieldName) is null ? "" : field.TableName + ".") + field.FieldName.Trim('{', '}') + "}", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         }
         return TranspileSectionFormula(text, "ObjectSuppress", report);
     }
@@ -8989,10 +8993,23 @@ public sealed class RdlConverter
     // under the name ShadowedColumns gave it, where a formula has the column's name, and a
     // formula ("@X"), running total ("#X") or parameter reference as it is.
     private static string ColumnRead(string reference, string name) =>
-        reference.Trim().TrimStart('{') is { Length: > 0 } r && r[0] is not ('@' or '#' or '?' or '%')
+        OwnColumn(reference) is { } own ? own
+        : reference.Trim().TrimStart('{') is { Length: > 0 } r && r[0] is not ('@' or '#' or '?' or '%')
         && FormulaTranspiler.ColumnFieldNames?.TryGetValue(SanitizeName(name), out var renamed) == true
             ? renamed!
             : name;
+
+    // The same for a placed field, which keeps its column's table beside the column.
+    private static string ColumnRead(FieldObject field, string name) =>
+        OwnColumn(field.TableName, field.FieldName) ?? ColumnRead(field.FieldName, name);
+
+    // The DataSet field GroupedColumns gives a table's column, or null where the column has the
+    // field of its name.
+    private static string? OwnColumn(string reference) =>
+        s_groupedColumns is not null && s_groupedColumns.TryGetValue(reference.Trim().Trim('{', '}'), out var own) ? own : null;
+
+    private static string? OwnColumn(string table, string column) =>
+        table.Length > 0 ? OwnColumn($"{table}.{column}") : null;
 
     // The DataSet field a group, sort, summary or running total on a field reads.
     private static string ReadFieldName(string reference) =>
@@ -9020,7 +9037,11 @@ public sealed class RdlConverter
     ///
     /// A formula reads the column of the table it names too: a certificate whose owner's
     /// address is a formula of the customer table's Address1, beside a property table with a
-    /// column ADDRESS1 of its own, printed the property's address in place of the owner's.
+    /// column ADDRESS1 of its own, printed the property's address in place of the owner's. So
+    /// does everything else that names a column: a placed field, one in a text object, a
+    /// summary, a running total, a sort, a subreport's link and a section's or an object's
+    /// condition. A list that prints the account table's balance beside the ledger table's
+    /// printed the one twice.
     /// </summary>
     private static Dictionary<string, string> GroupedColumns(ReportDefinition report)
     {
@@ -9028,10 +9049,39 @@ public sealed class RdlConverter
         var dbFields = report.Fields.OfType<DatabaseField>().ToList();
         var taken = report.Fields.Select(f => SanitizeName(f is DatabaseField ? f.Name : FieldKey(f)))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var objects = report.Sections.SelectMany(s => s.Objects).ToList();
+        var runningTotals = report.Fields.OfType<RunningTotalField>().ToList();
+        // What names its column as a formula does.
+        var texts = new[] { report.RecordSelectionFormula, report.GroupSelectionFormula }
+            .Concat(report.Sections.SelectMany(s => new[] { s.SuppressFormula, s.NewPageBeforeFormula, s.NewPageAfterFormula,
+                s.NewPageAfterRecordsFormula, s.BackColorFormula }))
+            .Concat(objects.SelectMany(o => new[] { o.SuppressFormula, o.Format?.FontSizeFormula, o.Format?.FontStyleFormula,
+                o.Format?.BorderTopFormula, o.Format?.BorderBottomFormula, o.Format?.DateOrderFormula,
+                o.Format?.CurrencySymbolFormula, o.Format?.CurrencySymbolTypeFormula,
+                (o as SubreportObject)?.OnDemandCaptionFormula, (o as TextObject)?.Text }))
+            .Concat(objects.OfType<SubreportObject>().SelectMany(s => s.Links.Values).Select(l => "{" + l + "}"))
+            .Concat(runningTotals.SelectMany(r => new[]
+            {
+                r.EvaluateOn == RunningTotalCondition.OnChangeOfField ? "{" + r.EvaluateCondition + "}" : r.EvaluateCondition,
+                r.ResetOn == RunningTotalCondition.OnChangeOfField ? "{" + r.ResetCondition + "}" : r.ResetCondition,
+            }));
+        static IEnumerable<(string Table, string Column)> Named(IEnumerable<string?> texts) =>
+            texts.OfType<string>().SelectMany(t => TableColumnReference.Matches(t))
+                .Select(m => (TableOf(m.Groups[1].Value.Trim()), m.Groups[2].Value.Trim()));
+        // A report moved to another table can keep the first one's name in a field, and data
+        // given table by table then has no such column: those stay with the field there is.
+        var tables = report.DataSources.SelectMany(d => d.Tables).Select(t => t.Alias.Length > 0 ? t.Alias : t.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var read = report.Groups.Select(g => (Table: g.TableName, Column: g.FieldName))
-            .Concat(report.Fields.OfType<FormulaField>()
-                .SelectMany(f => TableColumnReference.Matches(f.FormulaText))
-                .Select(m => (Table: m.Groups[1].Value.Trim(), Column: m.Groups[2].Value.Trim())));
+            .Concat(Named(report.Fields.OfType<FormulaField>().Select(f => f.FormulaText)))
+            .Concat(Named(texts)
+            .Concat(objects.OfType<FieldObject>().Select(o => (Table: o.TableName, Column: o.FieldName)))
+            .Concat(report.SortFields.Select(s => (Table: s.TableName, Column: s.FieldName)))
+            .Concat(runningTotals.Select(r => (Table: r.SummarizedTableName, Column: r.SummarizedFieldName)))
+            .Where(c => tables.Count == 0 || tables.Contains(c.Table)));
+        // A summary in a text object names its function first, "Sum of Table.Column".
+        static string TableOf(string named) =>
+            named.LastIndexOf(" of ", StringComparison.Ordinal) is > 0 and var of ? named[(of + 4)..] : named;
         foreach (var g in read)
         {
             if (string.IsNullOrEmpty(g.Table)) continue;
@@ -9415,8 +9465,10 @@ public sealed class RdlConverter
         string summarized = f.SummarizedFieldName.Trim('{', '}');
         if (summarized.IndexOfAny(['@', '#', '?', '.']) < 0)
         {
-            if (report.Fields.OfType<DatabaseField>().FirstOrDefault(d =>
-                    d.ColumnName.Equals(summarized, StringComparison.OrdinalIgnoreCase)) is not { } column)
+            var columns = report.Fields.OfType<DatabaseField>().Where(d =>
+                d.ColumnName.Equals(summarized, StringComparison.OrdinalIgnoreCase)).ToList();
+            if ((columns.FirstOrDefault(d => d.TableName.Equals(f.SummarizedTableName, StringComparison.OrdinalIgnoreCase))
+                    ?? columns.FirstOrDefault()) is not { } column)
                 return null;
             summarized = $"{column.TableName}.{column.ColumnName}";
         }
@@ -9562,7 +9614,7 @@ public sealed class RdlConverter
         if (report.Groups.Take(group).Any(g => g.SortOrder == GroupSortOrder.Specified)) return null;
         string key = string.Join(" & ChrW(30) & ", report.Groups.Skip(reset).Take(group - reset).Select(g =>
         {
-            string value = IntervalStart($"Fields!{ReadFieldName(g.FieldName)}.Value", g.Condition);
+            string value = IntervalStart($"Fields!{GroupFieldName(g)}.Value", g.Condition);
             return $"IIf(IsNothing({value}), \"N\", \"V\" & CStr({value}))";
         }));
         if (ReferencesUnknownField(key, dataSetFieldNames)) return null;

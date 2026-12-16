@@ -4,6 +4,9 @@ public sealed class RunningTotalField : ReportField
 {
     public string DataType { get; init; } = string.Empty;
     public string SummarizedFieldName { get; init; } = string.Empty;
+
+    /// <summary>The summarized column's table, by the alias the report uses; empty for a formula.</summary>
+    public string SummarizedTableName { get; init; } = string.Empty;
     public AggregateFunction Function { get; init; } = AggregateFunction.Sum;
 
     /// <summary>When a record is added to the total: every record, or on a change of a field or
