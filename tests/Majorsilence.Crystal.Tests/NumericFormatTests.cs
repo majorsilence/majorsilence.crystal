@@ -180,6 +180,21 @@ public class NumericFormatTests
     public void ARecordWithoutSymbolFormulas_HasNoHooks() =>
         Assert.That(RptParser.ExtractCurrencySymbolHooks(NumericRecordWithHooks((0, "@Suppress_If_Zero", 3))), Is.Null);
 
+    // Byte 12 is One Currency Symbol Per Page. The amounts after the first keep the room the
+    // brackets leave, so the column stays in line.
+    [TestCase(1, 1, "#,##0.00\"" + Nbsp + "\";(#,##0.00)")]
+    [TestCase(1, 0, null)]
+    [TestCase(2, 1, null)]
+    public void OneSymbolPerPage_LeavesTheSymbolOffTheRest(int symbol, int once, string? expected)
+    {
+        byte[] strings = [0, 0, 0, 2, (byte)',', 0, 0, 0, 0, 2, (byte)'.', 0, 0, 0, 0, 2, (byte)'$', 0, 0, 0, 0, 0, 0, 0];
+        byte[] data = [0, 0, 3, 0, 1, 0, 1, 0, 2, 9, (byte)symbol, 0, (byte)once, 0, .. strings];
+        var record = RptParser.ExtractNumericFormat(new Majorsilence.Crystal.Parser.Chunks.TslvRecord
+            { Tag = 249, Data = [0xE0, 0xF8, 0, 0, 0, 0, 0, (byte)data.Length, .. data.Select(b => (byte)(b ^ 0xF8))] });
+
+        Assert.That(RptParser.FormatAfterFirstSymbol(record!.Value, machineFormats: false), Is.EqualTo(expected));
+    }
+
     // Where the symbol comes from a formula, each type's format holds the stand-in for it.
     [Test]
     public void ASymbolFromAFormula_IsAStandIn() =>

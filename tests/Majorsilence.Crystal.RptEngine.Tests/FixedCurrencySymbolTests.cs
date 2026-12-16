@@ -36,6 +36,11 @@ public class FixedCurrencySymbolTests
         var data = new DataTable();
         data.Columns.Add("Amount", typeof(double));
         data.Rows.Add(amount);
+        return (await Printed(definition, data)).Single();
+    }
+
+    private static async Task<List<string>> Printed(ReportDefinition definition, DataTable data)
+    {
         string dir = Path.Combine(Path.GetTempPath(), "fixed-symbol-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
@@ -43,7 +48,7 @@ public class FixedCurrencySymbolTests
             using var report = await ReportEngine.LoadAsync(definition, new RuntimeOverrides { Data = data }, dir, []);
             using var pages = await report.BuildPages();
             return pages.Cast<Page>().SelectMany(p => p.Cast<PageItem>().OfType<PageText>())
-                .Select(t => t.Text).Single(t => t.Trim().Length > 0);
+                .Select(t => t.Text).Where(t => t.Trim().Length > 0).ToList();
         }
         finally
         {
@@ -80,6 +85,32 @@ public class FixedCurrencySymbolTests
     public async Task ANumberThatFillsItsBox_KeepsOneSpace()
     {
         Assert.That(await Printed(Report(Minus, 720, 8, true), 1234567.89), Does.StartWith("$ 1,234"));
+    }
+
+    // One Currency Symbol Per Page: a trial balance's "$" stands by the first amount of each
+    // column alone, and a levy invoice's by the first of each invoice, a page each.
+    [TestCase(true, false, "$ 1.00|2.00|3.00|4.00")]
+    [TestCase(true, true, "$ 1.00|2.00|$ 3.00|4.00")]
+    [TestCase(false, true, "$ 1.00|$ 2.00|$ 3.00|$ 4.00")]
+    public async Task OneSymbolPerPage_IsByTheFirstAmountAlone(bool once, bool pagePerGroup, string expected)
+    {
+        var report = Report(Minus, 1265, 8, bold: true);
+        var amount = (FieldObject)report.Sections[0].Objects[0];
+        report.Sections[0].Objects[0] = new FieldObject { Name = amount.Name, FieldName = amount.FieldName, Bounds = amount.Bounds,
+            Format = amount.Format with { FormatAfterFirstSymbol = once ? "#,##0.00" : null } };
+        report.Fields.Add(new DatabaseField { Name = "Bill", ColumnName = "Bill", TableName = "T", DataType = "String" });
+        report.Groups.Add(new GroupDefinition { FieldName = "Bill" });
+        report.Sections.Insert(0, new Section { Type = SectionType.GroupHeader, HeightTwips = 240 });
+        report.Sections.Add(new Section { Type = SectionType.GroupFooter, HeightTwips = 240, NewPageAfter = pagePerGroup });
+
+        var data = new DataTable();
+        data.Columns.Add("Amount", typeof(double));
+        data.Columns.Add("Bill");
+        foreach (var (value, bill) in new[] { (1d, "a"), (2d, "a"), (3d, "b"), (4d, "b") })
+            data.Rows.Add(value, bill);
+        var printed = (await Printed(report, data)).Select(t => System.Text.RegularExpressions.Regex.Replace(t, " +", " "));
+
+        Assert.That(string.Join("|", printed), Is.EqualTo(expected));
     }
 
     [Test]

@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A currency symbol set to print once on a page stands by the first amount alone, as in
+  Crystal.** One Currency Symbol Per Page was not read, so a trial balance printed "$" on every
+  line of a column that has it on the first. It is by the first amount of the report, or of each
+  group that starts a page; on the later pages of a list that runs on, RDL cannot say it again.
+
 - **A field with nothing to print paints no background, as in Crystal.** Its border was already
   left out where its value is empty; its background was not, so a work order printed grey boxes
   behind a parameter left empty. In a table row both are now left out, where only a field placed

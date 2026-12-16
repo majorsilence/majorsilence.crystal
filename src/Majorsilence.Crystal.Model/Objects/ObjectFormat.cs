@@ -135,6 +135,13 @@ public sealed record ObjectFormat
     public int FixedSymbolBoxTwips { get; init; }
 
     /// <summary>
+    /// The number's format with no symbol, where its fixed symbol is set to print once on a
+    /// page: Crystal's One Currency Symbol Per Page, the symbol on the first of a column's
+    /// amounts alone. Null where every amount has its symbol.
+    /// </summary>
+    public string? FormatAfterFirstSymbol { get; init; }
+
+    /// <summary>
     /// The number's format for each symbol type, indexed as <see cref="CurrencySymbolType"/>,
     /// with <see cref="CurrencySymbolStandIn"/> where the symbol goes when
     /// <see cref="CurrencySymbolFormula"/> gives it. Null when the field has neither formula.

@@ -93,6 +93,12 @@ public sealed class RdlConverter
     /// </summary>
     private string? _bandBackColor;
 
+    /// <summary>The section whose table row is being written, set and read as <see cref="_bandBackColor"/> is.</summary>
+    private Section? _rowSection;
+
+    // The groups each of whose instances starts a page, by level from 0, innermost first.
+    private List<int> _pagedGroups = [];
+
     // Set while the details of a report whose details print in cells of a fixed height are
     // written: nothing in them grows past the cell (see BodyColumns).
     private bool _detailCellsFixed;
@@ -103,6 +109,7 @@ public sealed class RdlConverter
     private void StartTableRow(XmlWriter w, string height, Section? section)
     {
         _bandBackColor = section is null ? null : RowBackColor(section);
+        _rowSection = section;
         w.WriteStartElement("TableRow", RdlNs);
         w.WriteElementString("Height", RdlNs, height);
     }
@@ -234,6 +241,7 @@ public sealed class RdlConverter
         _formulaExpressions.Clear();
         _footerFormulaExpressions.Clear();
         _recordPositionFields.Clear();
+        _pagedGroups = PagedGroups(report);
         var outerMarkedNames = FormulaTranspiler.MarkedFieldNames;
         FormulaTranspiler.MarkedFieldNames = SharedNames(report) is { Count: > 0 } shared ? shared : null;
         _shadowedColumns = ShadowedColumns(report);
@@ -4163,7 +4171,7 @@ public sealed class RdlConverter
             : (bold ? new ObjectFormat { Bold = true } : null);
         WriteObjectStyle(w, effectiveFormat, value, (frame is null ? inset : borderPadding) + cellBreak, boxHeightTwips,
             cellRoomBelow: frame is null && cellGrows, onlyWithValue: format is { IsTextObject: false },
-            behindColor: frame is null ? _bandBackColor : null);
+            behindColor: frame is null ? _bandBackColor : null, section: _rowSection);
         w.WriteEndElement(); // Textbox
         if (frame is not null)
         {
@@ -4878,6 +4886,35 @@ public sealed class RdlConverter
         return "=" + string.Join(" & \";\" & ", sections);
     }
 
+    /// <summary>
+    /// A fixed symbol's format where the symbol is to print once on a page: with it on the
+    /// first record, without it on the rest. RDL has no test for the first on a page, so it is
+    /// the first of the report, or of the innermost group that starts a page for each of its
+    /// instances; on the later pages of a list that runs on, the symbol does not print again.
+    /// Only details and group headers print more than once on a page from one record each.
+    /// </summary>
+    private string OneSymbolPerPage(ObjectFormat fmt, string format, Section? section)
+    {
+        if (fmt.FormatAfterFirstSymbol is not { } after || section?.Type is not (SectionType.Details or SectionType.GroupHeader))
+            return format;
+        static string Literal(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
+        string scope = "Nothing";
+        foreach (int group in _pagedGroups)
+            if (section.Type == SectionType.Details || group <= section.GroupLevel)
+            {
+                scope = $"\"Group{group + 1}\"";
+                break;
+            }
+        return $"=IIf(RowNumber({scope}) = 1, {(format.StartsWith('=') ? format[1..] : Literal(format))}, {Literal(after)})";
+    }
+
+    // The groups that start a page for each instance, by any header or footer section's New
+    // Page Before or After.
+    private static List<int> PagedGroups(ReportDefinition report) =>
+        [.. Enumerable.Range(0, report.Groups.Count).Reverse().Where(level => report.Sections.Any(s => s.GroupLevel == level
+            && (s.Type == SectionType.GroupHeader && (s.NewPageBefore || TranspileNewPageBeforeFormula(s.NewPageBeforeFormula, report) is not null)
+                || s.Type == SectionType.GroupFooter && (s.NewPageAfter || TranspileNewPageAfterFormula(s.NewPageAfterFormula, report) is not null))))];
+
     // boxHeightTwips is the object's own height inside any padding, where it is known.
     // cellRoomBelow says inset.Bottom is the room a plain table cell has below its object.
     // onlyWithValue: the object is a field, which Crystal draws no border around, and no
@@ -4885,7 +4922,8 @@ public sealed class RdlConverter
     // behind it, that of the band whose cell it fills.
     private void WriteObjectStyle(XmlWriter w, ObjectFormat? fmt,
         string? valueExpr = null, CellInset inset = default, int? boxHeightTwips = null,
-        bool cellRoomBelow = false, bool onlyWithValue = false, double? tallestRunPitch = null, string? behindColor = null)
+        bool cellRoomBelow = false, bool onlyWithValue = false, double? tallestRunPitch = null, string? behindColor = null,
+        Section? section = null)
     {
         if (fmt is null && inset == default) return;
         // Highlighting rules compare the object's own value, so they can only be emitted
@@ -5135,7 +5173,7 @@ public sealed class RdlConverter
             w.WriteElementString("TextDecoration", RdlNs, "Underline");
         if (fmt.FormatString is not null)
             w.WriteElementString("Format", RdlNs, DateOrderFormat(fmt) ?? CurrencySymbolFormat(fmt)
-                ?? FixedSymbolFormat(fmt, valueExpr) ?? fmt.FormatString);
+                ?? OneSymbolPerPage(fmt, FixedSymbolFormat(fmt, valueExpr) ?? fmt.FormatString, section));
         // A field Crystal interprets as HTML draws its tags as styles, as the engine does a
         // value whose format is html; written as plain text, a pay listing's "<b>Pay Period:</b>"
         // printed its tags.
@@ -5639,7 +5677,7 @@ public sealed class RdlConverter
                         HoldsTab(fieldValue) || WritesTab(NormalizeFieldName(field.FieldName), report), fieldWrapInset);
                     fieldPadding += fieldBreak;
                     WriteObjectStyle(w, fieldFormat, fieldValue, inset: fieldPadding, boxHeightTwips: fieldRoom.Height,
-                        onlyWithValue: true);
+                        onlyWithValue: true, section: section);
                     w.WriteEndElement();
                     WriteGrowthHolderEnd(w, fieldHeld);
                     break;

@@ -2604,6 +2604,8 @@ public sealed partial class RptParser
                 FormatsBySymbolType = formatsBySymbolType,
                 CurrencySymbolType = numericFormat?.Symbol ?? 0,
                 FixedSymbolBoxTwips = numberFormat is not null && numericFormat?.Symbol == 1 ? bounds.Width : 0,
+                FormatAfterFirstSymbol = numberFormat is not null && numericFormat is { } own
+                    ? FormatAfterFirstSymbol(own, usesMachineFormats) : null,
             };
 
         var field = new Model.Objects.FieldObject
@@ -3957,7 +3959,8 @@ public sealed partial class RptParser
     ///   data[9]  = the rounding, 11 minus the places it rounds to; it equals 11 minus the
     ///              decimal places in all but 7 of 152,816 private records, and is not read
     ///   data[10] = the currency symbol: 0 none, 1 fixed, 2 floating
-    ///   data[12] = one currency symbol per page
+    ///   data[12] = one currency symbol per page: a trial balance's columns that set it print
+    ///              "$" on their first amount alone, and the one that does not, on each
     ///   data[13] = where the symbol goes, and whether the negative sign goes inside it (next
     ///              to the number) or outside it: 0 leading, sign inside ("$(1)", "$-1"),
     ///              1 leading, sign outside ("($1)", "-$1"), 2 trailing, sign inside
@@ -3981,9 +3984,9 @@ public sealed partial class RptParser
     /// </summary>
     internal readonly record struct NumericFormatRecord(int Decimals, int Negative, bool Grouping,
         bool LeadingZero, bool SuppressZero, int Symbol, int SymbolPosition,
-        string Thousands, string DecimalSep, string Currency, string? ZeroText);
+        string Thousands, string DecimalSep, string Currency, string? ZeroText, bool OneSymbolPerPage = false);
 
-    private static NumericFormatRecord? ExtractNumericFormat(TslvRecord numericFormat)
+    internal static NumericFormatRecord? ExtractNumericFormat(TslvRecord numericFormat)
     {
         var ch = numericFormat.ParseChildren()
             .FirstOrDefault(c => c.Tag == TagNumericFormatInner && c.Data.Length >= 20);
@@ -4006,7 +4009,7 @@ public sealed partial class RptParser
         string? zero = Next();
 
         return new NumericFormatRecord(d[8], d[2], d[4] != 0, d[6] != 0, d[1] != 0, d[10], d[13],
-            thousands, decimalSep, currency, zero is null or "<Default Format>" ? null : zero);
+            thousands, decimalSep, currency, zero is null or "<Default Format>" ? null : zero, d[12] != 0);
     }
 
     /// <summary>
@@ -4081,6 +4084,14 @@ public sealed partial class RptParser
             return positive;
         return positive + room + ";" + negativeSection + (zeroSection is null ? string.Empty : ";" + zeroSection);
     }
+
+    /// <summary>
+    /// The format of every amount on a page but the first, where the record sets its fixed
+    /// symbol to print once on each; null where every amount has the symbol. No print of a
+    /// floating symbol set so is known, and it stays on every amount.
+    /// </summary>
+    internal static string? FormatAfterFirstSymbol(NumericFormatRecord n, bool machineFormats) =>
+        n is { OneSymbolPerPage: true, Symbol: 1 } ? BuildNumericFormat(n with { Symbol = 0 }, machineFormats) : null;
 
     /// <summary>
     /// A BCP 47 tag whose separators are the ones the file records, or null when the pair is
