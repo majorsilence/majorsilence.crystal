@@ -7,6 +7,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A report whose printer settings ask for 300 or 1200 dpi sets its lines at that
+  resolution, as Crystal does.** Crystal takes the pitch of a printer-bound report's lines,
+  and a text object's first baseline, from the font's metrics in the printer's pixels, so
+  they change with the print quality the report stores: Arial 10's lines are 11.5pt apart at
+  300 dpi and 11.4 at 600. The converter always took them at 600, and a letter that asks for
+  300 dpi drifted up the page, 7 pixels of a 300-dpi page over 17 lines, and a list whose
+  rows grow with their text by as much for every line. A field that prints a single line
+  keeps its baseline, which is the same at any resolution.
+
 - **A list built record by record in a variable and printed in the details grows down the
   records, as Crystal prints it.** A formula placed in the details that adds each record's
   line to a string variable ("x := x + {T.Desc} + chr(10)"), emptied in the group header,

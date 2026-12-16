@@ -36,6 +36,20 @@ public class PrinterLinePitchesTests
         Assert.That(PrinterLinePitches.PitchPoints(family, size, bold, italic), Is.EqualTo(points).Within(1e-9));
     }
 
+    // At the resolution a report's printer settings ask for: the ascent, descent and leading in
+    // that printer's pixels. Arial 10's lines measured over a page of a letter that asks for 300
+    // dpi are 11.5pt apart.
+    [TestCase("Arial", 10.0, false, 300, 11.5)]
+    [TestCase("Arial", 10.0, false, 1200, 11.5)]
+    [TestCase("Arial", 8.0, false, 300, 9.4)]
+    [TestCase("Arial", 12.0, false, 300, 14.2)]
+    [TestCase("Arial", 12.0, true, 300, 14.7)]
+    [TestCase("Arial", 9.0, false, 1200, 10.4)]
+    public void Pitch_IsAtThePrintersResolution(string family, double size, bool bold, int dpi, double points)
+    {
+        Assert.That(PrinterLinePitches.PitchPoints(family, size, bold, false, dpi), Is.EqualTo(points).Within(1e-9));
+    }
+
     [Test]
     public void Pitch_OfAFamilyNotHeld_IsNull()
     {
@@ -80,6 +94,25 @@ public class PrinterLinePitchesTests
             $"{wrong.Count} sizes differ, among them {string.Join("; ", wrong.Take(5))}. GDI's rows: {ascents} {descents}");
     }
 
+    // The same at 300 dpi, where the sizes in use are fewer pixels to the em than the rows start at.
+    [TestCaseSource(nameof(Cases))]
+    public void Pitch_At300Dpi_IsGdisOwn(string family, bool bold, bool italic)
+    {
+        Assume.That(OperatingSystem.IsWindows(), Is.True, "GDI is Windows-only");
+        Assume.That(Gdi.FaceFor(family), Is.EqualTo(family).IgnoreCase, $"{family} is not installed");
+
+        var wrong = new List<string>();
+        for (int ppem = 4; ppem <= 300; ppem++)
+        {
+            var (ascent, descent, leading) = Gdi.Metrics(family, ppem, bold, italic);
+            int gdi = Twips(ascent, 300) + Twips(descent, 300) + Twips(leading, 300);
+            int ours = (int)Math.Round(PrinterLinePitches.PitchPoints(family, ppem * 72.0 / 300, bold, italic, 300)!.Value * 20);
+            if (ours != gdi) wrong.Add($"{ppem}px: {ours} against {gdi}");
+        }
+
+        Assert.That(wrong, Is.Empty, $"{wrong.Count} sizes differ, among them {string.Join("; ", wrong.Take(5))}");
+    }
+
     // The ascent alone, from 4 pixels to the em (GDI makes smaller ones taller) to 600, which
     // covers the screen's pixels and the twips a field's first baseline is set in as well as
     // the printer's.
@@ -100,7 +133,8 @@ public class PrinterLinePitchesTests
         Assert.That(wrong, Is.Empty, $"{wrong.Count} sizes differ, among them {string.Join("; ", wrong.Take(5))}");
     }
 
-    private static int Twips(int pixels) => (int)Math.Round(pixels * 1440.0 / PrinterLinePitches.Dpi, MidpointRounding.AwayFromZero);
+    private static int Twips(int pixels, int dpi = PrinterLinePitches.Dpi) =>
+        (int)Math.Round(pixels * 1440.0 / dpi, MidpointRounding.AwayFromZero);
 
     // The ascent or descent the font's usWinAscent or usWinDescent scales to, before the
     // table's correction, for printing GDI's rows on a failure.

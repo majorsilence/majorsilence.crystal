@@ -119,6 +119,41 @@ public class HintedLineBreakTests
         Assert.That(room >= width, Is.EqualTo(holdsWok));
     }
 
+    // Its lines are set at the printer's metrics at that resolution too, and a text object's first
+    // baseline, where a field's single line keeps the depth it has at any. Arial 10's ascent is 38
+    // pixels at 300 dpi, 182 twips, and 74 at 600, 178; the engine sets it 162 down.
+    [TestCase(300, 11.5, 1.0)]
+    [TestCase(1200, 11.5, 0.9)]
+    [TestCase(600, 11.4, 0.8)]
+    [TestCase(200, 11.4, 0.8)]
+    [TestCase(null, 11.4, 0.8)]
+    public void LinesInAReportForAPrinter_AreSetAtTheResolutionItAsksFor(int? resolution, double pitch, double textTop)
+    {
+        var format = new ObjectFormat { FontName = "Arial", FontSize = 10 };
+        var report = new ReportDefinition
+        {
+            PrinterName = "Laser",
+            PrinterResolution = resolution,
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 1440, Objects = [
+                new TextObject { Name = "Letter", Bounds = new(0, 0, 2730, 1440), Text = Words,
+                    Format = format with { IsTextObject = true } },
+                new FieldObject { Name = "Amount", Bounds = new(3000, 0, 1440, 240), FieldName = "Amount", Format = format }] }]
+        };
+
+        var doc = XDocument.Parse(new RdlConverter().Convert(report));
+        var ns = doc.Root!.Name.Namespace;
+        XElement Style(string name) => doc.Descendants(ns + "Textbox")
+            .Single(t => (string?)t.Attribute("Name") == name).Element(ns + "Style")!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Points((string?)Style("Letter").Element(ns + "LineHeight")), Is.EqualTo(pitch).Within(1e-9));
+            Assert.That(Points((string?)Style("Amount").Element(ns + "LineHeight")), Is.EqualTo(pitch).Within(1e-9));
+            Assert.That(Points((string?)Style("Letter").Element(ns + "PaddingTop")), Is.EqualTo(textTop).Within(1e-9));
+            Assert.That(Points((string?)Style("Amount").Element(ns + "PaddingTop")), Is.EqualTo(0.85).Within(1e-9));
+        });
+    }
+
     // Embedded fields leave the text unknown: the room stays the font's average one.
     [Test]
     public void TextWithAField_KeepsTheAverageRoom()

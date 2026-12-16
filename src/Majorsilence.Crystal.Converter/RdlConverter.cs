@@ -59,8 +59,8 @@ public sealed class RdlConverter
     // printer, so this is the root's setting.
     private bool _printerBound;
 
-    // The resolution Crystal measures the report's text at: the screen's 96 dpi for a report
-    // set for No Printer, the printer's otherwise. That is 600 unless the template's printer
+    // The resolution Crystal lays the report's text out at, its widths, its line pitch and a
+    // text object's first baseline: the screen's 96 dpi for a report set for No Printer, the printer's otherwise. That is 600 unless the template's printer
     // settings ask for 300 or 1200: through the runtime, the same sentence in Arial 10pt needs
     // a box 9,748 twips wide in a report that asks for 300 dpi, 9,677 in one that asks for
     // 1200 and 9,581 at 600. One that asks for 200, which the printer does not offer, or for
@@ -5173,7 +5173,7 @@ public sealed class RdlConverter
         // Calibri 11 had every line 1.5pt low.
         var main = fmt.MainRun;
         if (FirstBaselineTwips(main?.FontName ?? family, main?.FontSize ?? points, main?.Bold ?? fmt.Bold,
-                main?.Italic ?? fmt.Italic, fmt.IsTextObject, _printerBound) is not int crystal)
+                main?.Italic ?? fmt.Italic, fmt.IsTextObject, _measureDpi) is not int crystal)
             return 0;
         // Against the em actually emitted, which is GDI's rather than the bare ratio's.
         double em = EmPointsFor(family, points, fmt.Bold, fmt.Italic) * 20;
@@ -5221,8 +5221,9 @@ public sealed class RdlConverter
     /// It is GDI's ascent for the font at its point size, in whole units of the device the
     /// object is laid out on. A field is laid out in twips, whatever the report is set for, so
     /// its baseline is the ascent at twenty pixels to the point: Arial 10's 179 twips, bound
-    /// or not. A text object is laid out on the device - the printer's 600 dpi in a report
-    /// set for one, the screen's 96 in a report set for none - so its baseline is the ascent
+    /// or not. A text object is laid out on the device, at <paramref name="deviceDpi"/> - the
+    /// printer's 600 dpi in a report set for one, or the 300 or 1200 its printer settings ask
+    /// for, and the screen's 96 in a report set for none - so its baseline is the ascent
     /// at that resolution, a whole number of the device's pixels: Arial 10's 74 printer pixels
     /// (178 twips) or 13 screen pixels (195 twips). Every first baseline measured through the
     /// runtime, text objects and fields in Arial, Times New Roman, Tahoma, Verdana, Courier New,
@@ -5232,9 +5233,9 @@ public sealed class RdlConverter
     /// WriteObjectStyle chooses which.
     /// </summary>
     internal static int? FirstBaselineTwips(string family, double points, bool bold, bool italic,
-        bool textObject, bool printerBound)
+        bool textObject, int deviceDpi)
     {
-        int dpi = !textObject ? 1440 : printerBound ? PrinterLinePitches.Dpi : 96;
+        int dpi = textObject ? deviceDpi : 1440;
         int ppem = (int)Math.Round(points * dpi / 72, MidpointRounding.AwayFromZero);
         if (PrinterLinePitches.AscentPixels(family, ppem, bold, italic) is not int ascent)
             return null;
@@ -5746,11 +5747,11 @@ public sealed class RdlConverter
     }
 
     // The pitch Crystal sets an object's lines at, in points, at its font's size: the
-    // printer's (PrinterLinePitches) in a report set for a printer, the screen's
-    // (GdiLinePitches) in one set for none; null for a family neither holds. A family the
+    // printer's (PrinterLinePitches), at the resolution the report asks for, in one set for a
+    // printer, the screen's (GdiLinePitches) in one set for none; null for a family neither holds. A family the
     // printer table does not hold keeps the screen's, as it always had.
     private double? LinePitchPoints(ObjectFormat fmt, double size) =>
-        (_printerBound ? PrinterLinePitches.PitchPoints(fmt.FontName, size, fmt.Bold, fmt.Italic) : null)
+        (_printerBound ? PrinterLinePitches.PitchPoints(fmt.FontName, size, fmt.Bold, fmt.Italic, _measureDpi) : null)
         ?? GdiLinePitches.PitchPoints(fmt.FontName, size, fmt.Bold, fmt.Italic);
 
     /// <summary>

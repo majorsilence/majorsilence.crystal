@@ -3146,7 +3146,7 @@ public class ConverterTests
 
     // The depth of the first baseline below the object's top in twips, as the runtime places
     // it in its PDF export: fields at the same depth bound or not, text objects at the
-    // printer's pixels bound and the screen's unbound.
+    // printer's 600-dpi pixels bound and the screen's unbound.
     [TestCase("Arial", 10.0, false, false, false, 179)]
     [TestCase("Arial", 10.0, false, false, true, 179)]
     [TestCase("Arial", 10.0, false, true, true, 178)]
@@ -3166,7 +3166,7 @@ public class ConverterTests
     public void RdlConverter_FirstBaseline_IsTheRuntimes(string family, double size, bool bold,
         bool textObject, bool printerBound, int twips)
     {
-        Assert.That(RdlConverter.FirstBaselineTwips(family, size, bold, false, textObject, printerBound), Is.EqualTo(twips));
+        Assert.That(RdlConverter.FirstBaselineTwips(family, size, bold, false, textObject, printerBound ? 600 : 96), Is.EqualTo(twips));
     }
 
     // An empty page footer still takes its height off every page: Crystal breaks

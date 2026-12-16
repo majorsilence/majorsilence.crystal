@@ -12,8 +12,9 @@ namespace Majorsilence.Crystal.Converter;
 /// 600-dpi printer, for the font asked for by its em (lfHeight -size x 600/72), each turned
 /// to whole twips on its own and added up. The runtime formats on whatever printer it has,
 /// and every laser printer it is likely to have is 600 dpi, as is the one the references
-/// are rendered with. Every pitch measured through the runtime - four-line text objects and
-/// multi-line fields in Arial (5 to 36 points, all four styles), Times New Roman, Courier
+/// are rendered with; a report whose printer settings ask for 300 or 1200 dpi is set at the
+/// font's metrics at that: Arial 10 at 11.5pt where 600 dpi gives 11.4. Every pitch
+/// measured through the runtime at 600 dpi - four-line text objects and multi-line fields in Arial (5 to 36 points, all four styles), Times New Roman, Courier
 /// New, Tahoma, Verdana and Calibri (6 to 18 points, Regular and Bold) - is that sum to the
 /// twip.
 ///
@@ -29,28 +30,30 @@ namespace Majorsilence.Crystal.Converter;
 /// </summary>
 internal static class PrinterLinePitches
 {
-    /// <summary>The printer resolution the pitch is taken at, in dots per inch.</summary>
+    /// <summary>The resolution the pitch is taken at where a report asks for no other the
+    /// printer offers, in dots per inch.</summary>
     internal const int Dpi = 600;
 
     internal const int FirstPpem = 30;
     internal const int RowLength = 225;
 
-    /// <summary>The line pitch in points, or null for a family the table does not hold.</summary>
-    internal static double? PitchPoints(string? family, double crystalPoints, bool bold, bool italic)
+    /// <summary>The line pitch in points on a printer of <paramref name="dpi"/> dots per inch,
+    /// or null for a family the table does not hold.</summary>
+    internal static double? PitchPoints(string? family, double crystalPoints, bool bold, bool italic, int dpi = Dpi)
     {
         if (family is null || !Metrics.TryGetValue(family, out var m))
             return null;
-        int ppem = (int)Math.Round(crystalPoints * Dpi / 72, MidpointRounding.AwayFromZero);
-        int ascent = Scale(m.WinAscent, ppem);
+        int ppem = (int)Math.Round(crystalPoints * dpi / 72, MidpointRounding.AwayFromZero);
+        int ascent = AscentPixels(family, ppem, bold, italic)!.Value;
         int descent = Scale(m.WinDescent, ppem);
+        int style = (bold ? 1 : 0) + (italic ? 2 : 0);
         int i = ppem - FirstPpem;
         if (Rows.TryGetValue(family, out var styles) && i >= 0 && i < RowLength)
-        {
-            var (ascentRow, descentRow) = styles[(bold ? 1 : 0) + (italic ? 2 : 0)];
-            ascent += ascentRow[i] - 'J';
-            descent += descentRow[i] - 'J';
-        }
-        int twips = Twips(ascent) + Twips(descent) + Twips(Scale(m.LineGap, ppem));
+            descent += styles[style].Descent[i] - 'J';
+        int j = ppem - FirstSmallPpem;
+        if (SmallDescentRows.TryGetValue(family, out var small) && j >= 0 && j < FirstPpem - FirstSmallPpem)
+            descent += small[style][j] - 'J';
+        int twips = Twips(ascent, dpi) + Twips(descent, dpi) + Twips(Scale(m.LineGap, ppem), dpi);
         return twips / 20.0;
     }
 
@@ -79,8 +82,8 @@ internal static class PrinterLinePitches
     private static int Scale(int units, int ppem) =>
         (int)Math.Round(units * ppem / 2048.0, MidpointRounding.AwayFromZero);
 
-    private static int Twips(int pixels) =>
-        (int)Math.Round(pixels * 1440.0 / Dpi, MidpointRounding.AwayFromZero);
+    private static int Twips(int pixels, int dpi) =>
+        (int)Math.Round(pixels * 1440.0 / dpi, MidpointRounding.AwayFromZero);
 
     // OS/2 usWinAscent and usWinDescent, and the hhea line gap left over beyond them (GDI's
     // external leading), in a 2048-unit em, read from the font files themselves.
@@ -226,5 +229,14 @@ internal static class PrinterLinePitches
         ["Courier New"] = ["ILKLLKKKKKJJJJJJJKJKJJ", "KLLLLKJJJKKJJJJKJJJKJJ", "ILKLLLKKKKJJJKKJJKJKJK", "KLLLLKKKKKJJJJJKKKJKJJ"],
         ["Verdana"] = AllStyles("JKJJJJJJIJJJKJJJJKKJJJ"),
         ["Impact"] = AllStyles("KLLLKKKKKJJJKKJJJLLKKK"),
+    };
+
+    // The descent's, in the same letters. A printer's font is this small at 300 dpi from 7pt down.
+    private static readonly Dictionary<string, string[]> SmallDescentRows = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Arial"] = ["JKKKJJJJJJJJJKJJKJJJJJ", "JJJKJJJKKJJJKKJJKKJKKK", "KKKKJJJJJJKKKKKKKKJJJK", "JJJJJJJJJJJKKKJJKJJJJK"],
+        ["Times New Roman"] = ["JJJKJJJKKJJKKJJKKKJKKK", "JJJJJJJJKJJKKJJJJJJJJJ", "JJJKJJJKKJJKKJJKKKJKKK", "KJJKJKKKKKKLLJJKKKJJJJ"],
+        ["Courier New"] = ["JJJJIJJIIJJIIJIIJIIIJI", "KJJJJJJJJJJJJJJJJJJJJJ", "JJJKJJJJJJJIJJIIJIIIJI", "KJJJJJJJJJJJJJJJJJJJJJ"],
+        ["Verdana"] = AllStyles("JJJJIJJJJIJJJJIJJJJIJJ"),
     };
 }
