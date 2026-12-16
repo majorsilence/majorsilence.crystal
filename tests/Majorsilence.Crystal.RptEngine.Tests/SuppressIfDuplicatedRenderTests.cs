@@ -73,6 +73,33 @@ public class SuppressIfDuplicatedRenderTests
         }
     }
 
+    // A string formula that writes a line break prints once for each run too: its value is
+    // printed with a final line break trimmed, and was not compared at all.
+    [Test]
+    public async Task ARepeatedFormulaThatWritesALineBreak_PrintsOnceForEachRun()
+    {
+        var report = Listing();
+        report.Fields.Add(new FormulaField { Name = "Name", FormulaText = "{Lines.Customer} + chr(10)", ResultType = "String" });
+        report.Sections[0].Objects[0] = new FieldObject { Name = "Name1", FieldName = "@Name", Bounds = new(0, 0, 2880, 240),
+            Format = new ObjectFormat { SuppressIfDuplicated = true, CanGrow = true } };
+
+        string dir = Path.Combine(Path.GetTempPath(), "suppressdup-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var engineReport = await ReportEngine.LoadAsync(report, new RuntimeOverrides { Data = Lines() }, dir, []);
+            using var pages = await engineReport.BuildPages();
+            var names = pages.Cast<Page>().SelectMany(p => p.Cast<PageItem>()).OfType<PageText>()
+                .Select(t => t.Text).Where(t => t.StartsWith("ZZ-", StringComparison.Ordinal)).ToList();
+
+            Assert.That(names, Is.EqualTo(new[] { "ZZ-A", "ZZ-B" }));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     // The first record of a group prints its value though the last record of the group
     // before has the same one: Crystal starts the comparison again with each group.
     [Test]

@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A formula that writes a line break prints once for each run of records when Suppress If
+  Duplicated is set, as Crystal prints it.** Such a formula's value is printed without its
+  last line break, and the expression that does the trimming was not recognised as a field
+  to compare with the record before: a bill list's customer, two lines on one record of
+  three, printed on every record.
+
 - **A fixed currency symbol prints near the left of its box, as Crystal prints it.** Crystal
   prints such a number as its symbol, as many spaces as the box has room for, and the number,
   so the symbols of a column line up apart from their numbers; the converter printed it

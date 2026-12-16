@@ -7972,10 +7972,13 @@ public sealed class RdlConverter
     /// the value is not a plain field, which the record before cannot be read for. On the
     /// first record Previous is null and the value prints; in a table, Previous is scoped to
     /// it later (ScopeRecordFunctionsInTables), so it reads the record printed before rather
-    /// than the one read before.
+    /// than the one read before. A string formula that writes a line break is compared without
+    /// the trimming of its last one that its value is printed with (WithoutFinalLineBreak).
     /// </summary>
     private static string? DuplicateHiddenExpression(string value, ReportDefinition report)
     {
+        if (IsWithoutFinalLineBreak(value))
+            value = "=" + value["=IIf(Right(".Length..value.IndexOf(',')];
         if (!System.Text.RegularExpressions.Regex.IsMatch(value, @"^=Fields![A-Za-z_][A-Za-z0-9_]*\.Value$"))
             return null;
         var sb = new StringBuilder($"={value[1..]} = Previous({value[1..]})");
