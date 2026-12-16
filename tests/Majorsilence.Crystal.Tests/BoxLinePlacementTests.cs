@@ -33,6 +33,36 @@ public class BoxLinePlacementTests
         .Select(n => item.Elements().FirstOrDefault(e => e.Name.LocalName == n)?.Value ?? "0pt")
         .Select(v => Math.Round(double.Parse(v[..^2], CultureInfo.InvariantCulture) * (v.EndsWith("pt") ? 20 : 1440), 0)).ToArray();
 
+    // The second header holds nothing but the box's last 400 twips. Written out only where it
+    // had an object of its own, it left the box open at the bottom of the first.
+    [TestCase(SectionType.PageHeader)]
+    [TestCase(SectionType.ReportHeader)]
+    [TestCase(SectionType.GroupHeader)]
+    public void ABoxEndingInAnEmptySection_IsClosedThere(SectionType type)
+    {
+        var end = new Section { Type = type, HeightTwips = 600 };
+        var box = new BoxObject { Name = "Frame", Bounds = new(1440, 200, 4000, 1800), Format = Lines(20),
+            EndSection = end, EndBottomTwips = 400 };
+        var report = new ReportDefinition
+        {
+            Fields = [new DatabaseField { Name = "Amount", ColumnName = "Amount", DataType = "Float64" },
+                new DatabaseField { Name = "Owner", ColumnName = "Owner", DataType = "String" }],
+            Groups = [new GroupDefinition { Level = 0, FieldName = "Owner" }],
+            Sections = [
+                new Section { Type = type, HeightTwips = 1600, Objects = [box, new TextObject { Name = "Title", Text = "Amounts", Bounds = new(1600, 400, 1440, 240) }] },
+                end,
+                new Section { Type = SectionType.Details, HeightTwips = 240, Objects = [
+                    new FieldObject { Name = "Amt", FieldName = "Amount", Bounds = new(0, 0, 1440, 240) }] }]
+        };
+        var pieces = XDocument.Parse(new RdlConverter().Convert(report)).Descendants()
+            .Where(e => (string?)e.Attribute("Name") is { } n && n.StartsWith("Frame") && !n.EndsWith("_NoRows")).ToList();
+        string? Edge(XElement piece, string side) =>
+            piece.Descendants().First(e => e.Name.LocalName == "BorderStyle").Elements().FirstOrDefault(e => e.Name.LocalName == side)?.Value;
+
+        Assert.That(pieces.Select(p => (Edge(p, "Top"), Edge(p, "Bottom"))), Is.EqualTo(new[] { ((string?)null, (string?)"None"), ("None", null) }));
+        Assert.That(Place(pieces[1])[3], Is.EqualTo(390)); // less half the line at the bottom
+    }
+
     private static ObjectFormat Lines(int width, byte style = 1, string? fill = null) => new()
     {
         BorderLeft = style, BorderRight = style, BorderTop = style, BorderBottom = style, BorderWidthTwips = width, BackColor = fill

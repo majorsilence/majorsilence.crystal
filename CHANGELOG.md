@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A box or upright line that ends in a section with nothing else in it is drawn to its end,
+  as in Crystal.** A title panel drawn from one page header into the next, an empty one, had no
+  bottom edge and stopped short: the part of a shape in each section it crosses is drawn with
+  that section, and a section with no objects of its own was not written out.
+
 - **A box's drop shadow is in its line's colour, and a box drawn across sections has one, as
   in Crystal.** The shadow is the box moved 60 twips right and down. It was drawn black, from
   a frame set outside the box's bounds, as a framed field's is, and a box that crosses several

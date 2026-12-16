@@ -4275,7 +4275,7 @@ public sealed class RdlConverter
     /// ordinary section, as Crystal prints it: a lone Details section set to underlay prints
     /// each record below the last.
     /// </summary>
-    private static HashSet<Section> SectionsDrawnBeneath(ReportDefinition report)
+    private HashSet<Section> SectionsDrawnBeneath(ReportDefinition report)
     {
         var sections = report.Sections;
         static bool Prints(Section s) => !AlwaysSuppressed(s) && s.HeightTwips > 0;
@@ -4306,7 +4306,7 @@ public sealed class RdlConverter
     // asks for it (WriteTableFreeFormRow), so such a footer is written free-form whatever it
     // holds: as a row of cells, or as a report footer's joined text, it has no Rectangle to
     // ask with and printed straight under the row before it.
-    private static bool PrintsAtBottomAsARow(Section section) =>
+    private bool PrintsAtBottomAsARow(Section section) =>
         section.PrintAtBottomOfPage && section.Type is SectionType.GroupFooter or SectionType.ReportFooter
         && !AlwaysSuppressed(section) && HasRenderableContent(section);
 
@@ -6732,7 +6732,7 @@ public sealed class RdlConverter
     /// above Crystal's. 0 when a page header that prints holds something (it is an RDL page
     /// header), may be suppressed by a formula, or is printed in the Body already.
     /// </summary>
-    private static int EmptyPageHeaderTwips(ReportDefinition report, IEnumerable<Section> consumed)
+    private int EmptyPageHeaderTwips(ReportDefinition report, IEnumerable<Section> consumed)
     {
         var headers = report.Sections.Where(s => s.Type == SectionType.PageHeader).ToList();
         // One suppressed outright, by its checkbox and no formula, is neither drawn nor spaced.
@@ -6855,8 +6855,12 @@ public sealed class RdlConverter
     // the rest of the render. Mirrors the same skip conditions WriteFreeFormObjects's
     // switch uses, so a PageHeader/PageFooter with nothing real to show is omitted
     // entirely instead of emitting an empty shell (both are optional at the Report level).
-    private static bool HasRenderableContent(Section section) =>
-        section.Objects.Any(obj => obj switch
+    //
+    // A section with no objects of its own still draws its piece of a box or upright line that
+    // started in one above it: a title panel ending in an empty second page header had no
+    // bottom edge.
+    private bool HasRenderableContent(Section section) =>
+        _shapePieces.ContainsKey(section) || section.Objects.Any(obj => obj switch
         {
             ImageObject { Source: ImageSourceKind.Embedded, ImageData: null } => false,
             SubreportObject { Report: null } => false,
