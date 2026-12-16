@@ -2796,6 +2796,7 @@ public sealed class RdlConverter
     // which is a row of no height.
     private bool FitsDetailBandGrid(Section band) =>
         !_drawnBeneath.Contains(band)
+        && !_shapePieces.ContainsKey(band)
         && band.Objects.All(o => o is FieldObject { SuppressOverride: null })
         && band.Objects.Select(o => o.Bounds.Left).Distinct().Count() == band.Objects.Count
         && !band.Objects.Any(a => band.Objects.Any(b => a.Bounds.Top + a.Bounds.Height <= b.Bounds.Top
@@ -5520,14 +5521,27 @@ public sealed class RdlConverter
                 section.HeightTwips = bottom;
         }
 
+        int holders = 0;
         if (_shapePieces.TryGetValue(section, out var pieces))
-            foreach (var (shape, bounds, openTop, openBottom) in pieces)
+        {
+            bool grows = section.Objects.Any(o => o.SuppressOverride != true
+                && (o.Format?.CanGrow == true || o is SubreportObject { Report: not null }));
+            // Those that may hold the band's objects come last, lines before boxes and a box
+            // before one further right, so that what each is written into starts left of it.
+            foreach (var (shape, bounds, openTop, openBottom) in !grows ? pieces
+                : pieces.OrderBy(p => !(p.OpenTop && p.OpenBottom) ? 0 : p.Shape is BoxObject ? 2 : 1).ThenBy(p => p.Bounds.Left).ToList())
             {
                 string? pieceHidden = shape.SuppressOverride is { } suppressed ? (suppressed ? "true" : "false") : hiddenExpr;
+                // A piece that runs through a band that grows holds what the band holds, so that
+                // it grows with it: the engine grows a Rectangle to its contents.
+                if (grows && openTop && openBottom && shape.SuppressOverride is null
+                    && WriteShapeHolderStart(w, shape, bounds, section, pieceHidden, ref leftOffsetTwips, ref topOffsetTwips, ref holders))
+                    continue;
                 if (shape is BoxObject && shape.Format?.DropShadow == true)
                     WriteBoxShadow(w, shape.Format, bounds, pieceHidden, leftOffsetTwips, topOffsetTwips, openTop, openBottom);
                 WriteShape(w, shape, bounds, pieceHidden, leftOffsetTwips, topOffsetTwips, openTop, openBottom);
             }
+        }
 
         foreach (var obj in section.Objects.SelectMany(LinesByFont))
         {
@@ -5795,6 +5809,80 @@ public sealed class RdlConverter
                     break;
             }
         }
+
+        for (; holders > 0; holders--)
+        {
+            w.WriteEndElement(); // ReportItems
+            w.WriteEndElement(); // Rectangle
+        }
+    }
+
+    // Starts the Rectangle that draws a piece of a box or upright line and holds the rest of
+    // the band's objects, with their offsets taken from its corner. An upright line, and a
+    // box's shadow beside it, is the right edge of a Rectangle that starts at the container's
+    // left, so it holds whatever the band does; a box starts at its own left edge, and holds
+    // the band only where nothing stands left of it, the engine having no place left of a
+    // container. Returns whether it was started.
+    private bool WriteShapeHolderStart(XmlWriter w, ShapeObject shape, ObjectBounds bounds, Section section,
+        string? hiddenExpr, ref int leftOffsetTwips, ref int topOffsetTwips, ref int holders)
+    {
+        bool isBox = shape is BoxObject;
+        var held = InsideItsLines(shape.Format, bounds, openTop: true, openBottom: true);
+        int line = LineWidthTwips(shape.Format);
+        if (isBox ? held.Left < leftOffsetTwips || section.Objects.Any(o => o is not ShapeObject && o.Bounds.Left < held.Left)
+                  : bounds.Left + line / 2 <= leftOffsetTwips)
+            return false;
+
+        if (isBox && shape.Format?.DropShadow == true)
+            WriteEdgeHolderStart(w, bounds.Left + bounds.Width + BoxShadowOffsetTwips / 2, bounds.Height, BoxShadowOffsetTwips,
+                "Solid", shape.Format.BorderColor, hiddenExpr, leftOffsetTwips, ref topOffsetTwips, ref holders);
+        if (!isBox)
+        {
+            WriteEdgeHolderStart(w, bounds.Left + line / 2, bounds.Height, line,
+                RdlBorderStyle(shape.Format.BorderTop), shape.Format.BorderColor, hiddenExpr, leftOffsetTwips, ref topOffsetTwips, ref holders);
+            return true;
+        }
+        w.WriteStartElement("Rectangle", RdlNs);
+        w.WriteAttributeString("Name", $"box_{++_textboxCounter}");
+        WriteObjectPosition(w, held, leftOffsetTwips, topOffsetTwips, _boxesBeneath ? BoxZIndex : null);
+        WriteItemVisibility(w, hiddenExpr);
+        w.WriteStartElement("Style", RdlNs);
+        if (shape.Format?.BackColor is { } fill)
+            w.WriteElementString("BackgroundColor", RdlNs, fill);
+        WriteShapeBorder(w, shape.Format!, shape.Format!.BorderTop, openTop: true, openBottom: true);
+        w.WriteEndElement(); // Style
+        w.WriteStartElement("ReportItems", RdlNs);
+        leftOffsetTwips = held.Left;
+        topOffsetTwips = 0;
+        holders++;
+        return true;
+    }
+
+    private void WriteEdgeHolderStart(XmlWriter w, int rightTwips, int heightTwips, int lineTwips, string style,
+        string? color, string? hiddenExpr, int leftOffsetTwips, ref int topOffsetTwips, ref int holders)
+    {
+        w.WriteStartElement("Rectangle", RdlNs);
+        w.WriteAttributeString("Name", $"edge_{++_textboxCounter}");
+        WriteObjectPosition(w, new ObjectBounds(0, 0, rightTwips - leftOffsetTwips, heightTwips), 0, topOffsetTwips,
+            _boxesBeneath ? BoxZIndex : null);
+        WriteItemVisibility(w, hiddenExpr);
+        w.WriteStartElement("Style", RdlNs);
+        w.WriteStartElement("BorderStyle", RdlNs);
+        w.WriteElementString("Right", RdlNs, style);
+        w.WriteEndElement();
+        if (color is not null)
+        {
+            w.WriteStartElement("BorderColor", RdlNs);
+            w.WriteElementString("Right", RdlNs, color);
+            w.WriteEndElement();
+        }
+        w.WriteStartElement("BorderWidth", RdlNs);
+        w.WriteElementString("Right", RdlNs, $"{lineTwips / 20.0:0.##}pt");
+        w.WriteEndElement();
+        w.WriteEndElement(); // Style
+        w.WriteStartElement("ReportItems", RdlNs);
+        topOffsetTwips = 0;
+        holders++;
     }
 
     // A growing object's box, taken down to whatever is next below it. Crystal moves an
@@ -6632,6 +6720,17 @@ public sealed class RdlConverter
     private static bool DescribesBorder(ObjectFormat fmt) =>
         fmt.BorderLeft != 0 || fmt.BorderRight != 0 || fmt.BorderTop != 0 || fmt.BorderBottom != 0
         || fmt.BackColor is not null || fmt.BorderWidthTwips != 0;
+
+    // Crystal draws a box's lines inside its bounds, their outer edges on them, where the
+    // engine centres a border on its item's edge: the Rectangle is drawn in by half a line
+    // on every side. A piece's open side has no line and stays where it meets the next.
+    private static ObjectBounds InsideItsLines(ObjectFormat fmt, ObjectBounds bounds, bool openTop, bool openBottom)
+    {
+        int half = !DescribesBorder(fmt) || fmt.BorderTop != 0 ? LineWidthTwips(fmt) / 2 : 0;
+        half = Math.Max(0, Math.Min(half, Math.Min(bounds.Width, bounds.Height) / 2 - 1));
+        int topHalf = openTop ? 0 : half, bottomHalf = openBottom ? 0 : half;
+        return new(bounds.Left + half, bounds.Top + topHalf, bounds.Width - 2 * half, bounds.Height - topHalf - bottomHalf);
+    }
 
     private static void WriteShapeBorder(XmlWriter w, ObjectFormat fmt, byte styleCode,
         bool openTop = false, bool openBottom = false)
@@ -9046,14 +9145,8 @@ public sealed class RdlConverter
 
         w.WriteStartElement("Rectangle", RdlNs);
         w.WriteAttributeString("Name", SanitizeName(shape.Name.Length > 0 ? shape.Name : $"box_{++_textboxCounter}"));
-        // Crystal draws a box's lines inside its bounds, their outer edges on them, where the
-        // engine centres a border on its item's edge: the Rectangle is drawn in by half a line
-        // on every side. A piece's open side has no line and stays where it meets the next.
-        int half = !DescribesBorder(shape.Format) || shape.Format.BorderTop != 0 ? LineWidthTwips(shape.Format) / 2 : 0;
-        half = Math.Max(0, Math.Min(half, Math.Min(bounds.Width, bounds.Height) / 2 - 1));
-        int topHalf = openTop ? 0 : half, bottomHalf = openBottom ? 0 : half;
-        WriteObjectPosition(w, new ObjectBounds(bounds.Left + half, bounds.Top + topHalf, bounds.Width - 2 * half,
-            bounds.Height - topHalf - bottomHalf), leftOffsetTwips, topOffsetTwips, _boxesBeneath ? BoxZIndex : null);
+        WriteObjectPosition(w, InsideItsLines(shape.Format, bounds, openTop, openBottom), leftOffsetTwips, topOffsetTwips,
+            _boxesBeneath ? BoxZIndex : null);
         WriteItemVisibility(w, hiddenExpr);
         w.WriteStartElement("Style", RdlNs);
         if (shape.Format.BackColor is { } fill)
@@ -9097,7 +9190,26 @@ public sealed class RdlConverter
                      .GroupBy(s => (s.Type, s.Type is SectionType.GroupHeader or SectionType.GroupFooter ? s.GroupLevel : 0))
                      .Select(g => g.ToList()))
             AddShapePieces(headers, pieces);
+        AddShapePiecesDownGroups(report, pieces);
         return pieces;
+    }
+
+    // A box or upright line drawn from a group's header into its details or a footer below
+    // them: a list's frame around each group, a statement's column rules. Crystal draws it down
+    // every record the group prints, however many there are and however tall they grow, and
+    // closes it where it ends. Its stored height is the one it was designed with, which is
+    // neither, so each section it crosses gets a piece, as a header's does.
+    private static void AddShapePiecesDownGroups(ReportDefinition report,
+        Dictionary<Section, List<(ShapeObject, ObjectBounds, bool, bool)>> pieces)
+    {
+        static bool InGroups(Section s) =>
+            s.Type is SectionType.GroupHeader or SectionType.Details or SectionType.GroupFooter;
+        var printed = report.Sections.Where(InGroups)
+            .OrderBy(s => s.Type switch { SectionType.GroupHeader => 0, SectionType.Details => 1, _ => 2 })
+            .ThenBy(s => s.Type == SectionType.GroupFooter ? -s.GroupLevel : s.GroupLevel)
+            .ToList();
+        foreach (var start in printed.Where(s => s.Type == SectionType.GroupHeader))
+            AddShapePieces(printed, pieces, start, end => end.Type != SectionType.GroupHeader);
     }
 
     // Suppressed whatever the data: a suppress formula decides over the checkbox, as in
@@ -9106,12 +9218,13 @@ public sealed class RdlConverter
         section.Suppress && string.IsNullOrWhiteSpace(section.SuppressFormula);
 
     private static void AddShapePieces(List<Section> headers,
-        Dictionary<Section, List<(ShapeObject, ObjectBounds, bool, bool)>> pieces)
+        Dictionary<Section, List<(ShapeObject, ObjectBounds, bool, bool)>> pieces,
+        Section? only = null, Func<Section, bool>? endsIn = null)
     {
-        foreach (var start in headers.Where(s => !AlwaysSuppressed(s) && !s.Underlay))
+        foreach (var start in headers.Where(s => !AlwaysSuppressed(s) && !s.Underlay && (only is null || ReferenceEquals(s, only))))
             foreach (var shape in start.Objects.OfType<ShapeObject>())
             {
-                if (shape.EndSection is not { } end || !headers.Contains(end)
+                if (shape.EndSection is not { } end || !headers.Contains(end) || endsIn?.Invoke(end) == false
                     || shape is LineObject && shape.Bounds.Width > 0)
                     continue;
                 int from = headers.IndexOf(start), to = headers.IndexOf(end);

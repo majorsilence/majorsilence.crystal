@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A box or upright line from a group's header to its footer runs down every record of the
+  group, as Crystal draws it.** A list's frame or column rules were drawn once, in the header,
+  at their height in the designer, so they stopped after a record or two or ran on past the
+  group. Each section they cross now draws its piece, and the piece in a record that grows
+  grows with it.
+
 - **A currency symbol set to print once on a page stands by the first amount alone, as in
   Crystal.** One Currency Symbol Per Page was not read, so a trial balance printed "$" on every
   line of a column that has it on the first. It is by the first amount of the report, or of each
