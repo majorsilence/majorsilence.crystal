@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A report footer set to New Page After ends its page where another footer follows it, as
+  Crystal prints it.** Crystal prints an import listing's grand total at the end of its
+  records and the subreports of the next report footers on a page of their own. The option is
+  on by default in the last footer, where it changes nothing, and was ignored in the others.
+
 - **A formula that writes a line break prints once for each run of records when Suppress If
   Duplicated is set, as Crystal prints it.** Such a formula's value is printed without its
   last line break, and the expression that does the trimming was not recognised as a field

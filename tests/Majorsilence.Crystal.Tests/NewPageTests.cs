@@ -540,6 +540,41 @@ public class NewPageTests
         });
     }
 
+    // A report footer set to New Page After ends its page where another footer prints below it:
+    // a listing's grand total ends the page, and the subreport in the next footer starts one.
+    // The last footer's, on by default, ends nothing, nor does one with only suppressed footers
+    // after it, or one before a footer that starts its own page.
+    [TestCase(true, false, false, 1)]
+    [TestCase(false, false, false, 0)]
+    [TestCase(true, true, false, 0)]
+    [TestCase(true, false, true, 0)]
+    public void AReportFootersNewPageAfter_BreaksTheTableBeforeTheNextFooter(bool after, bool nextSuppressed,
+        bool nextStartsPage, int breaks)
+    {
+        static List<ReportObject> Label(string text) =>
+            [new TextObject { Name = text, Text = text + " {Lines.Amount}", Bounds = new(0, 0, 1440, 240) }];
+        var report = new ReportDefinition
+        {
+            Fields = [new DatabaseField { Name = "Lines.Amount", ColumnName = "Amount", TableName = "Lines", DataType = "Float64" }],
+            Sections =
+            [
+                new Section { Type = SectionType.Details, HeightTwips = 240, Objects =
+                    [new FieldObject { Name = "Amount1", FieldName = "Amount", Bounds = new(0, 0, 1440, 240) }] },
+                new Section { Type = SectionType.ReportFooter, HeightTwips = 240, NewPageAfter = after, Objects = Label("Total") },
+                new Section { Type = SectionType.ReportFooter, HeightTwips = 240, NewPageAfter = true, NewPageBefore = nextStartsPage,
+                    Suppress = nextSuppressed, Objects = Label("Next") },
+            ]
+        };
+        var doc = XDocument.Parse(new RdlConverter().Convert(report));
+        var bands = doc.Descendants(Rdl + "Rectangle").Where(r => r.Element(Rdl + "PageBreakAtEnd") is not null).ToList();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(bands, Has.Count.EqualTo(breaks));
+            Assert.That(bands.All(b => b.Descendants(Rdl + "Value").Any(v => v.Value.Contains("Total"))));
+        });
+    }
+
     // Reset Page Number After on a statement's footer numbers each statement's pages from 1,
     // its total page count too, as Crystal prints "Page 1 of 1" on each one-page statement.
     // The reset goes on the group's break, the only place the engine starts numbering again.

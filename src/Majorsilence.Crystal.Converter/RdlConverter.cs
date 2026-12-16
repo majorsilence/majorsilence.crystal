@@ -4010,11 +4010,17 @@ public sealed class RdlConverter
         WriteBackgroundStyle(w, _bandBackColor);
         // A report footer that starts a new page, and a report header that ends one (a cover
         // page), break the table at the band's row; a group's breaks are on its Grouping. A
-        // report header's New Page Before and a report footer's New Page After are set by
-        // default and change nothing.
+        // report header's New Page Before and the last report footer's New Page After are set
+        // by default and change nothing; a footer with another to print below it ends the page:
+        // a listing's grand total ends its page, and the subreports in the footers after it
+        // start the next.
         if (section.Type == SectionType.ReportFooter && section.NewPageBefore && section.NewPageBeforeFormula is null)
             w.WriteElementString("PageBreakAtStart", RdlNs, "true");
-        if (section.Type == SectionType.ReportHeader && section.NewPageAfter && section.NewPageAfterFormula is null)
+        if (section.NewPageAfter && section.NewPageAfterFormula is null
+            && (section.Type == SectionType.ReportHeader || section.Type == SectionType.ReportFooter
+                && report.Sections.SkipWhile(s => !ReferenceEquals(s, section)).Skip(1)
+                    .FirstOrDefault(s => s.Type == SectionType.ReportFooter && !AlwaysSuppressed(s) && HasRenderableContent(s))
+                    is { NewPageBefore: false }))
             w.WriteElementString("PageBreakAtEnd", RdlNs, "true");
         if (KeepsBandTogether(section) || MovesToNextPageWhole(report, section))
             w.WriteElementString("KeepTogether", RdlNs, "true");
