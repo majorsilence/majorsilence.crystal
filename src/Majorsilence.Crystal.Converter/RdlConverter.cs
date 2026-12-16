@@ -6457,7 +6457,7 @@ public sealed class RdlConverter
                 }
                 // A character starts where the text before it ends, moved by its kerning with
                 // the character before it.
-                if (before + GdiKerning.Pixels(family, fmt.Bold, fmt.Italic, ppem, line[end - 1], line[end]) > boxPixels)
+                if (before + GdiKerning.MeasuredPixels(family, fmt.Bold, fmt.Italic, ppem, line[end - 1], line[end]) > boxPixels)
                 {
                     keep = end;
                     break;
@@ -6488,7 +6488,7 @@ public sealed class RdlConverter
                 return null;
             px += (int)Math.Round(units * ppem / 2048.0, MidpointRounding.AwayFromZero);
         }
-        return px + GdiKerning.Pixels(family, bold, italic, ppem, line);
+        return px + GdiKerning.MeasuredPixels(family, bold, italic, ppem, line);
     }
 
     // The line-break padding for a table cell holding obj, whose text the cell gives

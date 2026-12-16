@@ -54,7 +54,7 @@ internal static class GdiAdvances
     /// where Pixels is.
     /// </summary>
     internal static int? KernedPixels(string family, bool bold, bool italic, int ppem, string text) =>
-        Pixels(family, bold, italic, ppem, text) is int px ? px + GdiKerning.Pixels(family, bold, italic, ppem, text) : null;
+        Pixels(family, bold, italic, ppem, text) is int px ? px + GdiKerning.MeasuredPixels(family, bold, italic, ppem, text) : null;
 
     private static readonly Dictionary<string, string[][]> Rows = new(StringComparer.OrdinalIgnoreCase)
     {

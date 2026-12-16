@@ -52,7 +52,24 @@ public class GdiKerningTests
             Assert.That(GdiAdvances.Pixels("Arial", false, false, 11, "Total Amount"), Is.EqualTo(63));
             Assert.That(GdiAdvances.KernedPixels("Arial", false, false, 11, "Total Amount"), Is.EqualTo(61));
             Assert.That(GdiKerning.Units("Arial", false, false, "AVA"), Is.EqualTo(-304));
-            Assert.That(GdiKerning.Pixels("Courier New", false, false, 11, "AVA"), Is.Zero);
+            Assert.That(GdiKerning.MeasuredPixels("Courier New", false, false, 11, "AVA"), Is.Zero);
+        });
+    }
+
+    // GDI closes "Y." up by two pixels at 13 to the em and "y," by one, and "AV" by one: where
+    // Crystal measures a line, only the last is closed up.
+    [TestCase("Y.", false)]
+    [TestCase("y,", false)]
+    [TestCase("AV", true)]
+    public void KernedPixels_LeaveAPairWithAFullStopOrCommaOpen(string pair, bool closed)
+    {
+        int apart = GdiAdvances.Pixels("Arial", false, false, 13, pair)!.Value;
+        int gdi = GdiKerning.Pixels("Arial", false, false, 13, pair[0], pair[1]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(gdi, Is.Negative);
+            Assert.That(GdiAdvances.KernedPixels("Arial", false, false, 13, pair), Is.EqualTo(closed ? apart + gdi : apart));
         });
     }
 

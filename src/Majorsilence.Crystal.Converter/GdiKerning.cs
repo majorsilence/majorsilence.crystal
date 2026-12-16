@@ -27,14 +27,23 @@ internal static class GdiKerning
     internal static int Pixels(string family, bool bold, bool italic, int ppem, char first, char second) =>
         (int)Math.Round(Units(family, bold, italic, first, second) * ppem / 2048.0, MidpointRounding.AwayFromZero);
 
-    /// <summary>The kerning of every pair of neighbours in text, in whole pixels at ppem.</summary>
-    internal static int Pixels(string family, bool bold, bool italic, int ppem, string text)
+    /// <summary>
+    /// The amount Crystal closes the pair up by where it measures a line: GDI's, but nothing
+    /// next to a full stop or a comma. A letter's line with "Y." in it is 767 pixels wide with
+    /// that pair closed up by two, in a box 768 wide, and Crystal ends it a word earlier; a
+    /// line like it a pixel narrower, so 768 with the pair left open, it keeps whole.
+    /// </summary>
+    internal static int MeasuredPixels(string family, bool bold, bool italic, int ppem, char first, char second) =>
+        first is '.' or ',' || second is '.' or ',' ? 0 : Pixels(family, bold, italic, ppem, first, second);
+
+    /// <summary>MeasuredPixels of every pair of neighbours in text.</summary>
+    internal static int MeasuredPixels(string family, bool bold, bool italic, int ppem, string text)
     {
         if (Table(family, bold, italic) is not { Count: > 0 })
             return 0;
         int px = 0;
         for (int i = 1; i < text.Length; i++)
-            px += Pixels(family, bold, italic, ppem, text[i - 1], text[i]);
+            px += MeasuredPixels(family, bold, italic, ppem, text[i - 1], text[i]);
         return px;
     }
 

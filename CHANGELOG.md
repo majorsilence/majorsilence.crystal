@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A line with a word ending in "Y." or "y," breaks where Crystal breaks it.** Crystal closes
+  kerned pairs up when it measures a line, but not a pair with a full stop or a comma in it.
+  Those were closed up too, and a notice in capitals kept a word on a line that Crystal ends
+  before it, a pixel or two over the width.
+
 - **An address block typed loosely prints, as Crystal prints it.** A formula that assigns in
   an `if` at the end of a value
   (`a := {T.Name} + Chr(13) + if {T.Street} <> "" then a := a + {T.Street}`, the `;` before
