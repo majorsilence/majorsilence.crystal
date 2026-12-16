@@ -27,6 +27,10 @@ public class CrystalStatementsTests
         TestName = "A string padded by a While loop")]
     [TestCase("if {T.Qty} > 1 then (stringvar s := {T.Name}; while Length(s) < 6 do s := s + '*'; s) else 'none'",
         TestName = "A variable declared inside a branch and used only there")]
+    [TestCase("Local StringVar s := {T.Name} + if {T.Code} <> \"\" then s := s + {T.Code}; s",
+        TestName = "An if that assigns at the end of a value")]
+    [TestCase("Local StringVar s = \"\"; s := {T.Name}; s",
+        TestName = "A declaration compared with = where := was meant")]
     public void AStatementFormula_IsOneExpression(string formula)
     {
         string rdl = Rdl(formula);
@@ -50,6 +54,7 @@ public class CrystalStatementsTests
     [TestCase("if {T.Qty} > 1 then (stringvar s := {T.Name}; s := s + \"!\"); s", TestName = "Reads a variable declared only inside a branch")]
     [TestCase("Local StringVar Array a := Split({T.Name}, \" \"); a[1]", TestName = "An array")]
     [TestCase("stringvar s; if {T.Qty} > 1 then s := \"many\"", TestName = "Ends in an if with no else")]
+    [TestCase("Local StringVar s = \"\"", TestName = "Ends in a declaration compared with =")]
     public void AFormulaItCannotReduce_StaysEmpty(string formula)
     {
         Assert.That(Rdl(formula), Is.EqualTo("=\"\""));

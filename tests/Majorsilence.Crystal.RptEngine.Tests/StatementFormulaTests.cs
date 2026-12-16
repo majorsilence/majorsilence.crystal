@@ -74,12 +74,23 @@ public class StatementFormulaTests
         }
     }
 
+    // An address typed with "=" for ":=" in its declaration and with no ";" before its first
+    // "if": the runtime prints each such letter's name over its address lines, the "if"
+    // adding the value its branch assigns. The whole formula printed nothing before.
+    private const string RunOnAddress = """
+        Local StringVar address = "";
+        address := {T.Line1} + ChrW(13) + if {T.Line2} <> "" then address := address + {T.Line2} + ChrW(13);
+        if {T.City} <> "" then address := address + {T.City} + ChrW(13);
+        address := address + {T.Code};
+        """;
+
     // Two line breaks one after the other, a blank line between an address and a telephone
     // number: Crystal joins two characters as text.
     private const string BlankLine = """
         {T.Line1} + if {T.Line2} <> "" then Chr(10) + Chr(10) + {T.Line2} else ""
         """;
 
+    [TestCase(RunOnAddress, "1 Main St|Unit 4|Springfield|A1B 2C3", "2 Side Rd|Z9Z 9Z9")]
     [TestCase(BlankLine, "1 Main St||Unit 4", "2 Side Rd")]
     public async Task AnAddressBlock_PrintsEveryLine(string formula, string first, string second)
     {

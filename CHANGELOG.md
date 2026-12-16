@@ -7,6 +7,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **An address block typed loosely prints, as Crystal prints it.** A formula that assigns in
+  an `if` at the end of a value
+  (`a := {T.Name} + Chr(13) + if {T.Street} <> "" then a := a + {T.Street}`, the `;` before
+  the `if` left off), or that declares a variable with `=` where `:=` was meant, was given up
+  and printed nothing. In Crystal an assignment is an expression with the value it assigns,
+  and the first gives the name with the street below it; the second compares, and the
+  comparison is dropped.
+
 - **A formula that joins two line breaks prints, as Crystal prints it.** `Chr(10) + Chr(10)`
   is a blank line in Crystal. The engine's `Chr` gives a single character and its `+` adds
   two of those as numbers, which failed, so an enrollment form's name, address and telephone

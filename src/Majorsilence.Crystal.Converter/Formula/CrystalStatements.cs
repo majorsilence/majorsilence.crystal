@@ -114,8 +114,9 @@ internal static class CrystalStatements
     // ── Statements ───────────────────────────────────────────────────────────────────
 
     private abstract record Stmt;
-    private sealed record Declare(string Scope, string Type, string Name, List<Token>? Init) : Stmt;
-    private sealed record Assign(string Name, List<Token> Value) : Stmt;
+    private sealed record Declare(string Scope, string Type, string Name, List<Token>? Init, If? Tail = null) : Stmt;
+    // Tail is an "if" that assigns, ending the value after its last "+" or "&" (see ReadExpression).
+    private sealed record Assign(string Name, List<Token> Value, If? Tail = null) : Stmt;
     private sealed record If(List<Token> Condition, List<Stmt> Then, List<Stmt>? Else) : Stmt;
     private sealed record Expr(List<Token> Value) : Stmt;
     private sealed record EvaluationTime : Stmt;
@@ -140,7 +141,7 @@ internal static class CrystalStatements
                 {
                     // Declared again (Crystal allows it): same variable, same value.
                     if (d.Init is null) return existing.Value ?? (existing.Local ? Default(existing.Type) : null);
-                    string v2 = Substitute(d.Init, env);
+                    string v2 = Value(d.Init, d.Tail, env);
                     env[d.Name] = existing with { Value = v2 };
                     return v2;
                 }
@@ -152,14 +153,14 @@ internal static class CrystalStatements
                     : d.Type.Equals("StringVar", StringComparison.OrdinalIgnoreCase) ? _carriedStart?.Invoke(d.Name) : null;
                 env[d.Name] = new Variable(d.Type, local, start);
                 if (d.Init is null) return env[d.Name].Value;
-                string v = Substitute(d.Init, env);
+                string v = Value(d.Init, d.Tail, env);
                 env[d.Name] = env[d.Name] with { Value = v };
                 return v;
             }
             case Assign a:
             {
                 if (!env.TryGetValue(a.Name, out var variable)) throw new GiveUp();
-                string v = Substitute(a.Value, env);
+                string v = Value(a.Value, a.Tail, env);
                 env[a.Name] = variable with { Value = v };
                 return v;
             }
@@ -205,6 +206,21 @@ internal static class CrystalStatements
         }
         throw new GiveUp();
     }
+
+    // What is assigned: an expression, and the "if" it ends in where that assigns itself.
+    private static string Value(List<Token> value, If? tail, Dictionary<string, Variable> env)
+    {
+        string v = Substitute(value, env);
+        return tail is null ? v : $"{v} ({Run(WithElse(tail, env), env) ?? throw new GiveUp()})";
+    }
+
+    // An "if" used as a value whose test can fail with no else: Crystal then takes the type's
+    // default, here that of the variable its branch assigns.
+    private static If WithElse(If tail, Dictionary<string, Variable> env) =>
+        tail.Else is not null ? tail
+        : tail.Then is [.., Assign last] && env.TryGetValue(last.Name, out var variable) && Default(variable.Type) is string zero
+            ? tail with { Else = [new Expr([new Token(Kind.Str, zero)])] }
+            : throw new GiveUp();
 
     // An "if" that adds to a variable on one path and leaves it on the other, as the value
     // before it plus what is added on that path: "(p) + (if c then (x) else (""))". Written
@@ -391,12 +407,21 @@ internal static class CrystalStatements
                 if (Peek(p + 1) is not { Kind: Kind.Ident } nameToken) return null;
                 _pos += p + 2;
                 List<Token>? init = null;
+                If? tail = null;
                 if (Peek()?.Text == ":=")
                 {
                     _pos++;
-                    init = ReadExpression(stopAtElse);
+                    init = ReadExpression(stopAtElse, out tail);
                 }
-                return new Declare(scope, typeToken.Text, nameToken.Text, init);
+                // "Local StringVar a = "";" compares where ":=" was meant: the declaration
+                // stands, and the True or False it gives is dropped unless it is the last.
+                else if (Peek()?.Text == "=")
+                {
+                    _pos++;
+                    ReadExpression(stopAtElse);
+                    if (AtEnd) return null;
+                }
+                return new Declare(scope, typeToken.Text, nameToken.Text, init, tail);
             }
 
             if (IsWord(t, "If") && ConditionalStatement(stopAtElse) is Stmt conditional)
@@ -406,7 +431,8 @@ internal static class CrystalStatements
             if (t.Kind == Kind.Ident && Peek(1)?.Text == ":=")
             {
                 _pos += 2;
-                return new Assign(t.Text, ReadExpression(stopAtElse));
+                var value = ReadExpression(stopAtElse, out var tail);
+                return new Assign(t.Text, value, tail);
             }
 
             if (IsWord(t, "Select")) throw new GiveUp();
@@ -554,8 +580,18 @@ internal static class CrystalStatements
 
         // An expression: to the next ";" at its level, the block's closing bracket, or an
         // "else" belonging to an enclosing statement.
-        private List<Token> ReadExpression(bool stopAtElse)
+        private List<Token> ReadExpression(bool stopAtElse) =>
+            ReadExpression(stopAtElse, out var tail) is { } list && tail is null ? list : throw new GiveUp();
+
+        // The same, for a value that can end in an "if" that assigns, after a "+" or "&":
+        // "a := {T.Name} + Chr(13) + if {T.Street} <> "" then a := a + {T.Street};", where the
+        // ";" was left off before the "if". In Crystal an assignment is an expression with the
+        // value it assigns, so the "if" adds that: the runtime prints the name with the street
+        // below it. It is returned apart, as a statement (Assign.Tail), where the whole formula
+        // used to be given up and printed nothing.
+        private List<Token> ReadExpression(bool stopAtElse, out If? tail)
         {
+            tail = null;
             var list = new List<Token>();
             int depth = 0, pendingIfs = 0;
             while (!AtEnd)
@@ -564,7 +600,17 @@ internal static class CrystalStatements
                 if (depth == 0 && t.Text == ";") break;
                 if (t.Text is "(" or "[") depth++;
                 else if (t.Text is ")" or "]") { if (depth == 0) break; depth--; }
-                else if (depth == 0 && IsWord(t, "If")) pendingIfs++;
+                else if (depth == 0 && IsWord(t, "If"))
+                {
+                    int start = _pos;
+                    if (list is [.., { Text: "+" or "&" }] && ConditionalStatement(stopAtElse) is If assigning)
+                    {
+                        tail = assigning;
+                        return list;
+                    }
+                    _pos = start;
+                    pendingIfs++;
+                }
                 else if (depth == 0 && IsWord(t, "Else"))
                 {
                     if (pendingIfs == 0 && stopAtElse) break;
