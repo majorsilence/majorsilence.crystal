@@ -4791,6 +4791,22 @@ public sealed class RdlConverter
     }
 
     /// <summary>
+    /// The format of a number with no currency symbol, aligned left or centred: Crystal prints a
+    /// space before it, which shows only where the number is not set against its right edge.
+    /// Null for any other format, one with a currency symbol too (see FixedSymbolFormat). What a
+    /// negative number does is not known, so it keeps the format it has.
+    /// </summary>
+    private static string? PlainNumberFormat(ObjectFormat fmt)
+    {
+        if (fmt.HAlign is not (HorizontalAlignment.Left or HorizontalAlignment.Center)
+            || fmt.FormatString is not { } format) return null;
+        string[] parts = format.Split(';');
+        if (!parts[0].Contains('0') || parts[0].Any(c => c is not ('#' or '0' or ',' or '.'))) return null;
+        string negative = parts.Length > 1 ? string.Join(';', parts[1..]) : "-" + format;
+        return $"\" \"{parts[0]};{negative}";
+    }
+
+    /// <summary>
     /// A number's format as an expression giving the symbol its Currency Symbol formula
     /// returns, of the type its Currency Symbol Type formula returns, or null when neither
     /// translates. A type formula reading Next or Previous keeps the format's own type: the
@@ -5174,7 +5190,7 @@ public sealed class RdlConverter
             w.WriteElementString("TextDecoration", RdlNs, "Underline");
         if (fmt.FormatString is not null)
             w.WriteElementString("Format", RdlNs, DateOrderFormat(fmt) ?? CurrencySymbolFormat(fmt)
-                ?? OneSymbolPerPage(fmt, FixedSymbolFormat(fmt, valueExpr) ?? fmt.FormatString, section));
+                ?? PlainNumberFormat(fmt) ?? OneSymbolPerPage(fmt, FixedSymbolFormat(fmt, valueExpr) ?? fmt.FormatString, section));
         // A field Crystal interprets as HTML draws its tags as styles, as the engine does a
         // value whose format is html; written as plain text, a pay listing's "<b>Pay Period:</b>"
         // printed its tags.

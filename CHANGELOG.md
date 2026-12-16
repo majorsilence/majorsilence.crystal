@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A number with no currency symbol prints a space in from its box's edge when it is aligned
+  left, as in Crystal.** Crystal prints a space before such a number, and half of it shows
+  when the number is centred. The number was set against the edge.
+
 - **A box or upright line from a group's header to its footer runs down every record of the
   group, as Crystal draws it.** A list's frame or column rules were drawn once, in the header,
   at their height in the designer, so they stopped after a record or two or ran on past the
