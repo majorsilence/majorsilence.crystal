@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A formula named like a column a subreport is linked on prints its own value.** A formula
+  that shares a column's name keeps it and the column goes by another, except where a
+  subreport was linked on that name, where the column kept it and the formula printed the
+  bare column: an account check headed by the account's number and name printed the number
+  alone, and a letterhead the sender's name without its address. A link reads the column or the
+  formula it names, so the two are kept apart there too.
+
 - **Fields of one name print their own values, as Crystal prints them.** Crystal tells a
   formula, a running total and a column of one name apart by the marker, and two formulas by
   any character that differs ("Line Text" and "line_text"), but the RDL holds one field per

@@ -156,6 +156,25 @@ public class SharedFieldNameTests
         Assert.That(doc.Descendants(ns + "Parameter").First().Element(ns + "Value")!.Value, Is.EqualTo("=Fields!By_Kind_2.Value"));
     }
 
+    // "T.Kind" links the column and "@Kind" the formula of its name. The column kept the name
+    // wherever a subreport was linked on either, and the formula printed the column.
+    [TestCase("T.Kind", "=Fields!Kind_column.Value")]
+    [TestCase("@Kind", "=Fields!Kind.Value")]
+    public void ASubreportLinkedOnAColumnOrTheFormulaOfItsName_ReadsTheOneItNames(string link, string passed)
+    {
+        var sub = new SubreportObject { Name = "Sub1", SubreportName = "Sub1", Bounds = new(2880, 0, 2880, 240), Report = new ReportDefinition
+        {
+            Fields = [new ParameterField { Name = "Pm-" + link, DataType = "String" }],
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 240, Objects = [
+                new TextObject { Name = "T", Text = "Sub", Bounds = new(0, 0, 1440, 240) }] }],
+        } };
+        var doc = Convert(Report([Formula("Kind", "{T.Kind} + '!'", "String")], Place("@Kind", 0), sub));
+        var ns = doc.Root!.Name.Namespace;
+
+        Assert.That(Declared(doc)["Kind"], Does.Contain("Fields!Kind_column.Value"));
+        Assert.That(doc.Descendants(ns + "Parameter").First().Element(ns + "Value")!.Value, Is.EqualTo(passed));
+    }
+
     // A formula can be named "@Share" itself, and a reference then calls it "@@Share".
     [Test]
     public void AFormulaWhoseOwnNameStartsWithTheMarker_IsStillFound()

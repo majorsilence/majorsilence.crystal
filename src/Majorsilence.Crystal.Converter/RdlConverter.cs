@@ -6777,6 +6777,26 @@ public sealed class RdlConverter
     private static List<(string ChildParam, string ParentExpr)> SubreportParameterBindings(
         SubreportObject sub, ReportDefinition parent)
     {
+        // The parent's column or formula of a name: "@Name" its formula and anything else its
+        // column, where it has both.
+        (string Field, string? Type)? NamedField(string source)
+        {
+            string name = BareLinkName(source);
+            (string, string?)? formula = parent.Fields.OfType<FormulaField>().FirstOrDefault(f =>
+                string.Equals(f.Name.TrimStart('@'), name, StringComparison.OrdinalIgnoreCase)) is { } fo
+                    ? (FieldKey(fo), fo.ResultType) : null;
+            (string, string?)? column = parent.Fields.OfType<DatabaseField>().FirstOrDefault(f =>
+                string.Equals(f.ColumnName, name, StringComparison.OrdinalIgnoreCase)) is { } db
+                    ? (ColumnRead(name, name), db.DataType) : null;
+            return source.StartsWith('@') ? formula ?? column : column ?? formula;
+        }
+        // "Table.Column" → "Column", and a formula's or parameter's name without its marker.
+        static string BareLinkName(string source)
+        {
+            int dot = source.IndexOf('.');
+            return (dot >= 0 ? source[(dot + 1)..] : source).Trim('@', '?', '$', '[', ']');
+        }
+
         var bindings = new List<(string ChildParam, string ParentExpr)>();
         foreach (var childParam in sub.Report!.Fields.OfType<ParameterField>())
         {
@@ -6791,10 +6811,7 @@ public sealed class RdlConverter
             string source = linked ? childParam.Name[3..] : childParam.Name;
             if (sub.Links.TryGetValue(childParam.Name, out var parentField))
                 (linked, source) = (true, parentField);
-            string candidate = source;
-            int dot = candidate.IndexOf('.');
-            if (dot >= 0) candidate = candidate[(dot + 1)..];      // "Table.Column" → "Column"
-            candidate = candidate.Trim('@', '?', '$', '[', ']');
+            string candidate = BareLinkName(source);
 
             string? expr = null;
             if ((!linked || source.StartsWith('?'))
@@ -6802,13 +6819,7 @@ public sealed class RdlConverter
                     string.Equals(p.Name, linked ? source[1..] : source, StringComparison.OrdinalIgnoreCase))
                 is { } sameParam)
                 expr = $"=Parameters!{SanitizeName(FormulaTranspiler.StripSapParamWrapper(sameParam.Name))}.Value";
-            else if ((parent.Fields.OfType<FormulaField>().FirstOrDefault(f =>
-                    string.Equals(f.Name.TrimStart('@'), candidate, StringComparison.OrdinalIgnoreCase)) is { } formula
-                    ? (Found: true, Type: formula.ResultType, Field: FieldKey(formula))
-                    : parent.Fields.OfType<DatabaseField>().FirstOrDefault(f =>
-                        string.Equals(f.ColumnName, candidate, StringComparison.OrdinalIgnoreCase)) is { } column
-                        ? (Found: true, Type: column.DataType, Field: candidate)
-                        : (Found: false, Type: null, Field: candidate)) is { Found: true } match
+            else if (NamedField(source) is { } match
                 // Matched by name alone, a column or formula feeds the parameter only where it
                 // could: a string, or a value of the parameter's own kind. A stored procedure's
                 // Boolean @Invoice is not the parent's Invoice column of invoice numbers.
@@ -9107,11 +9118,11 @@ public sealed class RdlConverter
     /// Region that heads each group with its formula region, "Region: " + the column, prints
     /// the label and the region, where the column won and printed the region alone. So a
     /// placed or summarised column, one in a text object, and a group, sort or running total
-    /// on it read the column's new name (ColumnRead), and a "@" reference the formula's.
-    /// Left to the column, as before, where a subreport is linked on it, a database picture
-    /// shows it, or a chart or cross-tab might read it, which read it by its own name. A
-    /// formula that is just the column itself ("{Header.Status}" named Status) is left to the
-    /// column, which is the same value.
+    /// on it read the column's new name (ColumnRead), and a "@" reference the formula's. So
+    /// does a subreport's link. Left to the column, as before, where a database picture shows
+    /// it, or a chart or cross-tab might read it, which read it by its own name. A formula
+    /// that is just the column itself ("{Header.Status}" named Status) is left to the column,
+    /// which is the same value.
     /// </summary>
     private static Dictionary<string, string> ShadowedColumns(ReportDefinition report)
     {
@@ -9136,14 +9147,7 @@ public sealed class RdlConverter
         foreach (var o in objects)
         {
             if (o is ImageObject { Source: ImageSourceKind.Database } image && !IsOtherKind(image.FieldName))
-            {
                 readDirectly.Add(LastPart(image.FieldName));
-            }
-            else if (o is SubreportObject { Report: not null } sub)
-            {
-                foreach (var p in sub.Report.Fields.OfType<ParameterField>())
-                    readDirectly.Add(LastPart(p.Name.StartsWith("Pm-", StringComparison.OrdinalIgnoreCase) ? p.Name[3..] : p.Name));
-            }
         }
 
         foreach (var f in report.Fields.OfType<FormulaField>())
