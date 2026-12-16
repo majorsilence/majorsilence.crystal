@@ -521,15 +521,19 @@ public class VisualRegressionTests
     ///
     /// Then 27.0.0-alpha.15 and a chart's plot area where its template puts it:
     /// **Canada-CrossTab 51.3 -> 57.1%**; the rest unchanged.
+    ///
+    /// Then a box's lines drawn inside its bounds, where they lay across them:
+    /// **Top5USAsubCanada's second page 87.5 -> 97.1% and its first 42.7 -> 50.2%**; the rest
+    /// within the tolerance.
     /// </summary>
     private static readonly Dictionary<string, double> InkAgreementBaseline = new()
     {
         ["benbrahim777__CustomerList/1"] = 99.6,
         ["benbrahim777__SalesByCustomer-Grouped/1"] = 99.6,
-        ["benbrahim777__Top5USAsubCanada/1"] = 42.7,
+        ["benbrahim777__Top5USAsubCanada/1"] = 50.2,
         ["benbrahim777__Canada-CrossTab/1"] = 57.1,
         ["benbrahim777__Top5USA-piechart/1"] = 53.9,
-        ["benbrahim777__Top5USAsubCanada/2"] = 87.5,
+        ["benbrahim777__Top5USAsubCanada/2"] = 97.1,
         ["benbrahim777__Country-Region-Sort/1"] = 99.5,
         ["boyum__SampleReport/1"] = 99.2,
         ["benbrahim777__ProductPriceList/1"] = 98.7,

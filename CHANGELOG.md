@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A box's lines are drawn inside its bounds, and a line down the page to the right of its
+  place, as Crystal draws them.** Crystal's line has its outer edge on the box's bounds, and
+  an upright line its left edge at its Left, where the engine centres a line on the edge it is
+  given: every side of a box with a 1pt line stood half a point outside Crystal's, and the
+  fill of a rounded box with it. The item is now written half the line's width in, as a line
+  across the page already was. A box with a fill and no line still fills its bounds.
+
 - **A chart by one table's column charts that table's where another has one of its name.**
   A listing grouped by one table's branch drew its two charts by the other's. A chart's
   levels and its value now read the table the chart names, or that of the group it charts.

@@ -1546,8 +1546,8 @@ public class ConverterTests
         var ns = doc.Root!.Name.Namespace;
         var pieces = doc.Descendants(ns + "Rectangle").Where(r => (string?)r.Attribute("Name") == "Frame").ToList();
 
-        Assert.That(pieces.Select(p => (string?)p.Element(ns + "Height")), Is.EqualTo(new[] { "35pt", "70pt" }),
-            "the second header's 700 twips below the box's top, and the third's down to where it ends");
+        Assert.That(pieces.Select(p => (string?)p.Element(ns + "Height")), Is.EqualTo(new[] { "34.5pt", "69.5pt" }),
+            "the second header's 700 twips below the box's top, and the third's down to where it ends, each less half its one line");
     }
 
     // A text object with no text still draws its border: a payroll report's rule under every

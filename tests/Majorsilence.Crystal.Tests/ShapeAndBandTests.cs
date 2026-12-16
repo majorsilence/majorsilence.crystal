@@ -636,12 +636,13 @@ public class ShapeAndBandTests
         Assert.That(Top("Text3"), Is.EqualTo("87.5pt"));
         Assert.That(Top("Chart1"), Is.EqualTo("126.5pt"), "a chart takes its header's offset too");
 
-        // 310 twips of the first header, all 540 of the second, 72 of the third; the page
-        // footer's own box, filled the same, comes after them.
+        // 310 twips of the first header, all 540 of the second, 72 of the third, the first and
+        // last less half the frame's line; the page footer's own box, filled the same, comes
+        // after them.
         var pieces = doc.Descendants(Rdl + "Rectangle")
             .Where(r => (string?)r.Element(Rdl + "Style")?.Element(Rdl + "BackgroundColor") == "#EEEEEE")
             .Select(r => (string?)r.Element(Rdl + "Height")).Take(3).ToList();
-        Assert.That(pieces, Is.EqualTo(new[] { "15.5pt", "27pt", "3.6pt" }));
+        Assert.That(pieces, Is.EqualTo(new[] { "15pt", "27pt", "3.1pt" }));
     }
 
     [Test]

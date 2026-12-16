@@ -6483,16 +6483,17 @@ public sealed class RdlConverter
     // The width WriteShapeBorder gives a line or box: the one recorded, at least a quarter
     // point, or the engine's own 1pt where the object records nothing of its border.
     private static int LineWidthTwips(ObjectFormat fmt) =>
+        DescribesBorder(fmt) ? Math.Max(5, fmt.BorderWidthTwips) : 20;
+
+    // Whether a line or box records anything of its border; one that does not is drawn solid.
+    private static bool DescribesBorder(ObjectFormat fmt) =>
         fmt.BorderLeft != 0 || fmt.BorderRight != 0 || fmt.BorderTop != 0 || fmt.BorderBottom != 0
-        || fmt.BackColor is not null || fmt.BorderWidthTwips != 0
-            ? Math.Max(5, fmt.BorderWidthTwips)
-            : 20;
+        || fmt.BackColor is not null || fmt.BorderWidthTwips != 0;
 
     private static void WriteShapeBorder(XmlWriter w, ObjectFormat fmt, byte styleCode,
         bool openTop = false, bool openBottom = false)
     {
-        bool described = fmt.BorderLeft != 0 || fmt.BorderRight != 0 || fmt.BorderTop != 0 || fmt.BorderBottom != 0
-            || fmt.BackColor is not null || fmt.BorderWidthTwips != 0;
+        bool described = DescribesBorder(fmt);
         w.WriteStartElement("BorderStyle", RdlNs);
         w.WriteElementString("Default", RdlNs, !described ? "Solid" : styleCode == 0 ? "None" : RdlBorderStyle(styleCode));
         // A piece of a box drawn across sections has no edge where it meets the next piece.
@@ -8872,7 +8873,7 @@ public sealed class RdlConverter
                 flat = flat with { Top = sectionBottom };
             // Crystal draws a line across the page with its top edge at the line's place and its
             // width below; the engine centres a line on its place. So it is set half its width
-            // down.
+            // down. One down the page has its left edge at its place, and is set as much across.
             if (flat.Height == 0 && flat.Width > 0)
             {
                 double top = (flat.Top + topOffsetTwips) / 20.0 + LineWidthTwips(shape.Format) / 40.0;
@@ -8884,7 +8885,7 @@ public sealed class RdlConverter
                     w.WriteElementString("ZIndex", RdlNs, "-1");
             }
             else
-                WriteObjectPosition(w, flat, leftOffsetTwips, topOffsetTwips);
+                WriteObjectPosition(w, flat with { Left = flat.Left + LineWidthTwips(shape.Format) / 2 }, leftOffsetTwips, topOffsetTwips);
             WriteItemVisibility(w, hiddenExpr);
             w.WriteStartElement("Style", RdlNs);
             WriteShapeBorder(w, shape.Format, shape.Format.BorderTop);
@@ -8895,7 +8896,14 @@ public sealed class RdlConverter
 
         w.WriteStartElement("Rectangle", RdlNs);
         w.WriteAttributeString("Name", SanitizeName(shape.Name.Length > 0 ? shape.Name : $"box_{++_textboxCounter}"));
-        WriteObjectPosition(w, bounds, leftOffsetTwips, topOffsetTwips, _boxesBeneath ? BoxZIndex : null);
+        // Crystal draws a box's lines inside its bounds, their outer edges on them, where the
+        // engine centres a border on its item's edge: the Rectangle is drawn in by half a line
+        // on every side. A piece's open side has no line and stays where it meets the next.
+        int half = !DescribesBorder(shape.Format) || shape.Format.BorderTop != 0 ? LineWidthTwips(shape.Format) / 2 : 0;
+        half = Math.Max(0, Math.Min(half, Math.Min(bounds.Width, bounds.Height) / 2 - 1));
+        int topHalf = openTop ? 0 : half, bottomHalf = openBottom ? 0 : half;
+        WriteObjectPosition(w, new ObjectBounds(bounds.Left + half, bounds.Top + topHalf, bounds.Width - 2 * half,
+            bounds.Height - topHalf - bottomHalf), leftOffsetTwips, topOffsetTwips, _boxesBeneath ? BoxZIndex : null);
         WriteItemVisibility(w, hiddenExpr);
         w.WriteStartElement("Style", RdlNs);
         if (shape.Format.BackColor is { } fill)
