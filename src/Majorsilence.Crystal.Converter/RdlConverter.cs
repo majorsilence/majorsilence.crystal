@@ -4794,6 +4794,23 @@ public sealed class RdlConverter
     }
 
     /// <summary>
+    /// The format of a time on a 12-hour clock without a leading zero, as an expression that
+    /// prints a space before an hour of one digit: Crystal sets " 3:00:00PM" and "10:00:00AM"
+    /// so that their minutes line up. It shows only where the time is not set against its right
+    /// edge. Null for any other format, and for a value that is not an expression.
+    /// </summary>
+    private static string? ClockFormat(ObjectFormat fmt, string? valueExpr)
+    {
+        if (fmt.HAlign is HorizontalAlignment.Default or HorizontalAlignment.Right
+            || fmt.FormatString is not { } format || ComparableValue(valueExpr) is not { } value) return null;
+        // The hour is an h on its own, outside quoted text.
+        var hour = System.Text.RegularExpressions.Regex.Match(format, "^(?:'[^']*'|[^'h])*(?=h(?!h))");
+        if (!hour.Success) return null;
+        static string Literal(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
+        return $"={Literal(hour.Value)} & IIf(Format({value}, \"hh\") < \"10\", \" \", \"\") & {Literal(format[hour.Length..])}";
+    }
+
+    /// <summary>
     /// The format of a number with no currency symbol, aligned left or centred: Crystal prints a
     /// space before it, which shows only where the number is not set against its right edge.
     /// Null for any other format, one with a currency symbol too (see FixedSymbolFormat). What a
@@ -5193,7 +5210,8 @@ public sealed class RdlConverter
             w.WriteElementString("TextDecoration", RdlNs, "Underline");
         if (fmt.FormatString is not null)
             w.WriteElementString("Format", RdlNs, DateOrderFormat(fmt) ?? CurrencySymbolFormat(fmt)
-                ?? PlainNumberFormat(fmt) ?? OneSymbolPerPage(fmt, FixedSymbolFormat(fmt, valueExpr) ?? fmt.FormatString, section));
+                ?? PlainNumberFormat(fmt) ?? ClockFormat(fmt, valueExpr)
+                ?? OneSymbolPerPage(fmt, FixedSymbolFormat(fmt, valueExpr) ?? fmt.FormatString, section));
         // A field Crystal interprets as HTML draws its tags as styles, as the engine does a
         // value whose format is html; written as plain text, a pay listing's "<b>Pay Period:</b>"
         // printed its tags.

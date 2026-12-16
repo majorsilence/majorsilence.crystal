@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A time prints a space before an hour of one digit, as Crystal prints it**: " 3:00:00PM"
+  under "10:00:00AM", so that the minutes line up. It shows where the time is aligned left or
+  centred, and is for the 12-hour clock without a leading zero, the machine's clock included.
+
 - **A subreport's border is outside its bounds, as in Crystal.** Crystal draws it where it
   draws a field's, its outer edge 2pt out; it was drawn on the bounds. What the subreport
   prints stays where it was.
