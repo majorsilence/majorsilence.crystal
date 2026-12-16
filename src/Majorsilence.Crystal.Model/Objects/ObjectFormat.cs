@@ -128,6 +128,13 @@ public sealed record ObjectFormat
     public int CurrencySymbolType { get; init; }
 
     /// <summary>
+    /// The width in twips of the box of a number whose symbol is fixed
+    /// (<see cref="CurrencySymbolType"/> 1), which Crystal fills with spaces between the
+    /// symbol and the number. Zero for any other field.
+    /// </summary>
+    public int FixedSymbolBoxTwips { get; init; }
+
+    /// <summary>
     /// The number's format for each symbol type, indexed as <see cref="CurrencySymbolType"/>,
     /// with <see cref="CurrencySymbolStandIn"/> where the symbol goes when
     /// <see cref="CurrencySymbolFormula"/> gives it. Null when the field has neither formula.

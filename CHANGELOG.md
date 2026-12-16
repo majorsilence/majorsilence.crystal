@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A fixed currency symbol prints near the left of its box, as Crystal prints it.** Crystal
+  prints such a number as its symbol, as many spaces as the box has room for, and the number,
+  so the symbols of a column line up apart from their numbers; the converter printed it
+  against the number, as a floating one. The spaces are counted in the widths the printer's
+  text is measured in. A symbol or symbol type given by a formula, and a symbol after its
+  number, print as before.
+
 - **A box's lines are drawn inside its bounds, and a line down the page to the right of its
   place, as Crystal draws them.** Crystal's line has its outer edge on the box's bounds, and
   an upright line its left edge at its Left, where the engine centres a line on the edge it is

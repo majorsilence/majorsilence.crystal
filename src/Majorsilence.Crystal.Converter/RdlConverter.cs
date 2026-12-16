@@ -4811,6 +4811,66 @@ public sealed class RdlConverter
         return "=" + choice;
     }
 
+    /// <summary>
+    /// A number's format as an expression that sets a fixed currency symbol apart from it, or
+    /// null for a format with no fixed symbol or whose widths are not known. Crystal prints a
+    /// fixed symbol, the spaces that fill the box and the number as one text, so the symbol
+    /// stands near the box's left edge, a little over an eighth of an inch in for Arial 8, and
+    /// moves by less than a space with the number beside it. In Crystal's renders of about 70
+    /// reports it is as many whole spaces as fit, measured in the widths Crystal breaks lines
+    /// by (LinePixels) in the box less a point, and one at the least; a format with a bracketed
+    /// negative leaves room for both brackets, for a positive number too.
+    /// </summary>
+    private string? FixedSymbolFormat(ObjectFormat fmt, string? valueExpr)
+    {
+        if (fmt.FixedSymbolBoxTwips <= 0 || fmt.FontSize is not double size || fmt.FontName is not { } family
+            || valueExpr is not ['=', .. var value] || fmt.FormatString is not { } format)
+            return null;
+        // The number as the positive section writes it, between the symbol and any room after it.
+        var parts = System.Text.RegularExpressions.Regex.Match(format, "^(?<symbol>\"[^\"]+\")(?<number>[#,0]+(?<decimals>\\.0+)?)(\"\u00A0\")?(;|$)");
+        if (!parts.Success)
+            return null;
+        string symbol = parts.Groups["symbol"].Value, number = parts.Groups["number"].Value;
+        int decimals = parts.Groups["decimals"].Length;
+        bool grouped = number.Contains(',');
+        int ppem = (int)Math.Round(size * _measureDpi / 72, MidpointRounding.AwayFromZero);
+        int? Width(string text) => LinePixels(family, fmt.Bold, fmt.Italic, ppem, _measureDpi, text);
+        if (Width(" ") is not int space || Width("0") is not int digit || Width(",") is not int comma
+            || Width(symbol.Trim('"') + (decimals > 0 ? "." : "")) is not int fixedPart || Width("()") is not int brackets
+            || Width("-") is not int minus)
+            return null;
+
+        // The spaces for each length the number's whole part can print at, its separators with it.
+        string Spaces(int sign)
+        {
+            double room = Math.Round(fmt.FixedSymbolBoxTwips * _measureDpi / 1440.0) - _measureDpi / 72.0
+                - fixedPart - sign - Math.Max(0, decimals - 1) * digit;
+            var counts = new List<int>();
+            for (int length = 1; counts.Count == 0 || counts[^1] > 1; length++)
+            {
+                int commas = grouped ? length / 4 : 0;
+                counts.Add(Math.Max(1, (int)Math.Floor((room - (length - commas) * digit - commas * comma) / space)));
+            }
+            string printed = $"Len(Format(Abs({value}), \"{number}\")) - {decimals}";
+            return counts.Count == 1 ? "\" \""
+                : $"Space(Choose(Math.Max(1, Math.Min({counts.Count}, {printed})), {string.Join(", ", counts)}))";
+        }
+        bool bracketed = format.Contains('(');
+        string[] sections = format.Split(';');
+        for (int i = 0; i < sections.Length; i++)
+        {
+            string section = "\"" + sections[i].Replace("\"", "\"\"") + "\"";
+            int at = section.IndexOf(symbol.Replace("\"", "\"\""), StringComparison.Ordinal);
+            if (at >= 0)
+            {
+                int end = at + symbol.Replace("\"", "\"\"").Length - 2;
+                section = section[..end] + "\" & " + Spaces(bracketed ? brackets : i == 1 ? minus : 0) + " & \"" + section[end..];
+            }
+            sections[i] = section;
+        }
+        return "=" + string.Join(" & \";\" & ", sections);
+    }
+
     // boxHeightTwips is the object's own height inside any padding, where it is known.
     // cellRoomBelow says inset.Bottom is the room a plain table cell has below its object.
     // borderOnlyWithValue: the object is a field, which Crystal draws no border around where
@@ -5061,7 +5121,8 @@ public sealed class RdlConverter
         if (fmt.Underline)
             w.WriteElementString("TextDecoration", RdlNs, "Underline");
         if (fmt.FormatString is not null)
-            w.WriteElementString("Format", RdlNs, DateOrderFormat(fmt) ?? CurrencySymbolFormat(fmt) ?? fmt.FormatString);
+            w.WriteElementString("Format", RdlNs, DateOrderFormat(fmt) ?? CurrencySymbolFormat(fmt)
+                ?? FixedSymbolFormat(fmt, valueExpr) ?? fmt.FormatString);
         // A field Crystal interprets as HTML draws its tags as styles, as the engine does a
         // value whose format is html; written as plain text, a pay listing's "<b>Pay Period:</b>"
         // printed its tags.

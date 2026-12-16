@@ -2603,6 +2603,7 @@ public sealed partial class RptParser
                 DateFormatsByOrder = dateFormatsByOrder,
                 FormatsBySymbolType = formatsBySymbolType,
                 CurrencySymbolType = numericFormat?.Symbol ?? 0,
+                FixedSymbolBoxTwips = numberFormat is not null && numericFormat?.Symbol == 1 ? bounds.Width : 0,
             };
 
         var field = new Model.Objects.FieldObject
