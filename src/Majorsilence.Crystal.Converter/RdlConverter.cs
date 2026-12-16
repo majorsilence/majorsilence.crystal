@@ -5345,7 +5345,8 @@ public sealed class RdlConverter
     /// from carries bg=FFFFFFFF), so a single rectangle behind a transparent box would show
     /// through the interior and fill it black instead of edging it.
     /// </summary>
-    private void WriteDropShadow(XmlWriter w, ObjectBounds bounds, string? hiddenExpr, int leftOffsetTwips)
+    private void WriteDropShadow(XmlWriter w, ObjectBounds bounds, string? hiddenExpr, int leftOffsetTwips,
+        int topOffsetTwips)
     {
         const int d = DropShadowOffsetTwips;
         if (bounds.Width <= 0 || bounds.Height <= 0) return;
@@ -5357,19 +5358,44 @@ public sealed class RdlConverter
             bounds.Width + 2 * f, bounds.Height + 2 * f);
 
         WriteShadowStrip(w, new ObjectBounds(b.Left + d, b.Top + b.Height, b.Width, d),
-            hiddenExpr, leftOffsetTwips);
+            hiddenExpr, leftOffsetTwips, topOffsetTwips);
         WriteShadowStrip(w, new ObjectBounds(b.Left + b.Width, b.Top + d, d, b.Height),
-            hiddenExpr, leftOffsetTwips);
+            hiddenExpr, leftOffsetTwips, topOffsetTwips);
     }
 
-    private void WriteShadowStrip(XmlWriter w, ObjectBounds b, string? hiddenExpr, int leftOffsetTwips)
+    // A box's shadow is the box moved 60 twips right and down, in the colour of its line: a
+    // blue-framed title panel casts a blue shadow. A box is drawn inside its bounds
+    // (WriteShape), so the shadow starts at them. A piece of a box drawn across sections
+    // casts the part beside it, and the last piece the part below.
+    private const int BoxShadowOffsetTwips = 60;
+
+    private void WriteBoxShadow(XmlWriter w, ObjectFormat fmt, ObjectBounds b, string? hiddenExpr,
+        int leftOffsetTwips, int topOffsetTwips, bool openTop = false, bool openBottom = false)
+    {
+        const int d = BoxShadowOffsetTwips;
+        if (b.Width <= 0 || b.Height <= 0) return;
+
+        string color = fmt.BorderColor ?? "#000000";
+        string? zIndex = _boxesBeneath ? BoxZIndex : null;
+        int top = openTop ? b.Top : b.Top + d;
+        int bottom = b.Top + b.Height;
+        if (bottom > top)
+            WriteShadowStrip(w, new ObjectBounds(b.Left + b.Width, top, d, bottom - top),
+                hiddenExpr, leftOffsetTwips, topOffsetTwips, color, zIndex);
+        if (!openBottom)
+            WriteShadowStrip(w, new ObjectBounds(b.Left + d, bottom, b.Width, d),
+                hiddenExpr, leftOffsetTwips, topOffsetTwips, color, zIndex);
+    }
+
+    private void WriteShadowStrip(XmlWriter w, ObjectBounds b, string? hiddenExpr, int leftOffsetTwips,
+        int topOffsetTwips = 0, string color = "#000000", string? zIndex = null)
     {
         w.WriteStartElement("Rectangle", RdlNs);
         w.WriteAttributeString("Name", $"shadow_{++_textboxCounter}");
-        WriteObjectPosition(w, b, leftOffsetTwips);
+        WriteObjectPosition(w, b, leftOffsetTwips, topOffsetTwips, zIndex);
         WriteItemVisibility(w, hiddenExpr);
         w.WriteStartElement("Style", RdlNs);
-        w.WriteElementString("BackgroundColor", RdlNs, "#000000");
+        w.WriteElementString("BackgroundColor", RdlNs, color);
         w.WriteEndElement(); // Style
         w.WriteEndElement(); // Rectangle
     }
@@ -5451,8 +5477,12 @@ public sealed class RdlConverter
 
         if (_shapePieces.TryGetValue(section, out var pieces))
             foreach (var (shape, bounds, openTop, openBottom) in pieces)
-                WriteShape(w, shape, bounds, shape.SuppressOverride is { } suppressed ? (suppressed ? "true" : "false") : hiddenExpr,
-                    leftOffsetTwips, topOffsetTwips, openTop, openBottom);
+            {
+                string? pieceHidden = shape.SuppressOverride is { } suppressed ? (suppressed ? "true" : "false") : hiddenExpr;
+                if (shape is BoxObject && shape.Format?.DropShadow == true)
+                    WriteBoxShadow(w, shape.Format, bounds, pieceHidden, leftOffsetTwips, topOffsetTwips, openTop, openBottom);
+                WriteShape(w, shape, bounds, pieceHidden, leftOffsetTwips, topOffsetTwips, openTop, openBottom);
+            }
 
         foreach (var obj in section.Objects.SelectMany(LinesByFont))
         {
@@ -5507,7 +5537,12 @@ public sealed class RdlConverter
             // transparent box would show through its interior and paint the whole thing
             // black. See WriteDropShadow.
             if (obj.Format?.DropShadow == true)
-                WriteDropShadow(w, obj.Bounds, itemHidden, leftOffsetTwips);
+            {
+                if (obj is BoxObject)
+                    WriteBoxShadow(w, obj.Format, obj.Bounds, itemHidden, leftOffsetTwips, topOffsetTwips);
+                else
+                    WriteDropShadow(w, obj.Bounds, itemHidden, leftOffsetTwips, topOffsetTwips);
+            }
 
             switch (obj)
             {

@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A box's drop shadow is in its line's colour, and a box drawn across sections has one, as
+  in Crystal.** The shadow is the box moved 60 twips right and down. It was drawn black, from
+  a frame set outside the box's bounds, as a framed field's is, and a box that crosses several
+  sections had none. A framed label's shadow in the second section of a page header or footer
+  was drawn as if in the first; it stays with the label.
+
 - **A letter's paragraph at the left keeps its ragged edge among justified ones, as Crystal
   prints it.** Each paragraph of a text object has its own alignment. One at the left in a
   justified box was spread to both edges with the rest, and a justified one under a heading
