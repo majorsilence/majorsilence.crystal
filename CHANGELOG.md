@@ -7,6 +7,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Fields of one name print their own values, as Crystal prints them.** Crystal tells a
+  formula, a running total and a column of one name apart by the marker, and two formulas by
+  any character that differs ("Line Text" and "line_text"), but the RDL holds one field per
+  name. The running total took a formula's name, so a summary whose formula adds interest to
+  the running total of its name printed the total without it; a column took a running
+  total's, so the total printed the record's own value; and the second of two formulas
+  printed the first. Each now has a field of its own, and everything that names it reads
+  that one. The RDL of a report without such names is unchanged.
+
 - **A report whose printer settings ask for 300 or 1200 dpi sets its lines at that
   resolution, as Crystal does.** Crystal takes the pitch of a printer-bound report's lines,
   and a text object's first baseline, from the font's metrics in the printer's pixels, so

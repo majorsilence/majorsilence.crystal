@@ -369,16 +369,16 @@ public static class FormulaTranspiler
 
         // {@FormulaName} / {#RunningTotalName} — references to another formula or
         // running-total field; both map to DataSet fields with the marker stripped
-        formula = Regex.Replace(formula, @"\{[@#]([^}]+)\}",
-            m => $"Fields!{SanitizeIdentifier(m.Groups[1].Value)}.Value");
+        formula = Regex.Replace(formula, @"\{([@#])([^}]+)\}",
+            m => $"Fields!{MarkedFieldName(m.Groups[1].Value[0], m.Groups[2].Value)}.Value");
 
         // Bare @FormulaName / #RunningTotalName (without braces) → same DataSet-field
         // mapping. Excludes anything already preceded by "!" so a just-substituted
         // "Fields!X.Value" or "Parameters!X.Value" above never gets re-matched.
         formula = Regex.Replace(formula, @"(?<![A-Za-z0-9_!])@([A-Za-z_][A-Za-z0-9_]*)",
-            m => $"Fields!{SanitizeIdentifier(m.Groups[1].Value)}.Value");
+            m => $"Fields!{MarkedFieldName('@', m.Groups[1].Value)}.Value");
         formula = Regex.Replace(formula, @"(?<![A-Za-z0-9_!])#([A-Za-z_][A-Za-z0-9_]*)",
-            m => $"Fields!{SanitizeIdentifier(m.Groups[1].Value)}.Value");
+            m => $"Fields!{MarkedFieldName('#', m.Groups[1].Value)}.Value");
 
         // Bare Table.Column (without braces) → Fields!Column.Value, same rule the braced
         // {Table.Column} form above uses (the table half is discarded — Column names are
@@ -717,6 +717,22 @@ public static class FormulaTranspiler
         string name = SanitizeIdentifier(column);
         return ColumnFieldNames is not null && ColumnFieldNames.TryGetValue(name, out var renamed) ? renamed : name;
     }
+
+    /// <summary>
+    /// The formulas and running totals whose DataSet field has another name than their own,
+    /// because an earlier field has that one (see RdlConverter.SharedNames), keyed as a formula
+    /// names them, "@Formula" or "#Running Total"; set for the length of one conversion, null
+    /// outside one.
+    /// </summary>
+    [ThreadStatic] internal static Dictionary<string, string>? MarkedFieldNames;
+
+    /// <summary>
+    /// The DataSet field of the formula ('@') or running total ('#') of the name given.
+    /// </summary>
+    internal static string MarkedFieldName(char marker, string name) =>
+        MarkedFieldNames is not null && MarkedFieldNames.TryGetValue(marker + name, out var own)
+            ? own
+            : SanitizeIdentifier(name);
 
     internal static string SanitizeIdentifier(string name)
     {

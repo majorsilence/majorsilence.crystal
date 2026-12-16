@@ -234,6 +234,8 @@ public sealed class RdlConverter
         _formulaExpressions.Clear();
         _footerFormulaExpressions.Clear();
         _recordPositionFields.Clear();
+        var outerMarkedNames = FormulaTranspiler.MarkedFieldNames;
+        FormulaTranspiler.MarkedFieldNames = SharedNames(report) is { Count: > 0 } shared ? shared : null;
         _shadowedColumns = ShadowedColumns(report);
         var outerGroupedColumns = s_groupedColumns;
         s_groupedColumns = GroupedColumns(report);
@@ -259,6 +261,7 @@ public sealed class RdlConverter
         }
         finally
         {
+            FormulaTranspiler.MarkedFieldNames = outerMarkedNames;
             s_groupedColumns = outerGroupedColumns;
             FormulaTranspiler.TableColumnFieldNames = outerTableColumnNames;
             FormulaTranspiler.ColumnFieldNames = outerColumnNames;
@@ -1048,7 +1051,7 @@ public sealed class RdlConverter
                 }
             }
             var dbFieldNames = dbFields.Select(ColumnFieldName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var rtFieldNames = runningTotals.Select(f => SanitizeName(f.Name.Length > 0 ? f.Name : "RunTotal"))
+            var rtFieldNames = runningTotals.Select(f => SanitizeName(f.Name.Length > 0 ? FieldKey(f) : "RunTotal"))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var numericFormulaNames = NumericallyUsedFormulaNames(report, formulaFields);
             // Every name this DataSet will actually declare a <Field> for — what a
@@ -1058,7 +1061,7 @@ public sealed class RdlConverter
             var dataSetFieldNames = dbFieldNames
                 .Concat(s_groupedColumns?.Values ?? Enumerable.Empty<string>())
                 .Concat(rtFieldNames)
-                .Concat(formulaFields.Select(f => SanitizeName(f.Name.Length > 0 ? f.Name : "Formula")))
+                .Concat(formulaFields.Select(f => SanitizeName(f.Name.Length > 0 ? FieldKey(f) : "Formula")))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             // Columns the engine will treat as text, for the arithmetic coercion below.
             // A column with no RDL TypeName defaults to String there (see the DataField
@@ -1091,7 +1094,7 @@ public sealed class RdlConverter
             var formulaValues = new List<(FormulaField Formula, string Name, string Expr)>();
             foreach (var f in formulaFields)
             {
-                string safeName = SanitizeName(f.Name.Length > 0 ? f.Name : "Formula");
+                string safeName = SanitizeName(f.Name.Length > 0 ? FieldKey(f) : "Formula");
                 // Same collision rule for running totals as for DB columns below: Crystal
                 // reports pair a running total "#X" with a display formula also named "X"
                 // (body "{#X} + ...") — emitting both produces duplicate <Field Name="X">
@@ -1178,7 +1181,7 @@ public sealed class RdlConverter
                      (e, level) => SameThroughGroup(e, level, n => formulaValueByName.GetValueOrDefault(n), 0),
                      (name, group) => RunningTotalPerRecord(report, name, group)))
             {
-                int i = formulaValues.FindIndex(v => v.Name.Equals(SanitizeName(name), StringComparison.OrdinalIgnoreCase));
+                int i = formulaValues.FindIndex(v => v.Name.Equals(FormulaTranspiler.MarkedFieldName('@', name), StringComparison.OrdinalIgnoreCase));
                 if (i >= 0 && !recordCounters.Contains(name))
                     formulaValues[i] = (formulaValues[i].Formula, formulaValues[i].Name, runningExpr);
             }
@@ -1202,12 +1205,12 @@ public sealed class RdlConverter
                          if (ReferencesUnknownField(PrintTimeVariables.WithoutPlaceholders(e), dataSetFieldNames)) return null;
                          return CoerceStringFieldsForBoolean(CoerceStringFieldsForArithmetic(e, stringFieldNames), stringFieldNames);
                      }, Root))
-                _footerFormulaExpressions[SanitizeName(name)] = footerExpr;
+                _footerFormulaExpressions[FormulaTranspiler.MarkedFieldName('@', name)] = footerExpr;
             foreach (var f in runningTotals)
             {
                 // Running totals don't have formula text; emit as RunningValue over the summarized field.
                 // SummarizedFieldName may be empty if not yet parsed — fall back to 0.
-                string safeName = SanitizeName(f.Name.Length > 0 ? f.Name : "RunTotal");
+                string safeName = SanitizeName(f.Name.Length > 0 ? FieldKey(f) : "RunTotal");
                 string innerExpr = string.IsNullOrEmpty(f.SummarizedFieldName)
                     ? "0"
                     // SummarizedFieldName can itself be a formula/running-total reference
@@ -1555,7 +1558,7 @@ public sealed class RdlConverter
         // them first — so a column genuinely called "Print Date" is not mistaken for
         // Crystal's special field of that name.
         var dataBoundNames = report.Fields
-            .Select(f => NormalizeFieldName(f.Name))
+            .Select(f => f is DatabaseField ? NormalizeFieldName(f.Name) : FieldKey(f))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         // A Crystal special field becomes a Globals expression or a literal, and neither
@@ -1937,7 +1940,7 @@ public sealed class RdlConverter
     {
         var dbFields = report.Fields.OfType<DatabaseField>().ToList();
         var formulaFieldNames = report.Fields.OfType<FormulaField>()
-            .Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .Select(FieldKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
         // Sorted left to right, because the order these are recorded in is the order the
         // report was authored in and has nothing to do with where the fields sit. Half the
         // public corpus and three quarters of the private one record at least one detail
@@ -1977,7 +1980,7 @@ public sealed class RdlConverter
         // Fields!X.Value with the FieldObject's casing instead of the declared <Field
         // Name>'s can fail even when the field is indisputably the right one.
         var runningTotalNames = report.Fields.OfType<RunningTotalField>()
-            .Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .Select(FieldKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
         // A formula that shares a column's name keeps the name, in its own spelling, where the
         // column was given another (ShadowedColumns); ColumnRead takes the column's there.
         var dataSetFieldsByName = dbFields.Select(f => f.ColumnName)
@@ -6448,7 +6451,7 @@ public sealed class RdlConverter
         {
             DatabaseField db => string.Equals(db.ColumnName, column, StringComparison.OrdinalIgnoreCase),
             ParameterField p => string.Equals(p.Name.TrimStart('?'), bare, StringComparison.OrdinalIgnoreCase),
-            _ => string.Equals(f.Name, bare, StringComparison.OrdinalIgnoreCase),
+            _ => string.Equals(FieldKey(f), bare, StringComparison.OrdinalIgnoreCase),
         }) switch
         {
             DatabaseField db => db.DataType,
@@ -6800,18 +6803,18 @@ public sealed class RdlConverter
                 is { } sameParam)
                 expr = $"=Parameters!{SanitizeName(FormulaTranspiler.StripSapParamWrapper(sameParam.Name))}.Value";
             else if ((parent.Fields.OfType<FormulaField>().FirstOrDefault(f =>
-                    string.Equals(NormalizeFieldName(f.Name), candidate, StringComparison.OrdinalIgnoreCase)) is { } formula
-                    ? (Found: true, Type: formula.ResultType)
+                    string.Equals(f.Name.TrimStart('@'), candidate, StringComparison.OrdinalIgnoreCase)) is { } formula
+                    ? (Found: true, Type: formula.ResultType, Field: FieldKey(formula))
                     : parent.Fields.OfType<DatabaseField>().FirstOrDefault(f =>
                         string.Equals(f.ColumnName, candidate, StringComparison.OrdinalIgnoreCase)) is { } column
-                        ? (Found: true, Type: column.DataType)
-                        : (Found: false, Type: null)) is { Found: true } match
+                        ? (Found: true, Type: column.DataType, Field: candidate)
+                        : (Found: false, Type: null, Field: candidate)) is { Found: true } match
                 // Matched by name alone, a column or formula feeds the parameter only where it
                 // could: a string, or a value of the parameter's own kind. A stored procedure's
                 // Boolean @Invoice is not the parent's Invoice column of invoice numbers.
                 && (linked || ValueKindOf(childParam.DataType) is "String" or ""
                     || ValueKindOf(match.Type) is "" || ValueKindOf(match.Type) == ValueKindOf(childParam.DataType)))
-                expr = $"=Fields!{SanitizeName(candidate)}.Value";
+                expr = $"=Fields!{SanitizeName(match.Field)}.Value";
             else if (parent.Fields.OfType<ParameterField>().FirstOrDefault(p =>
                     string.Equals(p.Name.Trim('@', '?', '$', '[', ']'), candidate, StringComparison.OrdinalIgnoreCase))
                 is { } parentParam)
@@ -7836,7 +7839,7 @@ public sealed class RdlConverter
         string bare = NormalizeFieldName(name);
         if (name.StartsWith('@'))
             return report.Fields.OfType<FormulaField>().Any(f =>
-                string.Equals(NormalizeFieldName(f.Name), bare, StringComparison.OrdinalIgnoreCase) && f.ResultType == "String");
+                string.Equals(FieldKey(f), bare, StringComparison.OrdinalIgnoreCase) && f.ResultType == "String");
         var columns = report.Fields.OfType<DatabaseField>().Where(f =>
             string.Equals(f.Name, bare, StringComparison.OrdinalIgnoreCase)
             || string.Equals(f.ColumnName, bare, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -8470,7 +8473,7 @@ public sealed class RdlConverter
     {
         // A group named by a formula prints the formula's value as its name, whatever it groups on.
         if (group.NameFormula is { } nameFormula)
-            return $"Fields!{SanitizeName(nameFormula)}.Value";
+            return $"Fields!{FormulaTranspiler.MarkedFieldName('@', nameFormula)}.Value";
         string f = $"Fields!{GroupFieldName(group)}.Value";
         if (group.Condition == GroupCondition.EachValue)
             return f;
@@ -8510,7 +8513,7 @@ public sealed class RdlConverter
 
     private static bool WritesMatch(string formulaName, ReportDefinition? report, string pattern) =>
         report?.Fields.OfType<FormulaField>().FirstOrDefault(f =>
-                NormalizeFieldName(f.Name).Equals(formulaName, StringComparison.OrdinalIgnoreCase)) is { ResultType: "String" } f
+                FieldKey(f).Equals(formulaName, StringComparison.OrdinalIgnoreCase)) is { ResultType: "String" } f
         && System.Text.RegularExpressions.Regex.IsMatch(f.FormulaText, pattern,
             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
@@ -8526,8 +8529,22 @@ public sealed class RdlConverter
 
     // Strip Crystal's field-type prefix (@=formula, #=running-total) so the sanitized
     // result matches the DataSet Field name (which is built from the bare name).
+    // One that shares its name with an earlier field has a name of its own (SharedNames).
     private static string NormalizeFieldName(string name) =>
-        name.Length > 1 && (name[0] == '@' || name[0] == '#') ? name[1..] : name;
+        name.Length <= 1 || name[0] is not ('@' or '#') ? name
+        : FormulaTranspiler.MarkedFieldNames?.TryGetValue(name, out var own) == true ? own!
+        : name[1..];
+
+    // The name a field is looked up by, as NormalizeFieldName gives it for a reference to the
+    // field. The fields are named without the marker, so a formula named "@Share" is one a
+    // reference calls "@@Share".
+    private static string FieldKey(ReportField f) => f switch
+    {
+        DatabaseField db => db.ColumnName,
+        FormulaField when f.Name.Length > 0 => NormalizeFieldName("@" + f.Name),
+        RunningTotalField when f.Name.Length > 0 => NormalizeFieldName("#" + f.Name),
+        _ => f.Name.TrimStart('@', '#'),
+    };
 
     // The special fields that print a date.
     private static bool IsSpecialDate(string name) =>
@@ -8795,15 +8812,15 @@ public sealed class RdlConverter
             // reference resolved through this map would emit Fields!X.Value for a column
             // WriteDataSets never writes. They resolve via BuildParameterMap instead.
             .Where(f => f is not ParameterField)
-            .GroupBy(f => f is DatabaseField db ? db.ColumnName : f.Name, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(FieldKey, StringComparer.OrdinalIgnoreCase)
             // A formula that shares its name with a column keeps the name, in its own spelling,
             // where the column was given another (ShadowedColumns); ColumnRead takes a column's
             // reference to that one.
             .ToDictionary(g => g.Key, g =>
                 FormulaTranspiler.ColumnFieldNames?.ContainsKey(SanitizeName(g.Key)) == true
                 && g.FirstOrDefault(f => f is FormulaField) is { } formula
-                    ? formula.Name
-                    : g.First() is DatabaseField db ? db.ColumnName : g.First().Name,
+                    ? FieldKey(formula)
+                    : FieldKey(g.First()),
                 StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -8998,7 +9015,7 @@ public sealed class RdlConverter
     {
         var grouped = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var dbFields = report.Fields.OfType<DatabaseField>().ToList();
-        var taken = report.Fields.Select(f => SanitizeName(NormalizeFieldName(f.Name)))
+        var taken = report.Fields.Select(f => SanitizeName(f is DatabaseField ? f.Name : FieldKey(f)))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var read = report.Groups.Select(g => (Table: g.TableName, Column: g.FieldName))
             .Concat(report.Fields.OfType<FormulaField>()
@@ -9037,6 +9054,46 @@ public sealed class RdlConverter
         new(@"\{([^.?@#{}]+)\.([^{}]+)\}");
 
     /// <summary>
+    /// The formulas and running totals another field of the report has the DataSet name of,
+    /// each keyed as a reference names it ("@Formula", "#Running Total") and mapped to a name
+    /// of its own. Crystal tells a formula, a running total and a column of one name apart by
+    /// the marker, and two formulas by any character that differs, where a DataSet holds one
+    /// field per name, of letters, digits and underscores. The running total won: a summary
+    /// whose formula Period Total adds interest to the running total of that name printed the
+    /// running total, 330.00, where Crystal prints 340.00. Of two formulas, Line Text and
+    /// line_text, the first won, and of a column and a running total the column, so a total
+    /// beside the column it adds up printed the record's own value.
+    ///
+    /// A running total gives way to a column or formula, and a formula to an earlier one. A
+    /// column gives way to a formula in ShadowedColumns.
+    /// </summary>
+    private static Dictionary<string, string> SharedNames(ReportDefinition report)
+    {
+        var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var columns = report.Fields.OfType<DatabaseField>().Select(f => SanitizeName(f.ColumnName))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var marked = report.Fields.OfType<FormulaField>().Select(f => (Marker: '@', Name: f.Name))
+            .Concat(report.Fields.OfType<RunningTotalField>().Select(f => (Marker: '#', Name: f.Name)))
+            .Where(f => f.Name.Length > 0).ToList();
+        var taken = marked.Select(f => SanitizeName(f.Name)).Concat(columns).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // The formula or running total each name went to. A report that declares one twice
+        // declares the same one, and both read its field.
+        var owners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (marker, name) in marked)
+        {
+            string key = marker + name, safe = SanitizeName(name);
+            if (renamed.ContainsKey(key)) continue;
+            bool free = !(marker == '#' && columns.Contains(safe));
+            if (free && (owners.TryAdd(safe, key) || string.Equals(owners[safe], key, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            string stem = marker == '#' ? safe + "_running" : safe + "_", to = marker == '#' ? stem : stem + "2";
+            for (int i = marker == '#' ? 2 : 3; !taken.Add(to); i++) to = stem + i;
+            renamed[key] = to;
+        }
+        return renamed;
+    }
+
+    /// <summary>
     /// Columns a formula shares its name with, each mapped to the name the DataSet declares
     /// the column under instead, so that the formula keeps its own. A DataSet holds one field
     /// per name, and the column won: boyum__BOM's formula ParentPrice, "ToText
@@ -9061,9 +9118,7 @@ public sealed class RdlConverter
         var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var columns = report.Fields.OfType<DatabaseField>().Select(f => SanitizeName(f.ColumnName))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var taken = report.Fields.Select(f => SanitizeName(NormalizeFieldName(f.Name))).Concat(columns)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var runningTotals = report.Fields.OfType<RunningTotalField>().Select(f => SanitizeName(f.Name.Length > 0 ? f.Name : "RunTotal"))
+        var taken = report.Fields.Select(f => SanitizeName(f is DatabaseField ? f.Name : FieldKey(f))).Concat(columns)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var objects = report.Sections.SelectMany(s => s.Objects).ToList();
         if (objects.Any(o => o is ChartObject or CrossTabObject))
@@ -9093,8 +9148,8 @@ public sealed class RdlConverter
 
         foreach (var f in report.Fields.OfType<FormulaField>())
         {
-            string name = SanitizeName(NormalizeFieldName(f.Name));
-            if (!columns.Contains(name) || runningTotals.Contains(name) || readDirectly.Contains(name) || renamed.ContainsKey(name))
+            string name = SanitizeName(FieldKey(f));
+            if (!columns.Contains(name) || readDirectly.Contains(name) || renamed.ContainsKey(name))
                 continue;
             string body = System.Text.RegularExpressions.Regex.Replace(f.FormulaText, @"//[^\r\n]*", "").Trim().TrimEnd(';').Trim();
             if (System.Text.RegularExpressions.Regex.IsMatch(body, @"^\{[^{}@?#%]+\}$") && LastPart(body).Equals(name, StringComparison.OrdinalIgnoreCase))
@@ -9175,7 +9230,7 @@ public sealed class RdlConverter
     {
         var images = DatabaseImageFieldNames(report);
         var taken = dbFields.Select(ColumnFieldName)
-            .Concat(report.Fields.Where(f => f is not DatabaseField).Select(f => SanitizeName(f.Name)))
+            .Concat(report.Fields.Where(f => f is not DatabaseField).Select(f => SanitizeName(FieldKey(f))))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in dbFields)
@@ -9575,7 +9630,7 @@ public sealed class RdlConverter
                 $@"[-*/]\s*\(*\s*{reference}|{reference}\s*\)*\s*[-*/]",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             if (texts.Any(t => adjacent.IsMatch(t)))
-                result.Add(SanitizeName(f.Name));
+                result.Add(SanitizeName(FieldKey(f)));
         }
 
         // Numeric use is transitive, and the corpus needs it to be: a formula can be
@@ -9592,13 +9647,13 @@ public sealed class RdlConverter
             grew = false;
             foreach (var f in formulaFields)
             {
-                if (f.Name.Length == 0 || !result.Contains(SanitizeName(f.Name))) continue;
+                if (f.Name.Length == 0 || !result.Contains(SanitizeName(FieldKey(f)))) continue;
                 string body = f.FormulaText ?? "";
                 if (body.Contains('"')) continue;
                 foreach (System.Text.RegularExpressions.Match m in
                          FormulaFieldReference.Matches(body))
                 {
-                    string referenced = SanitizeName(m.Groups[1].Value);
+                    string referenced = FormulaTranspiler.MarkedFieldName('@', m.Groups[1].Value);
                     if (result.Add(referenced)) grew = true;
                 }
             }

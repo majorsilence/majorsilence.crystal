@@ -475,7 +475,7 @@ public static class RdlEmitter
             case CrystalFormulaGrammar.AtRefRule:
             {
                 string atName = node.ChildNodes[0].Token?.ValueString ?? "";
-                return $"Fields!{FormulaTranspiler.SanitizeIdentifier(atName)}.Value";
+                return $"Fields!{FormulaTranspiler.MarkedFieldName('@', atName)}.Value";
             }
 
             // #RunningTotalName -> Fields!RunningTotalName.Value (running totals are
@@ -483,7 +483,7 @@ public static class RdlEmitter
             case CrystalFormulaGrammar.HashRefRule:
             {
                 string hashName = node.ChildNodes[0].Token?.ValueString ?? "";
-                return $"Fields!{FormulaTranspiler.SanitizeIdentifier(hashName)}.Value";
+                return $"Fields!{FormulaTranspiler.MarkedFieldName('#', hashName)}.Value";
             }
 
             // ── String slicing ───────────────────────────────────────────────────
@@ -1367,13 +1367,13 @@ public static class RdlEmitter
             return $"Parameters!{FormulaTranspiler.SanitizeIdentifier(FormulaTranspiler.StripSapParamWrapper(inner[1..]))}.Value";
 
         if (inner.StartsWith('@'))
-            return $"Fields!{FormulaTranspiler.SanitizeIdentifier(inner[1..])}.Value";
+            return $"Fields!{FormulaTranspiler.MarkedFieldName(inner[0], inner[1..])}.Value";
 
         // {#RunningTotal} — the running-total marker was never stripped in the braced
         // form (bare #X and {@X} both were), so SanitizeIdentifier turned "#RTotal0"
         // into "_RTotal0" while the DataSet declares the field as "RTotal0".
         if (inner.StartsWith('#'))
-            return $"Fields!{FormulaTranspiler.SanitizeIdentifier(inner[1..])}.Value";
+            return $"Fields!{FormulaTranspiler.MarkedFieldName(inner[0], inner[1..])}.Value";
 
         int dot = inner.LastIndexOf('.');
         string fieldName = dot >= 0 ? inner[(dot + 1)..] : inner;
