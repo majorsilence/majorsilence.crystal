@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A formula that joins two line breaks prints, as Crystal prints it.** `Chr(10) + Chr(10)`
+  is a blank line in Crystal. The engine's `Chr` gives a single character and its `+` adds
+  two of those as numbers, which failed, so an enrollment form's name, address and telephone
+  number all printed nothing. Two such calls are now joined with `&`.
+
 - **A report footer set to New Page After ends its page where another footer follows it, as
   Crystal prints it.** Crystal prints an import listing's grand total at the end of its
   records and the subreports of the next report footers on a page of their own. The option is

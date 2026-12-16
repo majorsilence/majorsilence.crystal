@@ -74,6 +74,46 @@ public class StatementFormulaTests
         }
     }
 
+    // Two line breaks one after the other, a blank line between an address and a telephone
+    // number: Crystal joins two characters as text.
+    private const string BlankLine = """
+        {T.Line1} + if {T.Line2} <> "" then Chr(10) + Chr(10) + {T.Line2} else ""
+        """;
+
+    [TestCase(BlankLine, "1 Main St||Unit 4", "2 Side Rd")]
+    public async Task AnAddressBlock_PrintsEveryLine(string formula, string first, string second)
+    {
+        var t = new DataTable();
+        foreach (var c in new[] { "Line1", "Line2", "City", "Code" }) t.Columns.Add(c, typeof(string));
+        t.Rows.Add("1 Main St", "Unit 4", "Springfield", "A1B 2C3");
+        t.Rows.Add("2 Side Rd", "", "", "Z9Z 9Z9");
+        var report = new ReportDefinition
+        {
+            ReportTitle = "Addresses",
+            Fields = [.. Report().Fields.OfType<DatabaseField>(),
+                new FormulaField { Name = "Address", FormulaText = formula, ResultType = "String" }],
+            Sections = [
+                new Section { Type = SectionType.Details, HeightTwips = 1440, Objects = [
+                    new FieldObject { Name = "AddressField", FieldName = "@Address", Bounds = new(0, 0, 8640, 1440) }] }]
+        };
+
+        string dir = Path.Combine(Path.GetTempPath(), "stmtformula-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var loaded = await ReportEngine.LoadAsync(report, new RuntimeOverrides { Data = t }, dir, []);
+            using var pages = await loaded.BuildPages();
+            var printed = pages.Cast<Page>().SelectMany(p => p.Cast<PageItem>()).OfType<PageText>()
+                .Select(x => x.Text.Replace("\r\n", "|").Replace('\r', '|').Replace('\n', '|')).ToList();
+
+            Assert.That(printed, Is.SupersetOf(new[] { first, second }), string.Join(" / ", printed));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     // A time kept as a number of hours and minutes (930 for half past nine), padded to four
     // digits by a While loop and printed with a colon; the same inside a branch, its variable
     // declared there; and a string padded on the right. The Crystal runtime, given these

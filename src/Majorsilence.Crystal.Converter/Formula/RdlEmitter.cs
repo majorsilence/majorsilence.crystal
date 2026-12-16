@@ -611,6 +611,12 @@ public static class RdlEmitter
                 right = CaseFolded(node.ChildNodes[2], right);
             }
 
+            // Two Chr calls joined: the engine's Chr gives a single character, and its + adds
+            // two of those as numbers, which fails. An address block ending in a blank line and
+            // a telephone number, Chr(10) + Chr(10) + {T.Phone}, printed nothing at all.
+            if (op == "+" && IsCharacter(node.ChildNodes[0]) && IsCharacter(node.ChildNodes[2]))
+                op = "&";
+
             return $"({left} {op} {right})";
         }
 
@@ -652,6 +658,16 @@ public static class RdlEmitter
         if (n == 1) return EmitNode(node.ChildNodes[0]);
 
         return string.Join(" ", node.ChildNodes.Select(EmitNode));
+    }
+
+    // Whether a node is a call of Chr or ChrW, alone or in brackets.
+    private static bool IsCharacter(ParseTreeNode node)
+    {
+        while (node.ChildNodes.Count == 1)
+            node = node.ChildNodes[0];
+        return node.Term.Name == CrystalFormulaGrammar.FuncCallRule
+            && (node.ChildNodes[0].Token?.ValueString ?? "") is { } name
+            && (name.Equals("Chr", StringComparison.OrdinalIgnoreCase) || name.Equals("ChrW", StringComparison.OrdinalIgnoreCase));
     }
 
     // A date plus or minus a number is the date that many days on or back: Crystal prints a
