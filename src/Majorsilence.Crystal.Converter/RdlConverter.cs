@@ -4162,7 +4162,8 @@ public sealed class RdlConverter
             ? format with { Bold = bold }
             : (bold ? new ObjectFormat { Bold = true } : null);
         WriteObjectStyle(w, effectiveFormat, value, (frame is null ? inset : borderPadding) + cellBreak, boxHeightTwips,
-            cellRoomBelow: frame is null && cellGrows);
+            cellRoomBelow: frame is null && cellGrows, onlyWithValue: format is { IsTextObject: false },
+            behindColor: frame is null ? _bandBackColor : null);
         w.WriteEndElement(); // Textbox
         if (frame is not null)
         {
@@ -4879,11 +4880,12 @@ public sealed class RdlConverter
 
     // boxHeightTwips is the object's own height inside any padding, where it is known.
     // cellRoomBelow says inset.Bottom is the room a plain table cell has below its object.
-    // borderOnlyWithValue: the object is a field, which Crystal draws no border around where
-    // it prints nothing (see below).
+    // onlyWithValue: the object is a field, which Crystal draws no border around, and no
+    // background behind, where it prints nothing (see below); behindColor is then the colour
+    // behind it, that of the band whose cell it fills.
     private void WriteObjectStyle(XmlWriter w, ObjectFormat? fmt,
         string? valueExpr = null, CellInset inset = default, int? boxHeightTwips = null,
-        bool cellRoomBelow = false, bool borderOnlyWithValue = false, double? tallestRunPitch = null)
+        bool cellRoomBelow = false, bool onlyWithValue = false, double? tallestRunPitch = null, string? behindColor = null)
     {
         if (fmt is null && inset == default) return;
         // Highlighting rules compare the object's own value, so they can only be emitted
@@ -5051,7 +5053,7 @@ public sealed class RdlConverter
             // space does: the Crystal runtime exports a field with a top border, its formula
             // giving "", with no rule, and with the rule for " " or "x". A bill's comment line,
             // ruled above for when there is a comment, drew a rule across every bill without one.
-            string BorderStyle(byte code) => borderOnlyWithValue && valueExpr is ['=', ..]
+            string BorderStyle(byte code) => onlyWithValue && valueExpr is ['=', ..]
                 ? $"=IIf(Len({valueExpr[1..]}) = 0, \"None\", \"{RdlBorderStyle(code)}\")"
                 : RdlBorderStyle(code);
             // A Line Style formula's constant, the same codes, decides an edge record by record;
@@ -5089,8 +5091,13 @@ public sealed class RdlConverter
         // expression's else branch, so only one of the two is ever written.
         if (condBack is not null)
             w.WriteElementString("BackgroundColor", RdlNs, condBack);
+        // Nor is a field's background painted where its value is empty text, though a text
+        // object's is: a work order's grey boxes behind a parameter left empty printed here and
+        // not in Crystal, and so for a formula giving "" in seven more reports.
         else if (fmt.BackColor is not null)
-            w.WriteElementString("BackgroundColor", RdlNs, fmt.BackColor);
+            w.WriteElementString("BackgroundColor", RdlNs, onlyWithValue && valueExpr is ['=', ..] && fmt.BackColor != behindColor
+                ? $"=IIf(Len({valueExpr[1..]}) = 0, \"{behindColor ?? "Transparent"}\", \"{fmt.BackColor}\")"
+                : fmt.BackColor);
         if (condFore is not null)
             w.WriteElementString("Color", RdlNs, condFore);
         else if (fmt.ForeColor is not null)
@@ -5632,7 +5639,7 @@ public sealed class RdlConverter
                         HoldsTab(fieldValue) || WritesTab(NormalizeFieldName(field.FieldName), report), fieldWrapInset);
                     fieldPadding += fieldBreak;
                     WriteObjectStyle(w, fieldFormat, fieldValue, inset: fieldPadding, boxHeightTwips: fieldRoom.Height,
-                        borderOnlyWithValue: true);
+                        onlyWithValue: true);
                     w.WriteEndElement();
                     WriteGrowthHolderEnd(w, fieldHeld);
                     break;

@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A field with nothing to print paints no background, as in Crystal.** Its border was already
+  left out where its value is empty; its background was not, so a work order printed grey boxes
+  behind a parameter left empty. In a table row both are now left out, where only a field placed
+  freely had its border left out. A text object's background is painted whatever its text.
+
 - **A box or upright line that ends in a section with nothing else in it is drawn to its end,
   as in Crystal.** A title panel drawn from one page header into the next, an empty one, had no
   bottom edge and stopped short: the part of a shape in each section it crosses is drawn with

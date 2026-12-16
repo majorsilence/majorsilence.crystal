@@ -9,7 +9,8 @@ namespace Majorsilence.Crystal.RptEngine.Tests;
 
 /// <summary>
 /// Two things Crystal's runtime does with a field's text, rendered: it prints a string's last
-/// line break as no line at all, and it draws no border around a field whose text is empty.
+/// line break as no line at all, and it draws no border around a field whose text is empty,
+/// nor a background behind it.
 /// </summary>
 [TestFixture]
 public class FieldPrintingTests
@@ -29,7 +30,7 @@ public class FieldPrintingTests
                 new FieldObject { Name = "Shown", FieldName = field, Bounds = new(0, 0, 2880, 240), Format = format }] }]
     };
 
-    private static async Task<List<(string Text, float Y, BorderStyleEnum Top)>> Printed(ReportDefinition report, params string[] names)
+    private static async Task<List<(string Text, float Y, BorderStyleEnum Top, System.Drawing.Color Back)>> Printed(ReportDefinition report, params string[] names)
     {
         var data = new DataTable();
         data.Columns.Add("Name");
@@ -42,7 +43,7 @@ public class FieldPrintingTests
             using var engineReport = await ReportEngine.LoadAsync(report, new RuntimeOverrides { Data = data }, dir, []);
             using var pages = await engineReport.BuildPages();
             return pages.Cast<Page>().First().Cast<PageItem>().OfType<PageText>().OrderBy(t => t.Y)
-                .Select(t => (t.Text, t.Y, t.SI.BStyleTop)).ToList();
+                .Select(t => (t.Text, t.Y, t.SI.BStyleTop, t.SI.BackgroundColor)).ToList();
         }
         finally
         {
@@ -80,5 +81,38 @@ public class FieldPrintingTests
         var printed = await Printed(report, value);
 
         Assert.That(printed.Single(t => t.Text == value).Top, Is.EqualTo(drawn));
+    }
+
+    // A work order's grey boxes behind a parameter left empty are not in Crystal's print. In a
+    // row of cells the row's own colour is what shows, where it has one. The field's is red.
+    [TestCase("x", true, null, "#FF0000")]
+    [TestCase("", true, null, "none")]
+    [TestCase("x", false, null, "#FF0000")]
+    [TestCase("", false, null, "none")]
+    [TestCase("", false, "#0000FF", "#0000FF")]
+    public async Task AnEmptyField_PaintsNoBackground(string value, bool inAHeader, string? rowColour, string painted)
+    {
+        var report = Listed("Name", new ObjectFormat { BackColor = "#FF0000" });
+        report.Sections[0] = new Section { Type = inAHeader ? SectionType.ReportHeader : SectionType.Details,
+            HeightTwips = 240, BackColor = rowColour, Objects = report.Sections[0].Objects };
+        if (inAHeader)
+            report.Sections.Add(new Section { Type = SectionType.Details, HeightTwips = 240, Suppress = true });
+        var printed = await Printed(report, value);
+
+        var back = printed.Single(t => t.Text == value).Back;
+        Assert.That(back.A == 0 ? "none" : $"#{back.R:X2}{back.G:X2}{back.B:X2}", Is.EqualTo(painted));
+    }
+
+    // A text object's background is painted whatever its text, as Crystal paints a budget's
+    // blank coloured headings.
+    [Test]
+    public async Task ATextObjectWithNoText_KeepsItsBackground()
+    {
+        var report = Listed("Name", new ObjectFormat());
+        report.Sections[0].Objects.Add(new TextObject { Name = "Blank", Text = "", Bounds = new(4320, 0, 1440, 240),
+            Format = new ObjectFormat { BackColor = "#FF0000", IsTextObject = true } });
+        var printed = await Printed(report, "x");
+
+        Assert.That(printed.Single(t => t.Text == "").Back.ToArgb(), Is.EqualTo(unchecked((int)0xFFFF0000)));
     }
 }

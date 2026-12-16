@@ -552,7 +552,7 @@ public class ConverterTests
             Assert.That(summary.Element(ns + "Style")!.Element(ns + "PaddingLeft")?.Value, Is.EqualTo("1.5pt"));
             Assert.That(summary.Element(ns + "Style")!.Element(ns + "PaddingTop")?.Value, Is.EqualTo("1.5pt"));
             Assert.That(summary.Descendants(ns + "BackgroundColor").Single().Value,
-                Is.EqualTo("#C0C0C0"));
+                Is.EqualTo("=IIf(Len(Sum(Fields!Amount.Value)) = 0, \"Transparent\", \"#C0C0C0\")"), "a field's, where it prints");
             Assert.That(summary.Descendants(ns + "BorderStyle").Single().Elements().Select(e => e.Name.LocalName),
                 Is.EquivalentTo(new[] { "Left", "Right", "Top", "Bottom" }));
         });
@@ -5162,9 +5162,10 @@ public class ConverterTests
             Assert.That(rdl, Does.Match(@"<Header>[\s\S]*?<Rectangle Name=""Rectangle_\d+"">\s*<Style>\s*<BackgroundColor>#FF8000</BackgroundColor>"),
                 "the page header becomes the table's header band, whose Rectangle fills the row");
             Assert.That(rdl, Does.Match(@"<Rectangle Name=""Backdrop_ReportHeader_\d+"">[\s\S]*?<BackgroundColor>#FF0000</BackgroundColor>"), "behind the report header");
-            Assert.That(System.Text.RegularExpressions.Regex.Matches(rdl[..rdl.IndexOf("</Details>", StringComparison.Ordinal)], "#00FF00").Count,
+            Assert.That(System.Text.RegularExpressions.Regex.Matches(rdl[..rdl.IndexOf("</Details>", StringComparison.Ordinal)], ">#00FF00<").Count,
                 Is.EqualTo(1), "the detail cell without a colour of its own");
-            Assert.That(rdl, Does.Contain("#123456"), "an object's own colour wins over its band's");
+            Assert.That(rdl, Does.Contain("=IIf(Len(Fields!Region.Value) = 0, \"#00FF00\", \"#123456\")"),
+                "an object's own colour wins over its band's, where the object prints");
         });
     }
 
