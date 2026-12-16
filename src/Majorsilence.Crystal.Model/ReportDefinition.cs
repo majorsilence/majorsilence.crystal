@@ -116,12 +116,16 @@ public sealed class ReportDefinition
     /// and the ones something the report prints, groups, sorts or selects by takes a field
     /// from; a table no link reaches and nothing reads is left out of the query, so its rows do
     /// not multiply the report's records. A formula placed nowhere reads nothing: a table only
-    /// such a formula names is left out too. A report that reads no table keeps them all.
+    /// such a formula names is left out too. A report that reads no table keeps them all, and
+    /// so does one whose fields all name a table it does not list: a report moved to another
+    /// table can keep the first one's name in its fields.
     /// </summary>
     public bool ReadsTable(string alias)
     {
         var read = TablesRead();
-        return read.Count == 0 || read.Contains(alias);
+        if (read.Count == 0 || read.Contains(alias)) return true;
+        var tables = DataSources.SelectMany(d => d.Tables).ToList();
+        return tables.Count > 0 && !tables.Any(t => read.Contains(t.Alias.Length > 0 ? t.Alias : t.Name));
     }
 
     private HashSet<string> TablesRead()

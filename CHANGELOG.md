@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A report whose fields all name a table it does not list converts.** A report moved to
+  another table can keep the first one's name in its fields. None of its tables then counted
+  as read, and conversion failed building the query with `ArgumentOutOfRangeException`. Its
+  tables are now all kept, as they are for a report that reads none.
+
 - **A column prints its own table's value where two tables have one of its name.** A DataSet
   field was made for the first table's column, and for another's only where a group or a
   formula read it. A field placed on the page, one in a text object, a summary, a running
