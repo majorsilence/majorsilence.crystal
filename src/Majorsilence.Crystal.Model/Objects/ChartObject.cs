@@ -18,6 +18,13 @@ public sealed class ChartObject : ReportObject
     public List<string> CategoryFields { get; init; } = [];
 
     /// <summary>
+    /// The table each of <see cref="CategoryFields"/> is a column of, parallel to it; empty,
+    /// or an empty name, where the file names only the column. Two tables can each have a
+    /// column of the name.
+    /// </summary>
+    public List<string> CategoryTables { get; init; } = [];
+
+    /// <summary>
     /// The interval each of <see cref="CategoryFields"/> breaks on when the chart has its own
     /// "on change of" ("for each week"), parallel to it; empty when it has none of its own,
     /// and EachValue for a level that is not a date.
@@ -41,6 +48,9 @@ public sealed class ChartObject : ReportObject
 
     /// <summary>Summarized value field, e.g. "Order Amount".</summary>
     public string SeriesField { get; init; } = string.Empty;
+
+    /// <summary>The table <see cref="SeriesField"/> is a column of; empty where the file names only the column.</summary>
+    public string SeriesTable { get; init; } = string.Empty;
 
     public AggregateFunction SeriesFunction { get; init; } = AggregateFunction.Sum;
 

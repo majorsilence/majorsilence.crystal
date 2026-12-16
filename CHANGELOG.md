@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A chart by one table's column charts that table's where another has one of its name.**
+  A listing grouped by one table's branch drew its two charts by the other's. A chart's
+  levels and its value now read the table the chart names, or that of the group it charts.
+  `ChartObject.CategoryTables` and `ChartObject.SeriesTable` give it.
+
 - **A report whose fields all name a table it does not list converts.** A report moved to
   another table can keep the first one's name in its fields. None of its tables then counted
   as read, and conversion failed building the query with `ArgumentOutOfRangeException`. Its

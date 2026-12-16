@@ -536,12 +536,14 @@ public sealed partial class RptParser
 
         // A formula too (see ColumnsFormulasNameInAnotherTable), and everything else that names a
         // table's column: a section's or an object's formula, a text object, a placed field, a
-        // running total and a sort.
+        // chart, a running total and a sort.
         var objects = report.Sections.SelectMany(s => s.Objects).ToList();
         var formulaTexts = report.Fields.OfType<FormulaField>().Select(f => f.FormulaText)
             .Append(report.RecordSelectionFormula ?? "").Append(report.GroupSelectionFormula ?? "")
             .Concat(TableNamingTexts(report.FormulaTexts.Values, objects).OfType<string>())
             .Concat(objects.OfType<Model.Objects.FieldObject>().Select(o => (o.TableName, o.FieldName))
+                .Concat(objects.OfType<Model.Objects.ChartObject>().SelectMany(c => c.CategoryTables.Zip(c.CategoryFields)
+                    .Append((c.SeriesTable, c.SeriesField))))
                 .Concat(report.Fields.OfType<RunningTotalField>().Select(r => (r.SummarizedTableName, r.SummarizedFieldName)))
                 .Concat(report.SortFields.Select(s => (s.TableName, s.FieldName)))
                 .Where(c => c.Item1.Length > 0).Select(c => $"{{{c.Item1}.{c.Item2}}}"));
@@ -2918,10 +2920,11 @@ public sealed partial class RptParser
         string title = string.Empty;
         string fieldBoundCategory = string.Empty;
         var groupCategoryFields = new List<string>();
+        var groupCategoryTables = new List<string>();
         var groupCategoryConditions = new List<GroupCondition>();
         var groupCategorySortOrders = new List<GroupSortOrder>();
         var groupCategorySortFormulas = new List<string?>();
-        string seriesField = string.Empty;
+        string seriesField = string.Empty, seriesTable = string.Empty;
         AggregateFunction seriesFunction = AggregateFunction.Sum;
         bool haveQualifiedSeries = false;
         ChartDefinitionDecoder.Definition? definition = null;
@@ -2950,6 +2953,7 @@ public sealed partial class RptParser
                     seriesFunction = fn.Value;
                     int dot = remainder.IndexOf('.');
                     seriesField = dot > 0 ? remainder[(dot + 1)..] : remainder;
+                    seriesTable = dot > 0 ? remainder[..dot] : string.Empty;
                     haveQualifiedSeries = true;
                 }
             }
@@ -2972,6 +2976,7 @@ public sealed partial class RptParser
                 {
                     seriesFunction = fn2.Value;
                     seriesField = remainder2;
+                    seriesTable = string.Empty;
                 }
             }
             else if (rec.Tag == TagGroupCondition)
@@ -2983,6 +2988,7 @@ public sealed partial class RptParser
                     int dot = tableField.IndexOf('.');
                     string field = tableField[(dot + 1)..];
                     groupCategoryFields.Add(field);
+                    groupCategoryTables.Add(tableField[..dot]);
                     // The chart's own "on change of", laid out as a report group's (see
                     // ExtractGroups): on a date, the interval it charts by. parking__chart_stock
                     // charts weeks of orders, not each order.
@@ -3022,11 +3028,13 @@ public sealed partial class RptParser
                     if (fieldRef.StartsWith('@'))
                     {
                         seriesField = fieldRef[1..];
+                        seriesTable = string.Empty;
                     }
                     else
                     {
                         int dot = fieldRef.IndexOf('.');
                         seriesField = dot > 0 ? fieldRef[(dot + 1)..] : fieldRef;
+                        seriesTable = dot > 0 ? fieldRef[..dot] : string.Empty;
                     }
                 }
             }
@@ -3051,6 +3059,7 @@ public sealed partial class RptParser
         var categoryFields = groupCategoryFields.Count > 0
             ? groupCategoryFields
             : fieldBoundCategory.Length > 0 ? [fieldBoundCategory] : [];
+        var categoryTables = groupCategoryTables;
 
         // A chart over the report's groups (tag-284 byte[2] = 1) charts one of those groups,
         // and its group-by is that group's field: the runtime's ConditionFields for each such
@@ -3061,7 +3070,10 @@ public sealed partial class RptParser
         // for every chart seen.
         if (categoryFields.Count == 0 && dataSource == 1 && report is not null
             && groupIndex < report.Groups.Count && report.Groups[groupIndex].FieldName.Length > 0)
+        {
             categoryFields = [report.Groups[groupIndex].FieldName];
+            categoryTables = [report.Groups[groupIndex].TableName];
+        }
 
         if (categoryFields.Count == 0 || seriesField.Length == 0)
             return null;   // not enough to build a usable chart
@@ -3077,10 +3089,12 @@ public sealed partial class RptParser
             Kind = kind,
             Stacking = stacking,
             CategoryFields = categoryFields,
+            CategoryTables = categoryTables,
             CategoryConditions = ReferenceEquals(categoryFields, groupCategoryFields) ? groupCategoryConditions : [],
             CategorySortOrders = ReferenceEquals(categoryFields, groupCategoryFields) ? groupCategorySortOrders : [],
             CategorySortOrderFormulas = ReferenceEquals(categoryFields, groupCategoryFields) ? groupCategorySortFormulas : [],
             SeriesField = seriesField,
+            SeriesTable = seriesTable,
             SeriesFunction = seriesFunction,
             // The template streams are numbered in the order of every tag-180 in this
             // Contents stream, including charts this parser could not use.

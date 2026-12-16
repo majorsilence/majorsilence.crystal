@@ -7358,10 +7358,12 @@ public sealed class RdlConverter
         // a chart there without a name is a compile error ("Chart1 must specify a
         // DataSetName") that left the subreport unbuilt and its RunPage throwing.
         w.WriteElementString("DataSetName", RdlNs, "DataSet1");
-        string seriesField = SanitizeName(ResolveDisplayFieldName(chart.SeriesField, report));
+        string ChartField(string table, string field) =>
+            SanitizeName(OwnColumn(table, field) ?? ResolveDisplayFieldName(field, report));
+        string seriesField = ChartField(chart.SeriesTable, chart.SeriesField);
         string valueExpr = BuildSummaryExpression(chart.SeriesFunction, seriesField);
         var levels = chart.CategoryFields
-            .Select(f => SanitizeName(ResolveDisplayFieldName(f, report)))
+            .Select((f, i) => ChartField(i < chart.CategoryTables.Count ? chart.CategoryTables[i] : "", f))
             .ToList();
         var (categoryLevels, seriesLevel, subtype) = ChartGroupingLayout(chart, levels);
 
@@ -7370,7 +7372,7 @@ public sealed class RdlConverter
         // show exactly the report's five customers, largest first, in Crystal's renders;
         // without this they charted every customer in the data, in name order.
         var topN = report?.Groups.FirstOrDefault(g => g.TopN is not null && levels.Count > 0
-            && string.Equals(SanitizeName(ResolveDisplayFieldName(g.FieldName, report)), levels[0],
+            && string.Equals(ChartField(g.TableName, g.FieldName), levels[0],
                 StringComparison.OrdinalIgnoreCase));
         string? rankExpr = topN is not null ? $"=Fields!{TopNRankField(topN.Level)}.Value" : null;
         if (topN?.TopN is { DiscardOthers: true } n)
@@ -7401,7 +7403,7 @@ public sealed class RdlConverter
                 return new GroupDefinition { FieldName = field, Condition = chart.CategoryConditions[level] };
             return report?.Groups.FirstOrDefault(g =>
                 g.Condition != GroupCondition.EachValue
-                && string.Equals(SanitizeName(ResolveDisplayFieldName(g.FieldName, report)), field,
+                && string.Equals(ChartField(g.TableName, g.FieldName), field,
                     StringComparison.OrdinalIgnoreCase));
         }
         string GroupExprFor(string field) => DateGroupFor(field) is { } g
@@ -7410,7 +7412,7 @@ public sealed class RdlConverter
         // Crystal prints a group on a whole-number column with thousands separators and no
         // decimals, in the legend and along the category axis: 2,018 for a year, 70,000.
         bool IsWholeNumber(string field) => report?.Fields.OfType<DatabaseField>().FirstOrDefault(f =>
-            string.Equals(SanitizeName(f.ColumnName), field, StringComparison.OrdinalIgnoreCase))
+            string.Equals(SanitizeName(OwnColumn(f.TableName, f.ColumnName) ?? f.ColumnName), field, StringComparison.OrdinalIgnoreCase))
             ?.DataType is "Int16" or "Int32";
         string LabelFor(string field) => DateGroupFor(field) is null && IsWholeNumber(field)
             ? $"=Format(Fields!{field}.Value, \"#,##0.##\")"
@@ -9039,8 +9041,8 @@ public sealed class RdlConverter
     /// address is a formula of the customer table's Address1, beside a property table with a
     /// column ADDRESS1 of its own, printed the property's address in place of the owner's. So
     /// does everything else that names a column: a placed field, one in a text object, a
-    /// summary, a running total, a sort, a subreport's link and a section's or an object's
-    /// condition. A list that prints the account table's balance beside the ledger table's
+    /// summary, a chart, a running total, a sort, a subreport's link and a section's or an
+    /// object's condition. A list that prints the account table's balance beside the ledger table's
     /// printed the one twice.
     /// </summary>
     private static Dictionary<string, string> GroupedColumns(ReportDefinition report)
@@ -9076,6 +9078,8 @@ public sealed class RdlConverter
             .Concat(Named(report.Fields.OfType<FormulaField>().Select(f => f.FormulaText)))
             .Concat(Named(texts)
             .Concat(objects.OfType<FieldObject>().Select(o => (Table: o.TableName, Column: o.FieldName)))
+            .Concat(objects.OfType<ChartObject>().SelectMany(c => c.CategoryTables.Zip(c.CategoryFields)
+                .Append((c.SeriesTable, c.SeriesField))).Select(c => (Table: c.Item1, Column: c.Item2)))
             .Concat(report.SortFields.Select(s => (Table: s.TableName, Column: s.FieldName)))
             .Concat(runningTotals.Select(r => (Table: r.SummarizedTableName, Column: r.SummarizedFieldName)))
             .Where(c => tables.Count == 0 || tables.Contains(c.Table)));
