@@ -180,8 +180,8 @@ public class RenderPrepOverrideTests
         Assert.That(warnings[0], Does.Contain("NoSuchParam"));
     }
 
-    [TestCase(12240, 15840, 11906, 16838, TestName = "PrinterPaper_PutsAPortraitTemplateOnThePrintersPaper")]
-    [TestCase(15840, 12240, 16838, 11906, TestName = "PrinterPaper_KeepsALandscapeTemplateLandscape")]
+    [TestCase(12240, 15840, 11906, 16834, TestName = "PrinterPaper_PutsAPortraitTemplateOnThePrintersPaper")]
+    [TestCase(15840, 12240, 16834, 11906, TestName = "PrinterPaper_KeepsALandscapeTemplateLandscape")]
     public void PrinterPaper_ReplacesThePageOfATemplateOnItsPrintersPaper(int width, int height, int wantWidth, int wantHeight)
     {
         var report = Build();

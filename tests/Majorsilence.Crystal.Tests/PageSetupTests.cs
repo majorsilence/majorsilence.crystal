@@ -69,7 +69,23 @@ public class PageSetupTests
         var page = RptParser.ResolvePage(PageSetup(12240, 15840, ownPage: false),
                                          PrinterSettings(Orientation | PaperCode, Portrait, A4));
 
-        Assert.That(page, Is.EqualTo((11906, 16838, false)));
+        Assert.That(page, Is.EqualTo((11906, 16834, false)), "A4 in the printer's dots: 7,014 of them at 600 an inch");
+    }
+
+    // With No Printer there are no printer's dots, and the page is as long as the paper; a page
+    // the template keeps as its own is the size it stores.
+    [Test]
+    public void A4WithoutAPrinter_IsThePapersOwnLength()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(RptParser.ResolvePage(PageSetup(12240, 15840, ownPage: false),
+                    PrinterSettings(Orientation | PaperCode, Portrait, A4), noPrinter: true),
+                Is.EqualTo((11906, 16838, false)));
+            Assert.That(RptParser.ResolvePage(PageSetup(11906, 16838, ownPage: true),
+                    PrinterSettings(Orientation | PaperCode, Portrait, A4)),
+                Is.EqualTo((11906, 16838, false)));
+        });
     }
 
     [Test]
@@ -109,7 +125,7 @@ public class PageSetupTests
         var page = RptParser.ResolvePage(PageSetup(15840, 12240, ownPage: false),
                                          PrinterSettings(PaperCode, A4));
 
-        Assert.That(page, Is.EqualTo((16838, 11906, false)));
+        Assert.That(page, Is.EqualTo((16834, 11906, false)));
     }
 
     // A custom size is stored as a length and width in tenths of a millimetre, and wins

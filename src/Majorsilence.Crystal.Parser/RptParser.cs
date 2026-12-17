@@ -853,6 +853,11 @@ public sealed partial class RptParser
         if (!followsPrinter) return (width, height, false);
 
         var (paper, landscape) = ReadPrinterPaper(printerSettings);
+        // Crystal lays a report out on the sheet in the printer's dots, and A4 is 7,014 of them
+        // long at 600 an inch, 4 twips short of its 297mm. The page's fraction of a point sets
+        // where everything on it prints, so the whole page was a fifth of a point too high.
+        // With No Printer it is the paper's own length.
+        if (paper == A4Paper && !noPrinter) paper = (11906, PrinterA4LengthTwips);
         // A paper with an orientation prints as the paper is stored for portrait and turned
         // for landscape. Most papers are taller than wide, but Ledger is 17 inches across in
         // portrait, and Crystal prints a portrait Ledger report 17 by 11.
@@ -944,6 +949,9 @@ public sealed partial class RptParser
     // landscape, 14 by 8.5, and the columns set beyond 14 inches are cut at the page's edge.
     // A named paper is not held to it, nor a page the template keeps as its own (record 398).
     private const int LargestSheetWidth = 2159, LargestSheetLength = 3556;
+
+    private static readonly (int, int) A4Paper = (11906, 16838);
+    private const int PrinterA4LengthTwips = 16834;
 
     // Portrait width and height, in twips, of the paper codes the corpora use.
     private static (int, int)? PaperSizeTwips(int code) => code switch

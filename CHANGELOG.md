@@ -3,6 +3,16 @@
 Release notes, newest first. [BACKLOG.md](BACKLOG.md) has the measurements behind each
 line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
+## Unreleased
+
+**Fixed**
+
+- **A report on a printer's A4 page prints as low as Crystal prints it.** Crystal lays a page
+  out in its printer's dots, and A4 is 7,014 of them long at 600 an inch, 4 twips short of the
+  paper's 297mm. The fraction of a point in the page's length sets where everything on it
+  starts, so with the paper's own length the whole page printed a fifth of a point high. A
+  report set for No Printer, or keeping a page of its own, has the length it had.
+
 ## v0.7.0
 
 **Changed**

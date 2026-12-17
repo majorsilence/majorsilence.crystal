@@ -113,7 +113,11 @@ public sealed record PaperSize(int WidthTwips, int HeightTwips)
 {
     public static PaperSize Letter { get; } = new(12240, 15840);
     public static PaperSize Legal { get; } = new(12240, 20160);
-    public static PaperSize A4 { get; } = new(11906, 16838);
+    /// <summary>
+    /// A4 as a printer holds it, 7,014 dots long at 600 an inch: 4 twips short of the paper's
+    /// 297mm, and the length Crystal lays a report out on.
+    /// </summary>
+    public static PaperSize A4 { get; } = new(11906, 16834);
 }
 
 public sealed class MoveObjectOverride
