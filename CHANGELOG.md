@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A group named by a formula prints the formula in newer reports too.** The group's own
+  record says which formula names it (Use a Formula as Group Name), and only older reports'
+  "Group #1 Name" formulas were known: a listing headed its groups with the bare date the group is
+  on where Crystal prints a caption and the period's name.
+
 - **A running total that has added no record yet prints nothing where Convert Other NULL
   Values to Default is off.** Crystal has no total until the first record is added, and a null
   prints nothing; with the option on it prints 0. Here it printed 0.00 either way, all down the

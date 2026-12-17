@@ -250,6 +250,29 @@ public class GroupBandPlacementTests
     }
 
     [Test]
+    public void AGroupNameFormulaHookedToTheGroup_NamesIt()
+    {
+        // A newer report's formula has a name of its own, and the group's record says where it
+        // is among the formulas. One with no text says nothing.
+        static byte[] Mutf8(string s) => [0, 0, 0, (byte)(s.Length + 1), .. System.Text.Encoding.ASCII.GetBytes(s + "\0")];
+        static Majorsilence.Crystal.Parser.Chunks.TslvRecord Group(byte[] hook) => new()
+        {
+            Tag = 229,
+            Data = [.. Mutf8("Orders.Placed"), 0, 0, 2, 0, 0, 0, .. Mutf8("Others"), 0, 0, 0, 1, .. Mutf8("@Group #1 Order"), 1, 0, 0, 0xFF, 0xFF, .. hook],
+        };
+        (string, string)?[] formulas = [null, ("Period Name", "'Period ' + {Orders.Period}"), ("Empty Name", " ")];
+        ReportField[] fields = [new FormulaField { Name = "Period Name", FormulaText = "'Period ' + {Orders.Period}" }];
+        string? Name(byte[] hook) => Majorsilence.Crystal.Parser.RptParser.NameFormulaOf(Group(hook), formulas, fields);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Name([.. Mutf8("@Group Name Formula"), 1, 0, 1]), Is.EqualTo("Period Name"));
+            Assert.That(Name([.. Mutf8("@Group Name Formula"), 1, 0, 2]), Is.Null);
+            Assert.That(Name([]), Is.Null);
+        });
+    }
+
+    [Test]
     public void AGroupNameFormula_IsKeptAndNamesItsGroup()
     {
         // Crystal's Use a Formula as Group Name keeps the formula as "Group #N Name"; an empty

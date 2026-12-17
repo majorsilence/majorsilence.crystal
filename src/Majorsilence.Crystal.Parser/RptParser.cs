@@ -1746,8 +1746,8 @@ public sealed partial class RptParser
             report.Groups.Add(new GroupDefinition
             {
                 Level     = level,
-                NameFormula = report.Fields.OfType<FormulaField>()
-                    .FirstOrDefault(f => f.Name == $"Group #{level + 1} Name")?.Name,
+                NameFormula = NameFormulaOf(rec, report.FormulasByOrdinal, report.Fields)
+                    ?? report.Fields.OfType<FormulaField>().FirstOrDefault(f => f.Name == $"Group #{level + 1} Name")?.Name,
                 FieldName = fieldName,
                 TableName = groupTable,
                 SortOrder = sort,
@@ -1772,9 +1772,21 @@ public sealed partial class RptParser
     // big-endian UInt16, the formula's position among the formula records
     // (FormulasByOrdinal), as a section's formula hooks give theirs. A group without the
     // formula has no such name.
-    internal static int? GroupSortFormulaOrdinal(TslvRecord rec)
+    internal static int? GroupSortFormulaOrdinal(TslvRecord rec) => HookOrdinal(rec, "@Group Sort Order Formula\0"u8);
+
+    // The formula a group's "Use a Formula as Group Name" names, which newer reports hook to
+    // the group's record ("@Group Name Formula") as its sort direction's is: the name of its
+    // field, or null without one. One with no text says nothing, and the group prints its value.
+    internal static string? NameFormulaOf(TslvRecord rec, IReadOnlyList<(string Name, string Text)?> formulas, IEnumerable<ReportField> fields) =>
+        HookOrdinal(rec, "@Group Name Formula\0"u8) is { } ordinal && ordinal < formulas.Count
+        && formulas[ordinal] is { } formula && !string.IsNullOrWhiteSpace(formula.Text)
+            // Two groups' formulas can have the one name, and the field is the first's.
+            ? fields.OfType<FormulaField>().FirstOrDefault(f => f.Name == formula.Name) is { } field && field.FormulaText == formula.Text
+                ? field.Name : null
+            : null;
+
+    private static int? HookOrdinal(TslvRecord rec, ReadOnlySpan<byte> hook)
     {
-        ReadOnlySpan<byte> hook = "@Group Sort Order Formula\0"u8;
         int at = rec.Data.AsSpan().IndexOf(hook);
         if (at < 0) return null;
         int p = at + hook.Length;
