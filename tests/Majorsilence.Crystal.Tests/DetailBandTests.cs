@@ -65,6 +65,17 @@ public class DetailBandTests
     private static string? CellValue(XElement cell, XNamespace ns) =>
         cell.Descendants(ns + "Textbox").FirstOrDefault()?.Element(ns + "Value")?.Value;
 
+    // Crystal draws nothing of a band closed up to no height. The rule left in one took a line
+    // of 12pt under every record.
+    [Test]
+    public void ARuleInABandOfNoHeight_PrintsNothingAndTakesNoRoom()
+    {
+        var (doc, ns) = Convert(TwoBands(new Section { Type = SectionType.Details, HeightTwips = 0, Objects =
+            [new LineObject { Name = "Rule", Bounds = new(0, 0, 11000, 0) }] }));
+
+        Assert.That(DetailRows(doc, ns).Select(r => r.Element(ns + "Height")!.Value), Is.EqualTo(new[] { "15pt", "16.5pt" }));
+    }
+
     [Test]
     public void SeveralDetailsSections_AreOneRowEach_OverTheUnionOfTheirLefts()
     {

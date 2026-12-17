@@ -2725,7 +2725,8 @@ public sealed class RdlConverter
     ///
     /// A band suppressed outright, with no formula to say otherwise, is left out: Crystal
     /// neither draws it nor spaces it, and its objects would only add columns nothing
-    /// prints in. So is a band with no height and nothing in it.
+    /// prints in. So is a band with no height and nothing in it, or only a rule, which Crystal
+    /// does not draw.
     ///
     /// Null for a report with one Details section, which keeps the single-row layout.
     /// </summary>
@@ -2743,7 +2744,7 @@ public sealed class RdlConverter
 
         var bands = detailsSections
             .Where(s => !(s.Suppress && s.SuppressFormula is null))
-            .Where(s => s.Objects.Count > 0 || s.HeightTwips > 0)
+            .Where(s => s.Objects.Any(o => o is not LineObject) || s.HeightTwips > 0)
             .ToList();
         var freeForm = bands.Where(b => !FitsDetailBandGrid(b)).ToList();
         var gridObjects = bands.Where(b => !freeForm.Contains(b))

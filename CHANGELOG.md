@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A details section of no height that holds only a line takes no room.** Crystal prints
+  nothing of it. Here it printed as a row a tenth of an inch tall or more under each record,
+  and a work order's lines drew further and further down the page than Crystal's.
+
 - **A line or box drawn from a page or report header down to a later section prints through
   everything between the two.** Crystal rules a form's columns from its headings to its last
   record, however many records, groups and headers there are. Here the shape printed at its
