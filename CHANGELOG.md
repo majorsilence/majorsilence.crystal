@@ -7,6 +7,17 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A subreport is as tall as Crystal makes it where its details are empty.** Crystal prints
+  a Details section for every record though it holds nothing, and draws a subreport's bottom
+  border below all it prints: an address printed as a receipt's cover, over twelve records of
+  an empty 0.15in Details, is underlined 1.84in below the address. The section was left out
+  of a subreport without groups, and the line drawn just under the address.
+- **A section whose suppress formula was commented out takes its room.** A formula that is
+  nothing but comments decides nothing, and the section's Suppress box does, as for an
+  object. An empty Details with one took no height, where Crystal keeps it for every record,
+  so a receipt's totals printed too high. A box that ends just below the details is not
+  closed under each record either.
+
 - **A subreport whose blank report footer starts a page prints on pages of its own.** Crystal
   honours New Page Before on a subreport's report footer that holds nothing, so long as the
   footer is not suppressed: the subreport starts the next page instead of following on, and

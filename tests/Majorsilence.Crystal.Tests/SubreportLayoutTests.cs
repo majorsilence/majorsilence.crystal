@@ -279,4 +279,38 @@ public class SubreportLayoutTests
             Assert.That(RoomRows(new RdlConverter(), Usage(Footer(600))), Is.Empty, "a report of its own ends where it ends");
         });
     }
+
+    // Crystal prints a subreport's Details for every record though it holds nothing, and the
+    // subreport's object, with any border it has, grows to hold them. Its row was hidden, or
+    // not written at all where the report header needed no table of its own.
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ASubreportsEmptyDetails_TakesItsHeightForEachRecord(bool headerReadsAField)
+    {
+        ReportDefinition Address(bool suppress) => new()
+        {
+            ReportTitle = "Address",
+            Fields = [new DatabaseField { Name = "City", ColumnName = "City", DataType = "String" }],
+            Sections = [
+                new Section { Type = SectionType.ReportHeader, HeightTwips = 600, Objects = [headerReadsAField
+                    ? new FieldObject { Name = "Head", FieldName = "City", Bounds = new(0, 0, 1440, 240) }
+                    : new TextObject { Name = "Head", Text = "Head", Bounds = new(0, 0, 1440, 240) }] },
+                new Section { Type = SectionType.ReportFooter, HeightTwips = 220, Suppress = true },
+                new Section { Type = SectionType.Details, HeightTwips = 220, Suppress = suppress }]
+        };
+        List<string> DetailRows(bool subreport, bool suppress = false)
+        {
+            var doc = XDocument.Parse(new RdlConverter { Root = subreport ? new ReportDefinition() : null }.Convert(Address(suppress)));
+            var ns = doc.Root!.Name.Namespace;
+            return doc.Descendants(ns + "Details").Elements(ns + "TableRows").Elements(ns + "TableRow")
+                .Where(r => r.Element(ns + "Visibility") is null).Select(r => r.Element(ns + "Height")!.Value).ToList();
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(DetailRows(subreport: true), Is.EqualTo(new[] { "11pt" }));
+            Assert.That(DetailRows(subreport: true, suppress: true), Is.Empty, "suppressed, it takes none");
+            Assert.That(DetailRows(subreport: false), Is.Empty, "a report of its own is left as it was");
+        });
+    }
 }

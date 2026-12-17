@@ -17,11 +17,11 @@ public class ShapeDownGroupTests
 {
     // A group's header, details and footer, 480, 240 and 400 twips tall, with a shape from 200
     // twips down the header to 100 down the footer.
-    private static XElement Table(ShapeObject shape, bool canGrow = false, int amountLeft = 4320)
+    private static XElement Table(ShapeObject shape, bool canGrow = false, int amountLeft = 4320, int endBottom = 100)
     {
         var footer = new Section { Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 400 };
         shape.EndSection = footer;
-        shape.EndBottomTwips = 100;
+        shape.EndBottomTwips = endBottom;
         var doc = XDocument.Parse(new RdlConverter().Convert(new ReportDefinition
         {
             Fields =
@@ -60,6 +60,20 @@ public class ShapeDownGroupTests
 
     private static BoxObject Frame() => new() { Name = "Frame", Bounds = new(720, 200, 7200, 5000),
         Format = new ObjectFormat { BorderTop = 1, BorderWidthTwips = 20 } };
+
+    // A box that ends at the very top of the footer has its last piece in the details, which
+    // print for every record: closed there, it drew a line under each.
+    [Test]
+    public void ABoxThatEndsAtTheFootersTop_DrawsNoLineUnderEachRecord()
+    {
+        var details = Named(Band(Table(Frame(), endBottom: 0), "Details"), "Frame");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Border(details, "Bottom"), Is.EqualTo("None"));
+            Assert.That(Border(details, "Left"), Is.EqualTo("Solid"));
+        });
+    }
 
     [Test]
     public void ABoxFromAGroupsHeaderToItsFooter_HasAPieceInEachSection()

@@ -108,6 +108,49 @@ public class SubreportPlacementTests
         }
     }
 
+    // Crystal prints a subreport's Details for each of its records though it holds nothing, and
+    // draws the subreport's bottom border below them all: under twelve records of an empty
+    // Details, an address printed as a cover has its border that much lower than under one.
+    [TestCase(1)]
+    [TestCase(12)]
+    public async Task ASubreportsBottomBorder_IsBelowItsEmptyDetails(int records)
+    {
+        var child = Child();
+        child.Sections[1] = new Section { Type = SectionType.Details, HeightTwips = 240 };
+        child.Sections[0].Objects.Add(new FieldObject { Name = "ItemField", FieldName = "Item", Bounds = new(0, 300, 2880, 240) });
+        var parent = new ReportDefinition
+        {
+            ReportTitle = "Parent",
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 420, Objects = [
+                new SubreportObject { Name = "Sub1", SubreportName = "Sub1", Bounds = new(0, 120, 4320, 300), Report = child,
+                    Format = new ObjectFormat { BorderBottom = 1, BorderWidthTwips = 20 } }] }]
+        };
+        var rows = new DataTable();
+        rows.Columns.Add("Item", typeof(string));
+        for (int i = 0; i < records; i++)
+            rows.Rows.Add($"Item{i}");
+        var overrides = new RuntimeOverrides();
+        overrides.SubreportData["Sub1"] = rows;
+
+        string dir = Path.Combine(Path.GetTempPath(), "subempty-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var report = await ReportEngine.LoadAsync(parent, overrides, dir, []);
+            using var pages = await report.BuildPages();
+            var items = pages.Cast<Page>().First().Cast<PageItem>().ToList();
+            var title = items.OfType<PageText>().Single(t => t.Text == "CHILD-TITLE");
+            var border = items.OfType<PageRectangle>().Single(r => r.SI.BStyleBottom == BorderStyleEnum.Solid);
+
+            // The report header's 30pt, 12pt for each record and the 2pt held over the border.
+            Assert.That(border.Y + border.H - title.Y, Is.EqualTo(30f + 12f * records + 2f).Within(1f));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     // Crystal prints a subreport's report header and footer when it has no rows, and its
     // details once, their fields blank. The engine drew nothing in its place until each
     // companion carried a dataset with one row that no data region reads (#38). The report

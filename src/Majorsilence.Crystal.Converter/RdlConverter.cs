@@ -1784,8 +1784,17 @@ public sealed class RdlConverter
             !groupBands.Contains(s))
             .ToList();
 
+        // A subreport's Details that holds nothing has no table of its own to take its height in
+        // for each record, under the report header, so it gets one (see WriteHeaderOnlyTable).
+        int emptyDetailsTwips = !readsNoTable && detailObjects.Count == 0
+                                && (groupBands.Count > 0 || Root is not null && !ReferenceEquals(Root, report))
+            ? EmptyDetailsTwips(detailsSections)
+            : 0;
         bool needsHeaderOnlyTable = !hasTable && (tableHeaderSections.Count > 0 || fieldBoundPageFooters.Count > 0
-                                                  || groupBands.Count > 0);
+                                                  || groupBands.Count > 0
+                                                  // Text written free-form below would not move down with it.
+                                                  || emptyDetailsTwips > 0 && !freeFormSections.Any(s =>
+                                                      s.Type != SectionType.ReportHeader && HasRenderableContent(s)));
         bool writesTable = hasTable || needsHeaderOnlyTable || routedReportHeaders.Count > 0;
 
         // A report that reads no table at all - text, parameters, special fields only -
@@ -1865,7 +1874,7 @@ public sealed class RdlConverter
                         footerBelowDetails && tableHeaderSections.Count == 0 && groupBands.Count == 0
                             ? reportHeaderHeightTwips + bandsInBody.Sum(s => s.HeightTwips)
                             : reportHeaderHeightTwips + EmptyPageHeaderTwips(report, tableHeaderSections),
-                        groupBands: groupBands, detailsSections: detailsSections,
+                        groupBands: groupBands, detailsSpaceTwips: emptyDetailsTwips,
                         // The report footer's text is written below, where it stands under the
                         // Details; a row of it here as well printed it twice.
                         reportFooterText: !(footerBelowDetails && freeFormSections.Any(s => s.Type == SectionType.ReportFooter)));
@@ -2923,6 +2932,10 @@ public sealed class RdlConverter
         }
     }
 
+    // The height an empty Details takes for each record: that of its sections that print.
+    private static int EmptyDetailsTwips(List<Section> detailsSections) =>
+        detailsSections.Where(s => !s.Suppress && s.SuppressFormula is null).Sum(s => s.HeightTwips);
+
     // Some Crystal "document card" templates (SAP Business One invoices, transfers, ...)
     // leave Details entirely empty — the whole per-record display lives in Page
     // Header/Footer FieldObjects instead (see tableHeaderSections/fieldBoundPageFooters
@@ -2935,7 +2948,7 @@ public sealed class RdlConverter
     private void WriteHeaderOnlyTable(XmlWriter w, ReportDefinition report,
         List<Section> tableHeaderSections, List<Section> fieldBoundPageFooters, int topOffsetTwips,
         string tableName = "Table1", bool includeReportFooter = true,
-        List<Section>? groupBands = null, List<Section>? detailsSections = null, bool reportFooterText = true)
+        List<Section>? groupBands = null, int detailsSpaceTwips = 0, bool reportFooterText = true)
     {
         groupBands ??= [];
         int width = report.Page.WidthTwips - report.Page.LeftMarginTwips - report.Page.RightMarginTwips;
@@ -2976,12 +2989,10 @@ public sealed class RdlConverter
 
         // A grouped report's empty Details still takes its height for every record, as
         // Crystal lays it out: parking__orders' month headers stand apart by that blank space,
-        // one Details height per order. Without groups the table exists only to give its
-        // header band a data scope, and the row stays hidden (see below).
-        int detailsSpaceTwips = groupBands.Count > 0
-            ? (detailsSections ?? []).Where(s => !s.Suppress && s.SuppressFormula is null).Sum(s => s.HeightTwips)
-            : 0;
-
+        // one Details height per order. So does a subreport's, under which its object's border is
+        // drawn: an address printed as a receipt's cover, over twelve records of an empty 221-twip
+        // Details, is underlined 2,652 twips below the address. A table that exists only to
+        // give its header band a data scope keeps the row hidden (see below).
         w.WriteStartElement("Details", RdlNs);
         // Those blank records count towards New Page After N Visible Records, as printed ones
         // do: see DetailRecordsPerPageCondition.
@@ -9514,12 +9525,16 @@ public sealed class RdlConverter
                         drawn.Add((section, shape.Bounds with { Top = top, Height = bottom - top }));
                 }
                 // Edges go on the first and last pieces drawn: ending in a suppressed header,
-                // Top5USA-piechart's frame is closed at the bottom of the header before it.
+                // Top5USA-piechart's frame is closed at the bottom of the header before it. A
+                // frame that ends below the details is not closed in them: they print for every
+                // record, and an invoice's had a rule under each line that Crystal does not draw.
                 for (int p = 0; p < drawn.Count; p++)
                 {
                     if (!pieces.TryGetValue(drawn[p].Section, out var list))
                         pieces[drawn[p].Section] = list = [];
-                    list.Add((shape, drawn[p].Bounds, p > 0, p < drawn.Count - 1));
+                    bool openBottom = p < drawn.Count - 1
+                        || drawn[p].Section is { Type: SectionType.Details } last && !ReferenceEquals(last, end);
+                    list.Add((shape, drawn[p].Bounds, p > 0, openBottom));
                 }
             }
     }

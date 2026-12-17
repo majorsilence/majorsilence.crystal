@@ -538,6 +538,14 @@ public class ShapeAndBandTests
         Assert.That(RptParser.EitherSuppresses(own, area), Is.EqualTo(own));
     }
 
+    // A section's suppress formula that was commented out decides nothing, and its box does.
+    [TestCase("//OnFirstRecord = FALSE", null)]
+    [TestCase("// was:\r\n//{?Rate1} = ''", "not OnLastRecord")]
+    public void ASectionsCommentedOutSuppressFormula_IsNone(string own, string? area)
+    {
+        Assert.That(RptParser.EitherSuppresses(own, area), Is.Null);
+    }
+
     // Print at Bottom of Page is the Int16 at 19..20 of the flags, for a section in a
     // section's record and for an area as a whole in the area's.
     [Test]

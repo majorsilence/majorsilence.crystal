@@ -4576,10 +4576,14 @@ public sealed partial class RptParser
     // holds a section per rate whose own formula hides it when the rate is blank; Crystal prints
     // the rates under the last invoice only, where they printed under every one. The two are
     // joined as one Crystal-syntax expression; a formula of statements (";"), or one in Basic
-    // syntax, cannot be, and keeps the section's own alone as before.
+    // syntax, cannot be, and keeps the section's own alone as before. One that is nothing but
+    // comments decides nothing, and the section's Suppress box does, as for an object: an empty
+    // Details under "//OnFirstRecord = FALSE" prints, and takes its height for every record.
     internal static string? EitherSuppresses(string? own, string? area)
     {
-        if (own is null || area is null || IsCommentsOnly(own) || IsCommentsOnly(area)
+        if (own is null || IsCommentsOnly(own))
+            return null;
+        if (area is null || IsCommentsOnly(area)
             || !IsOneExpression(own) || !IsOneExpression(area))
             return own;
         return $"({area}\r\n) or ({own}\r\n)";
