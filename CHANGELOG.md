@@ -3,7 +3,12 @@
 Release notes, newest first. [BACKLOG.md](BACKLOG.md) has the measurements behind each
 line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
-## Unreleased
+## v0.7.0
+
+**Changed**
+
+- **Majorsilence.Reporting 27.0.0-alpha.18**, which the fixes below that name an engine
+  release need.
 
 **Fixed**
 
@@ -395,10 +400,6 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
   with Across then Down body columns). Across then Down with no cell height is still printed
   one to a line across the page, as Crystal prints it.
 
-## Unreleased
-
-**Fixed**
-
 - **A chart is drawn in Crystal's colours.** Crystal draws a chart's series, a pie's
   slices, or the bars of a chart coloured by category in the colours its template lists,
   in order: steel blue, orange, green, red-orange and on. They were read from the template
@@ -407,10 +408,6 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
   (CustomPaletteColors, from Majorsilence Reporting 27.0.0-alpha.16). A fill the template
   gives a pattern, which Crystal draws as a hatch, is not drawn in its colour alone, so the
   list stops before it; a chart whose first fill has one keeps the engine's palette.
-
-## Unreleased
-
-**Fixed**
 
 - **A chart whose "on change of" is in original order charts the records as they come, as
   Crystal does.** Crystal starts a category wherever the value changes from one record to
