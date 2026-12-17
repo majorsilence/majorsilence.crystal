@@ -107,6 +107,38 @@ public class GroupBandPlacementTests
         Assert.That(Points(total.Element(Rdl + "Left")?.Value), Is.EqualTo(126).Within(0.1));
     }
 
+    // Two labels over one column: the column's cell holds one, and the other went to the edge
+    // of the next empty cell, or of a row of its own.
+    [Test]
+    public void ALabelWithNoColumnOfItsOwn_PrintsWhereItIsPlaced()
+    {
+        var rdl = Converted(Orders(Footer(0),
+            new FieldObject { Name = "Name", FieldName = "Region", Bounds = new(1080, 0, 1440, 240) },
+            new TextObject { Name = "Owing", Text = "Owing", Bounds = new(3960, 0, 600, 240) },
+            new TextObject { Name = "Paid", Text = "Paid", Bounds = new(4620, 0, 600, 240) }));
+
+        var paid = Band(rdl, "Header").Descendants(Rdl + "Textbox").Single(t => t.Element(Rdl + "Value")?.Value == "Paid");
+        // From the table's left edge, where the first column starts.
+        Assert.That(Points(paid.Element(Rdl + "Left")?.Value), Is.EqualTo((4620 - 1080) / 20.0).Within(0.1));
+    }
+
+    // A level's second header section has no cells of its own: its one label went into the
+    // first column's.
+    [Test]
+    public void ALabelInASecondHeaderSection_PrintsWhereItIsPlaced()
+    {
+        var report = Orders(Footer(0), new FieldObject { Name = "Name", FieldName = "Region", Bounds = new(1080, 0, 1440, 240) });
+        report.Sections.Insert(1, new Section { Type = SectionType.GroupHeader, GroupLevel = 0, HeightTwips = 300,
+            Objects = [new TextObject { Name = "Note", Text = "Note", Bounds = new(1200, 60, 600, 240) }] });
+
+        var note = Band(Converted(report), "Header").Descendants(Rdl + "Textbox").Single(t => t.Element(Rdl + "Value")?.Value == "Note");
+        Assert.Multiple(() =>
+        {
+            Assert.That(Points(note.Element(Rdl + "Left")?.Value), Is.EqualTo(6).Within(0.1));
+            Assert.That(Points(note.Element(Rdl + "Top")?.Value), Is.EqualTo(3).Within(0.1));
+        });
+    }
+
     [Test]
     public void ATotalUnderItsColumn_StaysInTheColumnsCell()
     {

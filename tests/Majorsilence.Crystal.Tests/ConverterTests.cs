@@ -2692,15 +2692,16 @@ public class ConverterTests
 
         var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report));
         var ns = doc.Root!.Name.Namespace;
-        string? PaddingRight(string band) => doc.Descendants(ns + "TableGroup")
+        System.Xml.Linq.XElement Box(string band) => doc.Descendants(ns + "TableGroup")
             .SelectMany(g => g.Elements(ns + band)).SelectMany(b => b.Descendants(ns + "Textbox"))
-            .Single(t => (string?)t.Element(ns + "Value") == "Amount Still Owing")
-            .Element(ns + "Style")?.Element(ns + "PaddingRight")?.Value;
+            .Single(t => (string?)t.Element(ns + "Value") == "Amount Still Owing");
+        string? PaddingRight(string band) => Box(band).Element(ns + "Style")?.Element(ns + "PaddingRight")?.Value;
 
         Assert.Multiple(() =>
         {
             Assert.That(PaddingRight("Header"), Is.EqualTo("9.95pt"));
-            Assert.That(PaddingRight("Footer"), Is.EqualTo("23.45pt"));
+            // No column's, the footer's note keeps its own box of 1,170 twips.
+            Assert.That(Box("Footer").Element(ns + "Width")?.Value, Is.EqualTo("58.5pt"));
         });
     }
 

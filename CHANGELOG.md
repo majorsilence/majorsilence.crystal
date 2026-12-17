@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A label, picture or total in a group's band that has no column under it prints where it is
+  placed.** Crystal prints every object of a group header or footer at its own place. Here an
+  object that no detail column lines up with was put in the next empty cell of the band's row,
+  or in rows of its own below it, so a register's count and its caption printed a column
+  or two away and every row after it lower down. Such a band is now written as one area with
+  each object at its place, as a second header or footer section of the group is.
+
 - **Text in more than one size stands where Crystal sets it.** Crystal draws each line's
   baseline its own font's ascent below the line's top. A text object with a 14pt title, an
   empty 10pt line and paragraphs in 11pt had its first line placed by the font most of the

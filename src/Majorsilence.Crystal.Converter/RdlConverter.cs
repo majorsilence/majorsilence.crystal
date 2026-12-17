@@ -1927,7 +1927,7 @@ public sealed class RdlConverter
                         // cannot resolve out here at Body level — no DataRegion ancestor —
                         // so emitting one here is a guaranteed fatal costing the whole
                         // report. Group-section images now get rows inside the band that
-                        // owns them (WriteQueuedExtrasRows) and so never reach this list;
+                        // owns them (WriteGroupBandFreeForm) and so never reach this list;
                         // this stays as a backstop for any that still would.
                         .Where(o => o is not ImageObject { Source: ImageSourceKind.Database })
                         .Where(o => !consumedByTable.Contains(o))
@@ -2321,8 +2321,7 @@ public sealed class RdlConverter
                     }
 
                     // Everything in the group header the row's own cells do not write -
-                    // subreports, images, and fields that are not a column's - gets placed
-                    // into whatever cells would otherwise be empty.
+                    // subreports, images, and fields that are not a column's.
                     var ghWritten = ghLabels.Values.Cast<ReportObject>()
                         .Concat(Enumerable.Range(1, Math.Max(0, totalCols - 1)).Select(HeaderColumnField).OfType<FieldObject>())
                         .Concat(ghTextObj is null && ghFieldObj is not null ? [ghFieldObj] : [])
@@ -2341,11 +2340,6 @@ public sealed class RdlConverter
                         return ghFo is not null && dbFieldMap.ContainsKey(NormalizeFieldName(ghFo.FieldName)) ? ghFo : null;
                     }
 
-                    // The cells the extras can fill: the columns after the caption that hold
-                    // neither a summary field nor a label.
-                    int ghFreeCells = Enumerable.Range(1, Math.Max(0, totalCols - 1))
-                        .Count(ci => HeaderColumnField(ci) is null && !ghLabels.ContainsKey(ci));
-
                     // A summary field goes into the column of the detail field it summarises,
                     // whether or not Crystal draws it there. One drawn in another column -
                     // Top5USAunderlay's percentage, beside the group name where the details'
@@ -2353,17 +2347,11 @@ public sealed class RdlConverter
                     // every object keeps its own position, as the group footer is.
                     bool ghFieldsOutOfPlace = Enumerable.Range(1, Math.Max(0, Math.Min(totalCols, columns.Count) - 1))
                         .Any(ci => HeaderColumnField(ci) is FieldObject f && ColumnIndexForLeft(f.Bounds.Left, columnStarts) != ci);
-                    // The extras fill the free cells left to right, wherever they stood, as the
-                    // footer's do (see gfExtrasOutOfPlace): a ledger's opening balances, drawn
-                    // under its amount columns, went into the two columns after the caption.
-                    var ghFreeColumns = Enumerable.Range(1, Math.Max(0, totalCols - 1))
-                        .Where(ci => HeaderColumnField(ci) is null && !ghLabels.ContainsKey(ci)).ToList();
-                    bool ghExtrasOutOfPlace = ghExtras.Select((o, k) => (o, k)).Any(p =>
-                        p.k >= ghFreeColumns.Count
-                        || StartsInLeadColumn(p.o, columnStarts, leadCols)
-                        || ColumnIndexForLeft(p.o.Bounds.Left, columnStarts) != ghFreeColumns[p.k]
-                        || ColumnIndexForLeft(p.o.Bounds.Left + Math.Max(0, p.o.Bounds.Width - 1), columnStarts) != ghFreeColumns[p.k]
-                        || WiderThanItsCell(p.o, ghFreeColumns[p.k], columnStarts, colWidths));
+                    // A cell holds an object of its own column, from the column's left edge on. The
+                    // rest - an object no column has, a caption drawn left of the column it would
+                    // go into - stands where it is placed only in a free-form row.
+                    bool ghOutsideCells = ghExtras.Count > 0
+                        || !captionInLead && columnStarts.Count > 0 && captionLeftTwips < columnStarts[0];
 
                     w.WriteStartElement("Header", RdlNs);
                     w.WriteElementString("RepeatOnNewPage", RdlNs, ghSection.RepeatGroupHeader ? "true" : "false");
@@ -2374,7 +2362,7 @@ public sealed class RdlConverter
                     // first words and drawn at the table's edge rather than where it stands.
                     // Crystal prints the header's objects where they are placed.
                     bool ghNoColumnPositions = columnStarts.Count == 0 && hasCaptionObject;
-                    if (ghExtras.Count > ghFreeCells || ghFieldsOutOfPlace || ghExtrasOutOfPlace || HoldsSeveralLines(ghSection)
+                    if (ghOutsideCells || ghFieldsOutOfPlace || HoldsSeveralLines(ghSection)
                         || DrawnBeneath(ghSection) || DrawsShape(ghSection) || ghNoColumnPositions)
                     {
                         WriteGroupBandFreeForm(w, ghSection, report, tableCols, tableLeftTwips, consumedExtras);
@@ -2435,14 +2423,13 @@ public sealed class RdlConverter
                                     lineBreak: TableCellLineBreak(ghLabel, report, ghLabelFrame is null ? colWidths[ci] : null),
                                     oneLine: PrintsOnOneLine(ghLabel, report), hidden: CellSuppressed(ghLabel, report));
                             }
-                            else if (!TryWriteQueuedObjectCell(w, ghExtras, report, consumedExtras, colWidths[ci]))
+                            else
                             {
                                 WriteTableCell(w, string.Empty);
                             }
                         }
                         w.WriteEndElement(); // TableCells
                         w.WriteEndElement(); // TableRow
-                        WriteQueuedExtrasRows(w, ghExtras, report, consumedExtras, totalCols, ghSection, leadCols, colWidths);
                     }
                     // Crystal splits one group level across several sections (a header strip
                     // per subreport, say), but only one of them maps to this band's row.
@@ -2454,8 +2441,7 @@ public sealed class RdlConverter
                                  s.GroupLevel == gi && !ReferenceEquals(s, ghSection)))
                     {
                         WriteSectionBreakRow(w, surplus, report, tableCols, after: false);
-                        WriteSurplusGroupBand(w, surplus, report, consumedExtras, totalCols, leadCols,
-                            tableCols, tableLeftTwips, columnStarts, colWidths);
+                        WriteSurplusGroupBand(w, surplus, report, consumedExtras, tableCols, tableLeftTwips);
                         WriteSectionBreakRow(w, surplus, report, tableCols, after: true);
                     }
                     w.WriteEndElement(); // TableRows
@@ -2502,36 +2488,21 @@ public sealed class RdlConverter
                         return (string.Empty, fo);
                     }
 
-                    // The cells the extras can fill: every column this footer puts nothing of
-                    // its own in, and every column past the field columns.
-                    int gfFreeCells = Enumerable.Range(0, columns.Count).Count(ci => FooterCell(ci).Value.Length == 0)
-                                      + (totalCols - columns.Count);
-
-                    // The extras fill free cells left to right, wherever they stood in Crystal. One
-                    // that would land in another column, or that spans several, is better placed
-                    // free-form, where every object keeps its own position: USA-Orders-RWB's
-                    // %Amount, drawn across the Order Amount column, went into the first column.
-                    var gfFreeColumns = Enumerable.Range(0, columns.Count).Where(ci => FooterCell(ci).Value.Length == 0).ToList();
-                    bool gfExtrasOutOfPlace = gfExtras.Select((o, k) => (o, k)).Any(p =>
-                        p.k >= gfFreeColumns.Count
-                        || StartsInLeadColumn(p.o, columnStarts, leadCols)
-                        || ColumnIndexForLeft(p.o.Bounds.Left, columnStarts) != gfFreeColumns[p.k]
-                        || ColumnIndexForLeft(p.o.Bounds.Left + Math.Max(0, p.o.Bounds.Width - 1), columnStarts) != gfFreeColumns[p.k]
-                        || WiderThanItsCell(p.o, gfFreeColumns[p.k], columnStarts, colWidths));
-
-                    // So is a footer whose total stands clear of the column it totals: Crystal
-                    // prints it where it is placed, and a subtotal drawn under the names, left
-                    // of the amounts it totals, went into their column, a column's width to the
-                    // right, and the label beside it with it.
-                    bool gfTotalsOutOfPlace = gfWritten.OfType<FieldObject>().Any(f =>
-                        detailFieldObjects.FirstOrDefault(d => string.Equals(NormalizeFieldName(d.FieldName),
-                            NormalizeFieldName(f.FieldName), StringComparison.OrdinalIgnoreCase)) is { } d
-                        && (f.Bounds.Left >= d.Bounds.Left + d.Bounds.Width || d.Bounds.Left >= f.Bounds.Left + f.Bounds.Width));
+                    // A cell holds the total of its own column, from the column's left edge on. Crystal
+                    // prints every object where it is placed: a subtotal drawn wider than the amounts
+                    // above it, or a column's width to their left, went into their column with its
+                    // border no wider than they are and at the top of the row, and a name beside it
+                    // went to the edge of the first empty cell. A footer with anything the cells
+                    // would move is a free-form row, where every object keeps its place.
+                    bool gfOutsideCells = gfExtras.Count > 0
+                        || Enumerable.Range(0, columns.Count).Select(ci => (Column: ci, FooterCell(ci).Field))
+                            .Any(c => c.Field is { } f && (BandCellFrame(f, c.Column, columnStarts) is null
+                                || f.Bounds.Left < columnStarts[c.Column]));
 
                     w.WriteStartElement("Footer", RdlNs);
                     w.WriteStartElement("TableRows", RdlNs);
                     WriteSectionBreakRow(w, gfSection, report, tableCols, after: false);
-                    if (gfExtras.Count > gfFreeCells || gfExtrasOutOfPlace || gfTotalsOutOfPlace || HoldsSeveralLines(gfSection)
+                    if (gfOutsideCells || HoldsSeveralLines(gfSection)
                         || DrawnBeneath(gfSection) || DrawsShape(gfSection) || PrintsAtBottomAsARow(report, gfSection))
                     {
                         WriteGroupBandFreeForm(w, gfSection, report, tableCols, tableLeftTwips, consumedExtras);
@@ -2551,8 +2522,6 @@ public sealed class RdlConverter
                         for (int ci = 0; ci < columns.Count; ci++)
                         {
                             var (cellValue, fo) = FooterCell(ci);
-                            if (cellValue.Length == 0 && TryWriteQueuedObjectCell(w, gfExtras, report, consumedExtras, colWidths[ci]))
-                                continue;
                             var gfFrame = BandCellFrame(fo, ci, columnStarts);
                             WriteTableCell(w, cellValue, fo?.Format,
                                 frame: gfFrame,
@@ -2560,13 +2529,9 @@ public sealed class RdlConverter
                                 oneLine: PrintsOnOneLine(fo, report), hidden: CellSuppressed(fo, report));
                         }
                         for (int ci = columns.Count; ci < totalCols; ci++)
-                        {
-                            if (!TryWriteQueuedObjectCell(w, gfExtras, report, consumedExtras, colWidths[ci]))
-                                WriteTableCell(w, string.Empty);
-                        }
+                            WriteTableCell(w, string.Empty);
                         w.WriteEndElement(); // TableCells
                         w.WriteEndElement(); // TableRow
-                        WriteQueuedExtrasRows(w, gfExtras, report, consumedExtras, totalCols, gfSection, leadCols, colWidths);
                     }
                     WriteSectionBreakRow(w, gfSection, report, tableCols, after: true);
                     // Surplus footer sections at this level — see the header band above.
@@ -2574,8 +2539,7 @@ public sealed class RdlConverter
                                  s.GroupLevel == gi && !ReferenceEquals(s, gfSection)))
                     {
                         WriteSectionBreakRow(w, surplus, report, tableCols, after: false);
-                        WriteSurplusGroupBand(w, surplus, report, consumedExtras, totalCols, leadCols,
-                            tableCols, tableLeftTwips, columnStarts, colWidths);
+                        WriteSurplusGroupBand(w, surplus, report, consumedExtras, tableCols, tableLeftTwips);
                         WriteSectionBreakRow(w, surplus, report, tableCols, after: true);
                     }
                     w.WriteEndElement(); // TableRows
@@ -4251,46 +4215,6 @@ public sealed class RdlConverter
         || f.BorderLeft != 0 || f.BorderRight != 0 || f.BorderTop != 0 || f.BorderBottom != 0;
 
     /// <summary>
-    /// Emits group-row objects that the band's own cells had no room for as extra rows in
-    /// the same band, one cell per column until the queue drains. These have to stay
-    /// inside the table: a database-bound image or a field-bound subreport carries Fields!
-    /// references, which resolve only within a DataRegion, so the free-form Body path
-    /// cannot host them at all — it produces "Field 'X' not found" for a column that is
-    /// right there in the DataSet.
-    /// </summary>
-    // leadCols is padding, not placement: an object queued out of a band belongs over a
-    // data column, never in the spacer that only exists so the band can reach left of them.
-    private void WriteQueuedExtrasRows(XmlWriter w, Queue<ReportObject> extras, ReportDefinition report,
-        List<ReportObject> consumedExtras, int totalCols, Section section, int leadCols = 0, List<int>? colWidths = null)
-    {
-        while (extras.Count > 0)
-        {
-            int before = extras.Count;
-            StartTableRow(w, TwipsToRdl(section.HeightTwips > 0 ? section.HeightTwips : 240), section);
-            WriteRowVisibility(w, section, report);
-            w.WriteStartElement("TableCells", RdlNs);
-            for (int si = 0; si < leadCols; si++)
-                WriteTableCell(w, string.Empty);
-            for (int ci = 0; ci < totalCols; ci++)
-                if (!TryWriteQueuedObjectCell(w, extras, report, consumedExtras,
-                        colWidths is not null && ci < colWidths.Count ? colWidths[ci] : null))
-                    WriteTableCell(w, string.Empty);
-            w.WriteEndElement(); // TableCells
-            w.WriteEndElement(); // TableRow
-            // TryWriteQueuedObjectCell can decline everything left in the queue (an object
-            // kind it has no cell writer for); stop rather than emit blank rows forever.
-            if (extras.Count == before) return;
-        }
-    }
-
-    /// <summary>
-    /// Writes a whole group band as one free-form row: every object at its own position,
-    /// the row as tall as the section. Used when the band's objects do not fit its cells,
-    /// because the overflow rows WriteQueuedExtrasRows writes are each as tall as the
-    /// section - a section of 128 objects over a one-column table came out as 44 copies
-    /// of its own height, 776 inches of rows for one group footer Crystal prints once.
-    /// </summary>
-    /// <summary>
     /// Whether a band's objects sit on more than one line: one starts at or below where the
     /// ones above it end. A row of cells holds one line, and a band laid out in several - a
     /// certificate's group header with the property, the requester, the owner and the
@@ -4384,6 +4308,11 @@ public sealed class RdlConverter
     // Whether the section is drawn beneath the ones after it, as a free-form row of no height.
     private bool DrawnBeneath(Section section) => _drawnBeneath.Contains(section);
 
+    /// <summary>
+    /// Writes a whole group band as one free-form row: every object at its own position,
+    /// the row as tall as the section. It stays inside the table, so a database-bound image or
+    /// a field-bound subreport still has the DataRegion its Fields! references need.
+    /// </summary>
     private void WriteGroupBandFreeForm(XmlWriter w, Section section, ReportDefinition report,
         int tableCols, int tableLeftTwips, List<ReportObject> consumedExtras)
     {
@@ -4392,33 +4321,22 @@ public sealed class RdlConverter
     }
 
     /// <summary>
-    /// A further section at a group level that already has its band row: its objects get
-    /// rows of their own, one per column, or - when they need more than one such row -
-    /// the whole section free-form, for the reason WriteGroupBandFreeForm gives. So is one
-    /// whose objects stand on several lines, as the first section's are: a work order's
-    /// second group header, labels over their values in two columns, came out as one row
-    /// of seventeen cells.
+    /// A further section at a group level that already has its band row, every object at its
+    /// own position.
     /// </summary>
     private void WriteSurplusGroupBand(XmlWriter w, Section surplus, ReportDefinition report,
-        List<ReportObject> consumedExtras, int totalCols, int leadCols, int tableCols, int tableLeftTwips,
-        List<int>? columnStarts = null, List<int>? colWidths = null)
+        List<ReportObject> consumedExtras, int tableCols, int tableLeftTwips)
     {
-        // Free-form too when an object spans columns, as for the level's first section: a
-        // certificate's paragraph of seven inches, put in the first cell, wrapped to two.
-        var extras = QueueGroupRowExtras(surplus, usedTextObject: null);
-        // A section with nothing in a cell still takes its height in Crystal, where a queue of
-        // nothing wrote no row at all: a listing's blank 5.75pt section between each account's
-        // address and its first line was gone, and a rule alone in a section with it. So does
+        bool printsNothing = QueueGroupRowExtras(surplus, usedTextObject: null).Count == 0;
+        if (printsNothing && surplus.HeightTwips <= 0 && !DrawsShape(surplus))
+            return;
+        // A section with nothing in it still takes its height in Crystal: a listing's blank
+        // 5.75pt section between each account's address and its first line was gone. So does
         // one set to Suppress Blank Section: with no objects in it there is nothing to be
         // blank, and the Crystal runtime prints a work order's empty 2.8pt group header, set
         // so, at its height under every task.
-        if (extras.Count == 0 && surplus.HeightTwips > 0 && !DrawnBeneath(surplus))
+        if (printsNothing && !HasRenderableContent(surplus))
         {
-            if (HasRenderableContent(surplus))
-            {
-                WriteGroupBandFreeForm(w, surplus, report, tableCols, tableLeftTwips, consumedExtras);
-                return;
-            }
             StartTableRow(w, TwipsToRdl(surplus.HeightTwips), surplus);
             WriteRowVisibility(w, surplus, report);
             w.WriteStartElement("TableCells", RdlNs);
@@ -4427,85 +4345,9 @@ public sealed class RdlConverter
             w.WriteEndElement(); // TableRow
             return;
         }
-        bool spansColumns = columnStarts is not null && extras.Any(o =>
-            ColumnIndexForLeft(o.Bounds.Left, columnStarts)
-            != ColumnIndexForLeft(o.Bounds.Left + Math.Max(0, o.Bounds.Width - 1), columnStarts));
-        // The cells take the objects in the order the section lists them, one per column, so
-        // an object listed out of its column's turn prints in another's: a bill's column
-        // headings came out as "Amount" beside "Issued", where the amounts print at the right.
-        bool outOfTurn = columnStarts is not null
-            && extras.Select((o, k) => ColumnIndexForLeft(o.Bounds.Left, columnStarts) != k).Any(b => b);
-        if (extras.Count > totalCols || HoldsSeveralLines(surplus) || spansColumns || outOfTurn
-            || extras.Any(o => StartsInLeadColumn(o, columnStarts, leadCols))
-            || DrawnBeneath(surplus) || DrawsShape(surplus) || PrintsAtBottomAsARow(report, surplus)
-            || HoldsSubreport(surplus))
-            WriteGroupBandFreeForm(w, surplus, report, tableCols, tableLeftTwips, consumedExtras);
-        else
-            WriteQueuedExtrasRows(w, extras, report, consumedExtras, totalCols, surplus, leadCols, colWidths);
+        WriteGroupBandFreeForm(w, surplus, report, tableCols, tableLeftTwips, consumedExtras);
     }
 
-    /// <summary>
-    /// Whether an object starts in the table's lead column, left of the first data column:
-    /// a cell can only hold it in a data column, where it would print that far right. A
-    /// letter whose only data column is an amount at the right edge printed its paragraph,
-    /// drawn from the left margin across the page, wrapped into the amount's narrow column.
-    /// </summary>
-    private static bool StartsInLeadColumn(ReportObject obj, List<int>? columnStarts, int leadCols) =>
-        leadCols > 0 && columnStarts is { Count: > 0 } && obj.Bounds.Left < columnStarts[0];
-
-    // Where the details' positions can't be read (their objects overlap or share a left edge,
-    // so columnStarts is empty), a band's object can't be matched to a column by where it
-    // stands. One wider than the cell it would fill is out of place all the same: Crystal
-    // prints it across its own width, and in the cell it was cut short or, centred, set a
-    // column's width or more to the left of where Crystal centres it.
-    private static bool WiderThanItsCell(ReportObject obj, int column, List<int> columnStarts, List<int> colWidths) =>
-        columnStarts.Count == 0 && column < colWidths.Count && obj.Bounds.Width > colWidths[column];
-
-    // cellWidthTwips is the width of the column the cell is in, where the caller knows it.
-    private bool TryWriteQueuedObjectCell(XmlWriter w, Queue<ReportObject> extras, ReportDefinition report,
-        List<ReportObject> consumedExtras, int? cellWidthTwips = null)
-    {
-        if (extras.Count == 0) return false;
-        var obj = extras.Dequeue();
-        consumedExtras.Add(obj);
-        switch (obj)
-        {
-            case SubreportObject sub:
-                WriteSubreportTableCell(w, sub, report);
-                return true;
-            case ImageObject img:
-                WriteImageTableCell(w, img);
-                return true;
-            case TextObject text:
-                // Same leading-"=" hazard as in ResolveTextWithFieldRefs.
-                string printed = PrintedText(text);
-                WriteTableCell(w, printed.StartsWith('=') || printed.Contains('\n') ? $"={QuoteLiteral(printed)}" : printed,
-                    text.Format, inset: QueuedCellInset(text), boxHeightTwips: text.Bounds.Height,
-                    lineBreak: TableCellLineBreak(text, report, cellWidthTwips),
-                    oneLine: PrintsOnOneLine(text, report), hidden: CellSuppressed(text, report));
-                return true;
-            case ChartObject chart:
-                WriteChartTableCell(w, chart, report);
-                return true;
-            case FieldObject fo:
-                var groupNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                for (int gi = 0; gi < report.Groups.Count; gi++)
-                    groupNames[$"Group #{gi + 1} Name"] = GroupNameExpression(report.Groups[gi]);
-                WriteTableCell(w, PlacedFieldValue(fo, report, BuildKnownFieldsMap(report), groupNames, BuildParameterMap(report)), fo.Format,
-                    inset: QueuedCellInset(fo), boxHeightTwips: fo.Bounds.Height,
-                    lineBreak: TableCellLineBreak(fo, report, cellWidthTwips),
-                    oneLine: PrintsOnOneLine(fo, report), hidden: CellSuppressed(fo, report));
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    // A queued object prints at its own depth in its band, as the band's other cells do: a
-    // statement's "Total" label and the group's name, drawn 120 twips down the footer, print
-    // level with the totals beside them in Crystal, where the cell set them at the row's top.
-    // The row is as tall as the band, so the object's top is its depth in the cell.
-    private static CellInset QueuedCellInset(ReportObject obj) => new(0, 0, Math.Max(0, obj.Bounds.Top), 0);
 
     /// <summary>
     /// What a placed field object shows, resolved the way the free-form layout always has:
@@ -4599,51 +4441,6 @@ public sealed class RdlConverter
                        ?? EmPointsFor(sub.Format.FontName, size, sub.Format.Bold, sub.Format.Italic) * (1854 + 434 + 67) / 2048.0;
         int line = (int)Math.Ceiling(pitch * 20);
         return line > sub.Bounds.Height ? sub.Bounds with { Height = line } : sub.Bounds;
-    }
-
-    private void WriteSubreportTableCell(XmlWriter w, SubreportObject sub, ReportDefinition report)
-    {
-        if (sub.OnDemand)
-        {
-            string caption = OnDemandCaption(sub, report, BuildKnownFieldsMap(report), BuildParameterMap(report));
-            w.WriteStartElement("TableCell", RdlNs);
-            w.WriteStartElement("ReportItems", RdlNs);
-            w.WriteStartElement("Textbox", RdlNs);
-            w.WriteAttributeString("Name", $"Textbox_{++_textboxCounter}");
-            w.WriteElementString("Value", RdlNs, caption);
-            w.WriteElementString("CanGrow", RdlNs, "false");
-            WriteObjectStyle(w, OnDemandCaptionFormat(sub.Format), caption);
-            w.WriteEndElement(); // Textbox
-            w.WriteEndElement(); // ReportItems
-            w.WriteEndElement(); // TableCell
-            return;
-        }
-        // In a Rectangle, as a free-form band places one (WriteFreeFormObjects), at its own
-        // depth in the band and as wide as its object. Straight in the cell, the engine took
-        // the column's position, which already counts the page's left margin, as the
-        // subreport's own left and added the margin again: a receipt run as a subreport
-        // printed a margin's width right of where Crystal prints it, and as wide as the column.
-        string subName = SanitizeName(sub.Name.Length > 0 ? sub.Name : $"subreport_{++_textboxCounter}");
-        w.WriteStartElement("TableCell", RdlNs);
-        w.WriteStartElement("ReportItems", RdlNs);
-        w.WriteStartElement("Rectangle", RdlNs);
-        w.WriteAttributeString("Name", subName + "_Frame");
-        WriteObjectPosition(w, sub.Bounds with { Left = 0 });
-        WriteFrameStyle(w, sub.Format);
-        w.WriteStartElement("ReportItems", RdlNs);
-        w.WriteStartElement("Subreport", RdlNs);
-        w.WriteAttributeString("Name", subName);
-        w.WriteElementString("Top", RdlNs, TwipsToRdl(0));
-        w.WriteElementString("Left", RdlNs, TwipsToRdl(0));
-        w.WriteElementString("Width", RdlNs, TwipsToRdl(sub.Bounds.Width));
-        w.WriteElementString("Height", RdlNs, TwipsToRdl(sub.Bounds.Height));
-        w.WriteElementString("ReportName", RdlNs, SubreportRdlName(_subreportNamePrefix, sub.SubreportName));
-        WriteSubreportParameters(w, sub, report);
-        w.WriteEndElement(); // Subreport
-        w.WriteEndElement(); // ReportItems
-        w.WriteEndElement(); // Rectangle
-        w.WriteEndElement(); // ReportItems
-        w.WriteEndElement(); // TableCell
     }
 
     private void WriteImageTableCell(XmlWriter w, ImageObject image)
@@ -7891,21 +7688,6 @@ public sealed class RdlConverter
         WriteItemVisibility(w, hiddenExpr);
         WriteChartContent(w, chart, report, name);
         w.WriteEndElement(); // Chart
-    }
-
-    // Chart placed in a group header/footer row of a tabular report — same content as
-    // WriteChart but without absolute position (the table grid positions the cell).
-    private void WriteChartTableCell(XmlWriter w, ChartObject chart, ReportDefinition? report)
-    {
-        w.WriteStartElement("TableCell", RdlNs);
-        w.WriteStartElement("ReportItems", RdlNs);
-        w.WriteStartElement("Chart", RdlNs);
-        string name = SanitizeName(chart.Name.Length > 0 ? chart.Name : $"chart_{++_textboxCounter}");
-        w.WriteAttributeString("Name", name);
-        WriteChartContent(w, chart, report, name);
-        w.WriteEndElement(); // Chart
-        w.WriteEndElement(); // ReportItems
-        w.WriteEndElement(); // TableCell
     }
 
     // Crystal stores a chart's group-by/summary field under its *display* name, which for

@@ -7,12 +7,12 @@ using System.Xml.Linq;
 namespace Majorsilence.Crystal.Tests;
 
 // A group footer's label and the group's name, drawn down the band beside its totals, print
-// level with the totals in Crystal: an object the band's own cells do not hold keeps its depth.
+// level with the totals in Crystal, each where it is placed: neither has a column of its own.
 [TestFixture]
 public class QueuedBandObjectTests
 {
     [Test]
-    public void ALabelDrawnDownAGroupFooter_PrintsAtItsDepth()
+    public void ALabelDrawnDownAGroupFooter_PrintsWhereItIsPlaced()
     {
         var report = new ReportDefinition
         {
@@ -42,11 +42,9 @@ public class QueuedBandObjectTests
         Assert.That(labels, Is.Not.Empty, doc.ToString());
         foreach (var label in labels)
         {
-            string? top = label.Element(ns + "Style")?.Element(ns + "PaddingTop")?.Value;
-            // 120 twips down, plus the drop of a text object's first baseline (Arial 8, no printer).
-            Assert.That(top, Is.Not.Null, label.ToString());
-            Assert.That(double.Parse(top!.Replace("pt", ""), System.Globalization.CultureInfo.InvariantCulture),
-                Is.GreaterThanOrEqualTo(6.0), label.ToString());
+            // 120 twips down and 2,760 across; in the first empty cell it printed at the cell's edge.
+            Assert.That((string?)label.Element(ns + "Top"), Is.EqualTo("6pt"), label.ToString());
+            Assert.That((string?)label.Element(ns + "Left"), Is.EqualTo("138pt"), label.ToString());
         }
     }
 }

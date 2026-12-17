@@ -138,11 +138,11 @@ public class SubreportLayoutTests
         });
     }
 
-    // A group footer's subreport that goes in one of the band's cells is written in a frame
-    // as a free-form band's is, as wide as its object, not straight in the cell, where the
-    // engine counted the page's left margin twice and sized it to the column.
+    // A group footer's subreport is written in a frame at its own place, as wide as its
+    // object, not straight in one of the band's cells, where the engine counted the page's
+    // left margin twice and sized it to the column.
     [Test]
-    public void ASubreportInABandsCell_IsWrittenInAFrame()
+    public void AGroupFootersSubreport_IsWrittenInAFrameAtItsPlace()
     {
         var report = new ReportDefinition
         {
@@ -167,8 +167,8 @@ public class SubreportLayoutTests
         Assert.Multiple(() =>
         {
             Assert.That((string?)frame.Attribute("Name"), Is.EqualTo("Sub1_Frame"));
-            Assert.That(frame.Parent!.Parent!.Name.LocalName, Is.EqualTo("TableCell"));
-            Assert.That(frame.Element(ns + "Top")!.Value, Is.EqualTo("2pt"), "at its depth in the band");
+            Assert.That(frame.AncestorsAndSelf(ns + "Rectangle").Select(r => (string?)r.Element(ns + "Top")).Where(t => t is not null and not "0pt"),
+                Is.EqualTo(new[] { "2pt" }), "at its depth in the band");
             Assert.That(frame.Element(ns + "Width")!.Value, Is.EqualTo("100pt"), "as wide as its 2000-twip object");
             Assert.That(sub.Element(ns + "Left")!.Value, Is.EqualTo("0pt"));
         });
