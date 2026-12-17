@@ -7,6 +7,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Text in more than one size stands where Crystal sets it.** Crystal draws each line's
+  baseline its own font's ascent below the line's top. A text object with a 14pt title, an
+  empty 10pt line and paragraphs in 11pt had its first line placed by the font most of the
+  text is in, and the lines after a change of font by the first one's, so a letter printed
+  2 to 3pt high. The first line is now placed by its own font, and the line before a change
+  of font makes up the difference. A box that may not grow also counts its lines at the
+  pitch most of them are set at; counted at the title's, a letter lost its last line.
+
 - **A subreport is as tall as Crystal makes it where its details are empty.** Crystal prints
   a Details section for every record though it holds nothing, and draws a subreport's bottom
   border below all it prints: an address printed as a receipt's cover, over twelve records of

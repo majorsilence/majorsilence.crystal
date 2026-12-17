@@ -5048,7 +5048,7 @@ public sealed class RdlConverter
     private void WriteObjectStyle(XmlWriter w, ObjectFormat? fmt,
         string? valueExpr = null, CellInset inset = default, int? boxHeightTwips = null,
         bool cellRoomBelow = false, bool onlyWithValue = false, double? tallestRunPitch = null, string? behindColor = null,
-        Section? section = null)
+        Section? section = null, FontChanges? fontChanges = null)
     {
         if (fmt is null && inset == default) return;
         // Highlighting rules compare the object's own value, so they can only be emitted
@@ -5094,10 +5094,10 @@ public sealed class RdlConverter
         var (drop, topPadding, bottomPadding, lineHeight) = Layout(fmt);
         (int Drop, int Top, int Bottom, string? LineHeight) Layout(ObjectFormat? fmt)
         {
-            int drop = BaselineDropTwips(fmt is { InterpretsHtml: true, IsTextObject: false }
+            int drop = fontChanges?.FirstDropTwips ?? BaselineDropTwips(fmt is { InterpretsHtml: true, IsTextObject: false }
                 ? fmt with { IsTextObject = true } : fmt);
             int topPadding = inset.Top + drop;
-            int bottomPadding = Math.Max(inset.Bottom, 0) - drop;
+            int bottomPadding = Math.Max(inset.Bottom, 0) - drop - (fontChanges?.StepTwips ?? 0);
 
             // The pitch Crystal sets the lines at, which the engine otherwise takes from the font's
             // own ascent, descent and line gap; see LinePitchPoints.
@@ -5134,11 +5134,16 @@ public sealed class RdlConverter
                 // notice's four lines, three of them with bold words, lost the fourth.
                 if (!fmt.CanGrow && boxHeightTwips is int height && height > 0)
                 {
-                    double pitchTwips = pitch * fmt.LineSpacing * 20;
-                    double roomPitch = Math.Max(pitch, tallestRunPitch ?? 0) * fmt.LineSpacing;
+                    //
+                    // Text in more than one font is counted at the pitch most of it is set at, with
+                    // what its title and empty lines take more or less than that: counted at the
+                    // pitch of a 14pt title, a notice in 11pt lost its last line.
+                    double pitchTwips = fontChanges is null ? pitch * fmt.LineSpacing * 20 : fontChanges.MainPitch * 20;
+                    double extraTwips = fontChanges?.ExtraTwips ?? 0;
+                    double roomPitch = Math.Max(pitchTwips / 20, (tallestRunPitch ?? 0) * fmt.LineSpacing);
                     double enginePitchTwips = Math.Max(roomPitch * 20, WrittenPoints(roomPitch) * 20);
-                    int fit = (int)Math.Ceiling((CrystalLinesIn(height, pitchTwips) - 1) * enginePitchTwips
-                        + EngineLineTwips(fmt, fontSize)) + 1;
+                    int fit = (int)Math.Ceiling((CrystalLinesIn((int)(height - extraTwips), pitchTwips) - 1) * enginePitchTwips
+                        + extraTwips + EngineLineTwips(fontChanges?.Main ?? fmt, fontChanges?.Main.FontSize ?? fontSize)) + 1;
                     bottomPadding += height - fit;
                 }
             }
@@ -5797,6 +5802,7 @@ public sealed class RdlConverter
                         textBreak = default;
                     }
                     WriteTextboxCustom(w, PrintsOnOneLine(text, report), HoldsTab(textValue) || text.Text.Contains('\t'), textWrapInset);
+                    var fontChanges = runsHtml is null ? null : FontChangesOf(text, htmlFormat!);
                     WriteObjectStyle(w, runsHtml is null ? text.Format
                             : htmlFormat! with { Bold = false, Italic = false, Underline = false, InterpretsHtml = true },
                         ResolveTextWithFieldRefs(text.Text, knownFields, groupNameMap,
@@ -5805,7 +5811,8 @@ public sealed class RdlConverter
                         inset: textPadding + textBreak,
                         boxHeightTwips: textRoom.Height,
                         tallestRunPitch: runsHtml is null ? null
-                            : text.Runs.Select(r => TallerStyledPitch(r, htmlFormat!)).Max());
+                            : text.Runs.Select(r => TallerStyledPitch(r, htmlFormat!)).Max(),
+                        fontChanges: fontChanges);
                     w.WriteEndElement();
                     WriteGrowthHolderEnd(w, textHeld);
                     break;
@@ -6593,6 +6600,9 @@ public sealed class RdlConverter
         var starts = aligned ? text.Paragraphs.ToDictionary(p => p.Start) : [];
         int at = 0, paragraphStart = 0;
         double spacing = fmt.LineSpacing;
+        // The paragraph's line height where the font changes after it (see FontChangesOf).
+        var heights = FontChangesOf(text, fmt)?.LineHeights;
+        string stepped = "";
         TextRun? previousRun = null;
         foreach (var run in runs)
         {
@@ -6601,9 +6611,10 @@ public sealed class RdlConverter
             string Open() => (font is null ? "" : $"<span style=\"{RunFontStyle(run, fmt, spacing)}\">")
                 + (styledPitch is double pitch
                     ? $"<span style=\"line-height:{(pitch * spacing).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}pt\">" : "")
+                + stepped
                 + (run.Underline ? "<span style=\"text-decoration:underline\">" : "") + (run.Bold ? "<b>" : "") + (run.Italic ? "<i>" : "");
-            string close = (run.Italic ? "</i>" : "") + (run.Bold ? "</b>" : "") + (run.Underline ? "</span>" : "")
-                + (styledPitch is null ? "" : "</span>") + (font is null ? "" : "</span>");
+            string Close() => (run.Italic ? "</i>" : "") + (run.Bold ? "</b>" : "") + (run.Underline ? "</span>" : "")
+                + (stepped.Length == 0 ? "" : "</span>") + (styledPitch is null ? "" : "</span>") + (font is null ? "" : "</span>");
             bool opened = false;
             bool inReference = false;
             foreach (char c in run.Text)
@@ -6617,7 +6628,7 @@ public sealed class RdlConverter
                 // the line, so the rest of a letter moved up under an address with a line unused.
                 if (starts.TryGetValue(at, out var paragraph))
                 {
-                    html.Append(opened ? close : "")
+                    html.Append(opened ? Close() : "")
                         .Append(at > 0 && HoldsOnlyFields(all[paragraphStart..at]) ? "<br>" : "")
                         .Append(at > 0 ? "</div>" : "")
                         .Append("<div style=\"text-align:").Append(HtmlTextAlign(paragraph.Alignment))
@@ -6625,6 +6636,15 @@ public sealed class RdlConverter
                     opened = false;
                     paragraphStart = at;
                     spacing = paragraph.LineSpacing;
+                    stepped = heights is not null && heights.TryGetValue(at, out double height)
+                        ? LineHeightSpan(height) : "";
+                }
+                else if (!aligned && heights is { Count: > 0 } && previous == '\n'
+                    && (heights.ContainsKey(at) ? LineHeightSpan(heights[at]) : "") is var lineHeight && lineHeight != stepped)
+                {
+                    html.Append(opened ? Close() : "");
+                    opened = false;
+                    stepped = lineHeight;
                 }
                 // An empty paragraph's line is in the font of the line break that opens it: a
                 // notice's two empty lines in 8pt under paragraphs in 12pt were each a 12pt line,
@@ -6636,7 +6656,8 @@ public sealed class RdlConverter
                 {
                     if (starts.ContainsKey(at))
                         html.Append(previousRun is { } opener && RunFontStyle(opener, fmt, spacing) is { } blankFont
-                            ? $"<span style=\"{blankFont}\">&nbsp;</span>"
+                            ? $"<span style=\"{blankFont}\">{stepped}&nbsp;{(stepped.Length == 0 ? "" : "</span>")}</span>"
+                            : stepped.Length > 0 ? $"{stepped}&nbsp;</span>"
                             : previousRun is { } styledOpener && TallerStyledPitch(styledOpener, fmt) is double blankPitch
                                 ? $"<span style=\"line-height:{(blankPitch * spacing).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}pt\">&nbsp;</span>"
                                 : "&nbsp;");
@@ -6664,11 +6685,84 @@ public sealed class RdlConverter
                 });
             }
             if (opened)
-                html.Append(close);
+                html.Append(Close());
         }
         if (aligned)
             html.Append("</div>");
         return html.ToString();
+    }
+
+    private static string LineHeightSpan(double points) =>
+        $"<span style=\"line-height:{points.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}pt\">";
+
+    private sealed record FontChanges(Dictionary<int, double> LineHeights, int FirstDropTwips, int StepTwips,
+        ObjectFormat Main, double MainPitch, double ExtraTwips);
+
+    // What keeps the lines of a text in more than one font where Crystal sets them, for a text
+    // written as html; null for a text in one font. Crystal draws each line's baseline its own
+    // font's ascent below the line's top (see FirstBaselineTwips), lower than the engine by an
+    // amount that goes with the font (BaselineDropTwips), and the box's top padding can make up
+    // only the first line's, FirstDropTwips. Where the font changes, the difference goes into the
+    // height of the line before it, if that paragraph is one line: an empty one, or one that
+    // fits across the box. A notice's 14pt title over paragraphs in 11pt stands 4.7pt lower than
+    // the engine sets it and they 3.8pt, so the title's line is 0.9pt less tall. LineHeights are
+    // in points, by the paragraph's start, and StepTwips is what they add up to.
+    //
+    // Main is the format most of the text is in, MainPitch its pitch, and ExtraTwips what the
+    // paragraphs known to be one line add to lines all set at it, for the count of the lines
+    // that print (WriteObjectStyle).
+    private FontChanges? FontChangesOf(TextObject text, ObjectFormat fmt)
+    {
+        if (fmt.FontSize is not double || text.Runs.Where(r => !string.IsNullOrWhiteSpace(r.Text))
+                .Select(r => (r.FontName?.ToLowerInvariant(), r.FontSize)).Distinct().Count() < 2
+            || string.Concat(text.Runs.Select(r => r.Text)) is var all && all != text.Text)
+            return null;
+        ObjectFormat FormatOf(TextRun run) => fmt with
+        {
+            FontName = run.FontName ?? fmt.FontName, FontSize = run.FontSize ?? fmt.FontSize,
+            Bold = false, Italic = false, MainRun = null, IsTextObject = true,
+        };
+        var runAt = text.Runs.SelectMany(r => Enumerable.Repeat(r, r.Text.Length)).ToList();
+        // A text whose paragraphs are all alike has them by its line breaks.
+        var starts = text.Paragraphs.Count > 0 ? text.Paragraphs.Select(p => (p.Start, p.LineSpacing)).ToList()
+            : [(0, fmt.LineSpacing), .. Enumerable.Range(1, all.Length - 1).Where(i => all[i - 1] == '\n').Select(i => (i, fmt.LineSpacing))];
+        var paragraphs = new List<(int Start, bool OneLine, int Letters, ObjectFormat Format, double Pitch)>();
+        for (int i = 0; i < starts.Count; i++)
+        {
+            int start = starts[i].Start;
+            int end = i + 1 < starts.Count ? starts[i + 1].Start : all.Length;
+            string line = all[start..end].TrimEnd('\n');
+            bool empty = line.Length == 0;
+            // An empty line is in the font of the line break that opens it.
+            if (empty && start == 0)
+                return null;
+            // A paragraph of one line is set by its largest font; one of more, by the font most of it is in.
+            var runs = empty ? [runAt[start - 1]] : runAt.GetRange(start, line.Length);
+            bool oneLine = empty || !line.Contains('\n') && runs.Distinct()
+                .All(r => FitsOnOneLine(line, FormatOf(r) with { Bold = r.Bold, Italic = r.Italic }, text.Bounds.Width));
+            var format = FormatOf(oneLine ? runs.MaxBy(r => r.FontSize ?? fmt.FontSize)!
+                : runs.GroupBy(r => r).MaxBy(g => g.Count())!.Key);
+            if (format.FontSize is not double size || LinePitchPoints(format, size) is not double pitch)
+                return null;
+            paragraphs.Add((start, oneLine, line.Length, format, pitch * starts[i].LineSpacing));
+        }
+        var main = paragraphs.GroupBy(p => (p.Format.FontName?.ToLowerInvariant(), p.Format.FontSize))
+            .MaxBy(g => g.Sum(p => p.Letters))!.First();
+        var heights = new Dictionary<int, double>();
+        int first = BaselineDropTwips(paragraphs[0].Format), made = 0;
+        double extra = 0;
+        for (int i = 0; i < paragraphs.Count; i++)
+        {
+            var p = paragraphs[i];
+            if (!p.OneLine)
+                continue;
+            int step = i + 1 < paragraphs.Count ? BaselineDropTwips(paragraphs[i + 1].Format) - first - made : 0;
+            if (step != 0)
+                heights[p.Start] = p.Pitch + step / 20.0;
+            made += step;
+            extra += (p.Pitch - main.Pitch) * 20;
+        }
+        return new FontChanges(heights, first, made, main.Format, main.Pitch, extra);
     }
 
     // A paragraph spaced apart from the text it is in, as the style of its <div>: its line

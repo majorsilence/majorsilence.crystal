@@ -713,7 +713,8 @@ public class LetterLayoutTests
         string value = Textbox(Converted(report), "Notice").Element(Rdl + "Value")!.Value;
 
         Assert.That(value, Does.Contain("<div style=\"text-align:left\"><span style=\"font-family:Arial;font-size:")
-            .And.Contain(";line-height:10.5pt\">&nbsp;</span></div>"));
+            .And.Contain(";line-height:10.5pt\"><span style=\"line-height:10.2pt\">&nbsp;</span></span></div>"),
+            "its own pitch, less what the 12pt line after it stands lower by than an 8pt one");
     }
 
     [Test]
@@ -742,6 +743,74 @@ public class LetterLayoutTests
         string value = Textbox(Converted(report), "Notice").Element(Rdl + "Value")!.Value;
 
         Assert.That(value, Does.Contain("<div style=\"text-align:left\"><span style=\"line-height:13.5pt\">&nbsp;</span></div>"));
+    }
+
+    private static XElement Notice(string text, double size, int height, TextRun[] runs, params TextParagraph[] paragraphs) =>
+        Textbox(Converted(new ReportDefinition
+        {
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 4000, Objects = [new TextObject
+            {
+                Name = "Notice", Text = text, Bounds = new(0, 0, 6000, height),
+                Format = new ObjectFormat { FontName = "Calibri", FontSize = size, IsTextObject = true,
+                    MainRun = runs.MaxBy(r => r.Text.Length) },
+                Runs = [.. runs], Paragraphs = [.. paragraphs],
+            }] }],
+        }), "Notice");
+
+    // How much lower than the engine Crystal sets a line in this size, and its pitch.
+    private static (double Drop, double Pitch) CalibriLine(double size)
+    {
+        var style = Notice("One line", size, 1440, []).Element(Rdl + "Style")!;
+        return (Points(style, "PaddingTop"), Points(style, "LineHeight"));
+    }
+
+    // A 14pt title, an empty line and an 11pt paragraph that wraps. Crystal draws each line's
+    // baseline its own font's ascent below the line's top, which the engine sets higher by an
+    // amount that goes with the font: the box's top padding makes up the title's, and the height
+    // of the one-line paragraphs the difference where the font changes. The padding was the
+    // paragraph's, so both were set high.
+    [Test]
+    public void ATitleOverALetterInASmallerFont_StandsWhereCrystalSetsIt_AndSoDoesTheLetter()
+    {
+        const string body = "Your payments are set to come out of your account on the fifteenth day of each month, "
+            + "and the amount shown above was worked out by dividing the year's amount by twelve";
+        // The full stop in a size of its own keeps the text one box.
+        var notice = Notice("Notice\n\n" + body + ".", 10, 1440,
+            [new("Notice", "Calibri", 14, true, false, false), new("\n", "Calibri", 10, false, false, false),
+                new("\n" + body, "Calibri", 11, false, false, false), new(".", "Calibri", 10, false, false, false)],
+            new(0, HorizontalAlignment.Center), new(7, HorizontalAlignment.Justify), new(8, HorizontalAlignment.Justify));
+        var (title, empty, letter) = (CalibriLine(14), CalibriLine(10), CalibriLine(11));
+        double?[] heights = [.. notice.Element(Rdl + "Value")!.Value.Split("<div ").Skip(1)
+            .Select(div => System.Text.RegularExpressions.Regex.Matches(div, "line-height:([0-9.]+)pt").LastOrDefault())
+            .Select(m => m is null ? (double?)null : double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(title.Drop, Is.GreaterThan(letter.Drop + 0.5), "a larger font stands lower");
+            Assert.That(Points(notice.Element(Rdl + "Style")!, "PaddingTop"), Is.EqualTo(title.Drop).Within(0.06), "the title's own");
+            Assert.That(heights, Has.Length.EqualTo(3));
+            Assert.That(heights[0], Is.EqualTo(title.Pitch + empty.Drop - title.Drop).Within(0.06), "the title's line gives up the difference");
+            Assert.That(heights[1], Is.EqualTo(empty.Pitch + letter.Drop - empty.Drop).Within(0.06), "and the empty one makes up its own");
+        });
+    }
+
+    // A box that may not grow is padded at the bottom to fit Crystal's count of lines. Counted at
+    // a 14pt title's pitch, a box with room for the title and nine lines in 10pt lost the last.
+    [Test]
+    public void AFixedBoxUnderALargerTitle_LeavesRoomForTheLettersLines()
+    {
+        var (title, letter) = (CalibriLine(14), CalibriLine(10));
+        string body = string.Join("\n", Enumerable.Range(1, 9).Select(i => $"Line {i}"));
+        double height = title.Pitch + 9 * letter.Pitch + 0.5;
+        var notice = Notice("Notice\n" + body, 10, (int)(height * 20),
+            [new("Notice\n", "Calibri", 14, true, false, false), new(body[..^1], "Calibri", 10, false, false, false),
+                new(body[^1..], "Calibri", 9, false, false, false)],
+            [new(0, HorizontalAlignment.Center), .. Enumerable.Range(0, 9).Select(i => new TextParagraph(7 + i * 7, HorizontalAlignment.Left))]);
+        var style = notice.Element(Rdl + "Style")!;
+
+        // The engine prints a line whose letters, an em tall in Calibri, end above the padding.
+        double lettersEnd = title.Drop + title.Pitch + (letter.Drop - title.Drop) + 8 * letter.Pitch + 8.2;
+        Assert.That((int)(height * 20) / 20.0 - Points(style, "PaddingBottom"), Is.GreaterThanOrEqualTo(lettersEnd));
     }
 
     [Test]
