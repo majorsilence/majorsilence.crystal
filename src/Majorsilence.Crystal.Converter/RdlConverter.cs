@@ -2107,6 +2107,10 @@ public sealed class RdlConverter
                                      Math.Min(LeftmostObjectTwips(bandGrid?.FreeFormBands ?? []),
                                               LeftmostObjectTwips(groupHeaders.Concat(groupFooters)
                                                   .Where(s => !AlwaysSuppressed(s)), framed: false)));
+        // So is a row drawing its part of a box that starts left of the first column.
+        foreach (var (band, pieces) in _shapePieces)
+            if (band.Type is not (SectionType.ReportHeader or SectionType.PageHeader))
+                bandLeftTwips = pieces.Select(p => p.Bounds.Left).Append(bandLeftTwips).Min();
         int leadWidthTwips = bandLeftTwips == int.MaxValue
             ? 0
             : Math.Max(0, firstColumnTwips - Math.Max(0, bandLeftTwips));
@@ -3191,7 +3195,7 @@ public sealed class RdlConverter
     private string AddTrailingRoom(string rdl, ReportDefinition report)
     {
         int room = TrailingRoomTwips + (Root is not null && !ReferenceEquals(Root, report)
-            ? EmptyLastReportFootersTwips(report)
+            ? EmptyLastReportFootersTwips(report, _shapePieces.ContainsKey)
             : 0);
         if (room <= 0) return rdl;
         System.Xml.Linq.XNamespace ns = RdlNs;
@@ -3249,10 +3253,10 @@ public sealed class RdlConverter
     // height, a subreport's 100-twip one above a suppressed last footer putting that much room
     // under the subreport. Suppress Blank Section does not hide a footer with nothing in it:
     // the Crystal runtime keeps that footer's room under the subreport with the option on.
-    internal static int EmptyLastReportFootersTwips(ReportDefinition report) =>
+    internal static int EmptyLastReportFootersTwips(ReportDefinition report, Func<Section, bool>? printed = null) =>
         report.Sections.Where(s => s.Type == SectionType.ReportFooter).Reverse()
             .SkipWhile(s => s.Suppress && s.SuppressFormula is null)
-            .TakeWhile(s => s.Objects.Count == 0 && !s.Suppress && s.SuppressFormula is null)
+            .TakeWhile(s => s.Objects.Count == 0 && !s.Suppress && s.SuppressFormula is null && printed?.Invoke(s) != true)
             .Sum(s => Math.Max(0, s.HeightTwips));
 
     /// <summary>
@@ -4060,8 +4064,13 @@ public sealed class RdlConverter
     // One with a subreport that starts a page at its end (StartsPageAtBlankFooter) never fits
     // where it is and moves whatever its own setting: a copy of such a report with Keep Together
     // off on that section prints as the report does.
-    private static bool KeepsBandTogether(Section section) =>
-        (section.KeepTogether || section.Objects.Any(o => o is SubreportObject { Report: { } sub, OnDemand: false } && StartsPageAtBlankFooter(sub)))
+    //
+    // Without Keep Together it splits only above an object that does not fit, and no row here
+    // can: a record drawing its part of a form's rules, free-form for them, moves whole, as it
+    // did in cells.
+    private bool KeepsBandTogether(Section section) =>
+        (section.KeepTogether || section.Type == SectionType.Details && _shapePieces.ContainsKey(section)
+            || section.Objects.Any(o => o is SubreportObject { Report: { } sub, OnDemand: false } && StartsPageAtBlankFooter(sub)))
         && section.Type is not (SectionType.PageHeader or SectionType.PageFooter)
         && section.Objects.Any(o => o is SubreportObject { Report: not null } || o.Format.CanGrow);
 
@@ -4301,9 +4310,8 @@ public sealed class RdlConverter
     // as it prints the footer's text. The table's own footer row joins only the footer's
     // text, so a rule closing a list under its last record went unprinted; it is written as a
     // free-form row, where every object keeps its place.
-    private static bool DrawsInReportFooter(Section section) =>
-        section.Type == SectionType.ReportFooter && !AlwaysSuppressed(section)
-        && section.Objects.OfType<ShapeObject>().Any();
+    private bool DrawsInReportFooter(Section section) =>
+        section.Type == SectionType.ReportFooter && !AlwaysSuppressed(section) && DrawsShape(section);
 
     // Whether the section is drawn beneath the ones after it, as a free-form row of no height.
     private bool DrawnBeneath(Section section) => _drawnBeneath.Contains(section);
@@ -5478,7 +5486,9 @@ public sealed class RdlConverter
         if (_shapePieces.TryGetValue(section, out var pieces))
         {
             bool grows = section.Objects.Any(o => o.SuppressOverride != true
-                && (o.Format?.CanGrow == true || o is SubreportObject { Report: not null }));
+                && (o.Format?.CanGrow == true || o is SubreportObject { Report: not null }))
+                // A holder's edges are drawn before what it holds: under a panel's fill.
+                && !section.Objects.Any(o => o is BoxObject { Format.BackColor: not null } && o.SuppressOverride != true);
             // Those that may hold the band's objects come last, lines before boxes and a box
             // before one further right, so that what each is written into starts left of it.
             foreach (var (shape, bounds, openTop, openBottom) in !grows ? pieces
@@ -9350,6 +9360,7 @@ public sealed class RdlConverter
                      .Select(g => g.ToList()))
             AddShapePieces(headers, pieces);
         AddShapePiecesDownGroups(report, pieces);
+        AddShapePiecesDownPage(report, pieces);
         return pieces;
     }
 
@@ -9371,6 +9382,56 @@ public sealed class RdlConverter
             AddShapePieces(printed, pieces, start, end => end.Type != SectionType.GroupHeader);
     }
 
+    // One drawn from the page header, or a report header, into a section printed below it: a
+    // form's column rules, from under its headings down to its last record. Crystal draws it
+    // through everything printed between the two, records and groups however many there are,
+    // where drawn whole at its designed height it stopped in the first record.
+    //
+    // A page footer, and a report footer printed at the bottom of the page, stand at a known
+    // distance from the page's top, so a shape down to one is drawn whole, as tall as that.
+    private static void AddShapePiecesDownPage(ReportDefinition report,
+        Dictionary<Section, List<(ShapeObject, ObjectBounds, bool, bool)>> pieces)
+    {
+        List<Section> Of(SectionType type) => report.Sections.Where(s => s.Type == type).ToList();
+        static int Printed(IEnumerable<Section> sections) => sections.Where(s => !AlwaysSuppressed(s)).Sum(s => s.HeightTwips);
+        List<Section> reportHeaders = Of(SectionType.ReportHeader), pageHeaders = Of(SectionType.PageHeader),
+            reportFooters = Of(SectionType.ReportFooter), pageFooters = Of(SectionType.PageFooter);
+        List<Section> below = [.. Of(SectionType.GroupHeader).OrderBy(s => s.GroupLevel), .. Of(SectionType.Details),
+            .. Of(SectionType.GroupFooter).OrderByDescending(s => s.GroupLevel), .. reportFooters, .. pageFooters];
+        int footTwips = report.Page.HeightTwips - report.Page.BottomMarginTwips;
+
+        foreach (var start in reportHeaders.Concat(pageHeaders))
+        {
+            bool onReportHeader = start.Type == SectionType.ReportHeader;
+            var above = onReportHeader ? reportHeaders : pageHeaders;
+            AddShapePieces([.. above, .. below], pieces, start,
+                end => !above.Contains(end) && FooterTop(end) is null, throughDetails: true);
+
+            // The page header's place is fixed only where no report header prints above it.
+            if (AlwaysSuppressed(start) || start.Underlay || !onReportHeader && Printed(reportHeaders) > 0)
+                continue;
+            int startTop = report.Page.TopMarginTwips + Printed(above.TakeWhile(s => !ReferenceEquals(s, start)));
+            foreach (var shape in start.Objects.OfType<ShapeObject>())
+                if (shape.EndSection is { } end && FooterTop(end) is int footerTop && !(shape is LineObject && shape.Bounds.Width > 0))
+                {
+                    if (!pieces.TryGetValue(start, out var list))
+                        pieces[start] = list = [];
+                    list.Add((shape, shape.Bounds with { Height = footerTop + shape.EndBottomTwips - startTop - shape.Bounds.Top }, false, false));
+                }
+        }
+
+        // How far from the page's top a footer that prints at its foot starts.
+        int? FooterTop(Section end)
+        {
+            if (AlwaysSuppressed(end)) return null;
+            if (end.Type == SectionType.PageFooter)
+                return footTwips - Printed(pageFooters.SkipWhile(s => !ReferenceEquals(s, end)));
+            return end.Type == SectionType.ReportFooter && end.PrintAtBottomOfPage
+                ? footTwips - Printed(pageFooters) - Printed(reportFooters.SkipWhile(s => !ReferenceEquals(s, end)))
+                : null;
+        }
+    }
+
     // Suppressed whatever the data: a suppress formula decides over the checkbox, as in
     // Crystal, so a section with both is drawn where its formula lets it.
     private static bool AlwaysSuppressed(Section section) =>
@@ -9378,17 +9439,20 @@ public sealed class RdlConverter
 
     private static void AddShapePieces(List<Section> headers,
         Dictionary<Section, List<(ShapeObject, ObjectBounds, bool, bool)>> pieces,
-        Section? only = null, Func<Section, bool>? endsIn = null)
+        Section? only = null, Func<Section, bool>? endsIn = null, bool throughDetails = false)
     {
         foreach (var start in headers.Where(s => !AlwaysSuppressed(s) && !s.Underlay && (only is null || ReferenceEquals(s, only))))
             foreach (var shape in start.Objects.OfType<ShapeObject>())
             {
                 if (shape.EndSection is not { } end || !headers.Contains(end) || endsIn?.Invoke(end) == false
-                    || shape is LineObject && shape.Bounds.Width > 0)
+                    || shape is LineObject && shape.Bounds.Width > 0
+                    || throughDetails && shape is BoxObject { CornerEllipseWidthTwips: > 0 })
                     continue;
                 int from = headers.IndexOf(start), to = headers.IndexOf(end);
                 if (to <= from)
                     continue;
+                // A rule that ends in the details runs through every record to the last one's.
+                bool runsOn = throughDetails && shape is LineObject && end.Type == SectionType.Details;
                 var drawn = new List<(Section Section, ObjectBounds Bounds)>();
                 for (int i = from; i <= to; i++)
                 {
@@ -9396,7 +9460,7 @@ public sealed class RdlConverter
                     if (AlwaysSuppressed(section) || section.Underlay)
                         continue;
                     int top = i == from ? shape.Bounds.Top : 0;
-                    int bottom = i == to ? shape.EndBottomTwips : section.HeightTwips;
+                    int bottom = i == to && !runsOn ? shape.EndBottomTwips : section.HeightTwips;
                     if (bottom > top)
                         drawn.Add((section, shape.Bounds with { Top = top, Height = bottom - top }));
                 }
@@ -9408,7 +9472,7 @@ public sealed class RdlConverter
                 {
                     if (!pieces.TryGetValue(drawn[p].Section, out var list))
                         pieces[drawn[p].Section] = list = [];
-                    bool openBottom = p < drawn.Count - 1
+                    bool openBottom = p < drawn.Count - 1 || runsOn
                         || drawn[p].Section is { Type: SectionType.Details } last && !ReferenceEquals(last, end);
                     list.Add((shape, drawn[p].Bounds, p > 0, openBottom));
                 }

@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A line or box drawn from a page or report header down to a later section prints through
+  everything between the two.** Crystal rules a form's columns from its headings to its last
+  record, however many records, groups and headers there are. Here the shape printed at its
+  drawn height, the one record of the design, and the rest of the form had no rules. Each
+  section between the ends now draws its own part, and one ending in a page footer reaches it.
+  A record that such a line crosses is kept on one page, as Crystal moves it whole.
+
 - **A label, picture or total in a group's band that has no column under it prints where it is
   placed.** Crystal prints every object of a group header or footer at its own place. Here an
   object that no detail column lines up with was put in the next empty cell of the band's row,
