@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A double border is two lines where Crystal draws them.** Crystal draws a double edge as
+  two of the object's lines a line's width apart, the inner where a single edge has its one.
+  The converter wrote a double edge as wide as one line, and the engine drew one, so a total's
+  double rule printed single. The edge is now as wide as the two lines and their gap, and
+  that much further out, which the engine draws as two lines from 27.0.0-alpha.18; an edge
+  whose style a formula gives is so only where the formula makes it double.
+
 - **A pie chart is drawn where its template places it, at the size Crystal gives it, and
   tilted as Crystal tilts it.** Crystal lays a pie out in the chart template's plot frame,
   84.5% of the frame's lesser side, ended short of the legend where the legend reaches into

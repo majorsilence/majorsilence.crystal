@@ -4662,16 +4662,21 @@ public sealed class RdlConverter
     /// pushed out by the outset less half the line - 30 twips for a 1pt line - and padded by
     /// the same amount. A side is never pushed past the container's left or top edge, where
     /// RDL has no negative position to put it.
+    ///
+    /// A double edge is two such lines, a line's width apart: the inner where a single edge has
+    /// its one, the outer beyond it. RDL's Double is as wide as the two and the gap between
+    /// them, so the edge it is centred on is a line's width further out.
     /// </summary>
     private static (ObjectBounds Frame, CellInset Padding) BorderFrame(ObjectFormat? fmt, ObjectBounds b)
     {
         if (fmt is null) return (b, default);
         int line = fmt.BorderWidthTwips > 0 ? fmt.BorderWidthTwips : 20;
-        int d = Math.Max(0, BorderOutsetTwips - line / 2);
-        int left = fmt.BorderLeft != 0 ? Math.Min(d, Math.Max(0, b.Left)) : 0;
-        int top = fmt.BorderTop != 0 ? Math.Min(d, Math.Max(0, b.Top)) : 0;
-        int right = fmt.BorderRight != 0 ? d : 0;
-        int bottom = fmt.BorderBottom != 0 ? d : 0;
+        int Outset(byte code) => code == 0 ? 0
+            : Math.Max(0, BorderOutsetTwips - line / 2) + (code == DoubleLine ? line : 0);
+        int left = Math.Min(Outset(fmt.BorderLeft), Math.Max(0, b.Left));
+        int top = Math.Min(Outset(fmt.BorderTop), Math.Max(0, b.Top));
+        int right = Outset(fmt.BorderRight);
+        int bottom = Outset(fmt.BorderBottom);
         if (left + top + right + bottom == 0) return (b, default);
         return (new ObjectBounds(b.Left - left, b.Top - top, b.Width + left + right, b.Height + top + bottom),
             new CellInset(left, right, top, bottom));
@@ -5170,10 +5175,7 @@ public sealed class RdlConverter
                 w.WriteElementString("Default", RdlNs, color);
                 w.WriteEndElement();
             }
-            w.WriteStartElement("BorderWidth", RdlNs);
-            w.WriteElementString("Default", RdlNs,
-                $"{(fmt.BorderWidthTwips > 0 ? fmt.BorderWidthTwips : 20) / 20.0:0.##}pt");
-            w.WriteEndElement();
+            WriteBorderWidth(w, fmt, ByFormula(fmt.BorderTopFormula, fmt.BorderTop), ByFormula(fmt.BorderBottomFormula, fmt.BorderBottom));
         }
         // A highlighting rule supersedes the object's own colour, and carries it as the
         // expression's else branch, so only one of the two is ever written.
@@ -5410,9 +5412,35 @@ public sealed class RdlConverter
         return (int)Math.Round(ascent * 1440.0 / dpi, MidpointRounding.AwayFromZero);
     }
 
+    // Crystal's code for a double line.
+    private const byte DoubleLine = 2;
+
+    // An object's border widths: the width of its line, and for a double edge that of its two
+    // lines and the gap between them (see BorderFrame). topStyle and bottomStyle are the edge's
+    // style where a formula decides it record by record.
+    private static void WriteBorderWidth(XmlWriter w, ObjectFormat fmt, string? topStyle = null, string? bottomStyle = null)
+    {
+        double line = (fmt.BorderWidthTwips > 0 ? fmt.BorderWidthTwips : 20) / 20.0;
+        string one = $"{line:0.##}pt", two = $"{3 * line:0.##}pt";
+        void Edge(string name, byte code, string? style = null)
+        {
+            if (style is ['=', .. var e])
+                w.WriteElementString(name, RdlNs, $"=IIf(({e}) = \"Double\", \"{two}\", \"{one}\")");
+            else if (code == DoubleLine)
+                w.WriteElementString(name, RdlNs, two);
+        }
+        w.WriteStartElement("BorderWidth", RdlNs);
+        w.WriteElementString("Default", RdlNs, one);
+        Edge("Left", fmt.BorderLeft);
+        Edge("Right", fmt.BorderRight);
+        Edge("Top", fmt.BorderTop, topStyle);
+        Edge("Bottom", fmt.BorderBottom, bottomStyle);
+        w.WriteEndElement();
+    }
+
     private static string RdlBorderStyle(byte code) => code switch
     {
-        2 => "Double",
+        DoubleLine => "Double",
         3 => "Dashed",
         4 => "Dotted",
         _ => "Solid",
@@ -6833,9 +6861,7 @@ public sealed class RdlConverter
             w.WriteElementString("Default", RdlNs, color);
             w.WriteEndElement();
         }
-        w.WriteStartElement("BorderWidth", RdlNs);
-        w.WriteElementString("Default", RdlNs, $"{(fmt.BorderWidthTwips > 0 ? fmt.BorderWidthTwips : 20) / 20.0:0.##}pt");
-        w.WriteEndElement();
+        WriteBorderWidth(w, fmt);
         w.WriteEndElement(); // Style
     }
 
