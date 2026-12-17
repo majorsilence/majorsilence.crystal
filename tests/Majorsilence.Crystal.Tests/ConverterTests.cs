@@ -3474,6 +3474,36 @@ public class ConverterTests
         Assert.That(new RdlConverter().Convert(report), Does.Contain($"<Value>{expected}</Value>"));
     }
 
+    // A running total that has added no record is null: with Convert Other NULL Values off it
+    // prints nothing, and with it on, its 0.
+    [TestCase(AggregateFunction.Sum, false, true)]
+    [TestCase(AggregateFunction.Average, false, true)]
+    [TestCase(AggregateFunction.Sum, true, false)]
+    public void RdlConverter_RunningTotalOfNoRecord_PrintsNothingWithOtherNullsKept(
+        AggregateFunction function, bool convertOtherNulls, bool blank)
+    {
+        var report = new ReportDefinition
+        {
+            ConvertOtherNulls = convertOtherNulls,
+            Fields =
+            [
+                new DatabaseField { Name = "Lines.Amount", TableName = "Lines", ColumnName = "Amount", DataType = "Float64" },
+                new RunningTotalField { Name = "Picked", SummarizedFieldName = "Amount", Function = function,
+                    EvaluateOn = RunningTotalCondition.OnFormula, EvaluateCondition = "{Lines.Amount} > 0" },
+            ],
+            Sections =
+            [
+                new Section { Type = SectionType.Details, HeightTwips = 240,
+                    Objects = [new FieldObject { FieldName = "#Picked", Bounds = new(0, 0, 1440, 240) }] }
+            ]
+        };
+
+        string rdl = new RdlConverter().Convert(report);
+
+        Assert.That(rdl.Contains("<Value>=IIf(RunningValue(IIf(Not ((Fields!Amount.Value &gt; 0)), Nothing, Fields!Amount.Value), Count, Nothing) = 0, Nothing, "),
+            Is.EqualTo(blank));
+    }
+
     // A running total that starts again when a field changes runs within the group on that
     // field, and so does one whose reset formula only asks whether fields changed from the
     // record before. A field the report does not group on each value of, or any other formula,

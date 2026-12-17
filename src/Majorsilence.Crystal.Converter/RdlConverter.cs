@@ -1244,6 +1244,10 @@ public sealed class RdlConverter
                 int? resetGroup = ResetGroupNumber(f, report);
                 string scope = resetGroup is int reset ? $"\"Group{reset}\"" : "Nothing";
                 string value = $"=RunningValue({innerExpr}, {aggFn}, {scope})";
+                // A sum or average that has added no record yet is null, which prints nothing, where
+                // Convert Other NULL Values to Default is off; with it on, it is 0.
+                string WhereAny(string count, string total) =>
+                    report.ConvertOtherNulls ? total : $"IIf({count} = 0, Nothing, {total})";
                 // A record is added only where the evaluate formula is true: to a sum the others
                 // add 0, and to the rest they are Nothing, which the engine's running count,
                 // distinct count, maximum and minimum skip. Nothing comes first in that IIf, since
@@ -1258,8 +1262,8 @@ public sealed class RdlConverter
                     string count = $"RunningValue({others}, {counter}, {scope})";
                     value = aggFn switch
                     {
-                        "Sum" => "=" + sum,
-                        "Avg" => $"={sum} / IIf({count} > 0, {count}, 1)",
+                        "Sum" => "=" + WhereAny(count, sum),
+                        "Avg" => "=" + WhereAny(count, $"{sum} / IIf({count} > 0, {count}, 1)"),
                         _ => $"=RunningValue({others}, {aggFn}, {scope})",
                     };
                 }
@@ -1286,9 +1290,9 @@ public sealed class RdlConverter
                     string count = $"RunningValue(IIf(Not Fields!{first.Name}.Value, Nothing, {innerExpr}), {counter}, {scope})";
                     value = f.Function switch
                     {
-                        AggregateFunction.Sum => "=" + sum,
+                        AggregateFunction.Sum => "=" + WhereAny(count, sum),
                         AggregateFunction.Count or AggregateFunction.DistinctCount => "=" + count,
-                        _ => $"={sum} / IIf({count} > 0, {count}, 1)",
+                        _ => "=" + WhereAny(count, $"{sum} / IIf({count} > 0, {count}, 1)"),
                     };
                 }
                 if (!emittedFieldNames.Add(safeName)) continue;

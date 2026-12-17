@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A running total that has added no record yet prints nothing where Convert Other NULL
+  Values to Default is off.** Crystal has no total until the first record is added, and a null
+  prints nothing; with the option on it prints 0. Here it printed 0.00 either way, all down the
+  ageing columns of a list.
+
 - **A details section of no height that holds only a line takes no room.** Crystal prints
   nothing of it. Here it printed as a row a tenth of an inch tall or more under each record,
   and a work order's lines drew further and further down the page than Crystal's.
