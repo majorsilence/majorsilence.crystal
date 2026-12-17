@@ -3004,11 +3004,13 @@ public class ConverterTests
     // prints one keeps the field's baseline: the runtime draws an unbound report's Arial 10
     // field holding "a" + Chr(10) + "b" 0.8pt lower than the same field holding "a". So a field
     // whose formula writes a line break chooses its padding by its value - unless its box may
-    // not grow and has room for one line only, when it prints one line whatever it holds.
-    [TestCase(true, 400, "=IIf(InStr(", "\"1.65pt\", \"0.85pt\")", TestName = "RdlConverter_FieldPrintingTwoLines_IsPlacedAsATextObjectIs")]
-    [TestCase(false, 900, "=IIf(InStr(", "\"1.65pt\", \"0.85pt\")", TestName = "RdlConverter_FieldWithRoomForTwoLines_IsPlacedAsATextObjectIs")]
-    [TestCase(false, 240, "0.85pt", "0.85pt", TestName = "RdlConverter_FieldWithRoomForOneLine_KeepsTheFieldsBaseline")]
-    public void RdlConverter_FieldWritingALineBreak(bool canGrow, int height, string startsWith, string endsWith)
+    // not grow and has room for one line only, when it prints one line whatever it holds. One
+    // that may grow can run to a second line by wrapping too, which the engine sees and the
+    // value does not: the engine is told how much lower to draw it then (LineBreaks).
+    [TestCase(true, 400, "0.85pt", "0.85pt", "0.8pt", TestName = "RdlConverter_FieldPrintingTwoLines_IsPlacedAsATextObjectIs")]
+    [TestCase(false, 900, "=IIf(InStr(", "\"1.65pt\", \"0.85pt\")", null, TestName = "RdlConverter_FieldWithRoomForTwoLines_IsPlacedAsATextObjectIs")]
+    [TestCase(false, 240, "0.85pt", "0.85pt", null, TestName = "RdlConverter_FieldWithRoomForOneLine_KeepsTheFieldsBaseline")]
+    public void RdlConverter_FieldWritingALineBreak(bool canGrow, int height, string startsWith, string endsWith, string? drop)
     {
         var report = new ReportDefinition
         {
@@ -3039,6 +3041,7 @@ public class ConverterTests
         {
             Assert.That(top, Does.StartWith(startsWith));
             Assert.That(top, Does.EndWith(endsWith));
+            Assert.That((string?)box.Element(ns + "Custom")?.Element(ns + "LineBreaks")?.Attribute("Drop"), Is.EqualTo(drop));
         });
     }
 

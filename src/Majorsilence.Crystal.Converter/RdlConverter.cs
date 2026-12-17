@@ -238,6 +238,7 @@ public sealed class RdlConverter
 
         _textboxCounter = 0;
         _matrixGroupingNames.Clear();
+        _lineBreakFonts.Clear();
         _formulaExpressions.Clear();
         _footerFormulaExpressions.Clear();
         _recordPositionFields.Clear();
@@ -266,6 +267,7 @@ public sealed class RdlConverter
             using var writer = XmlWriter.Create(sb, settings);
             WriteReport(writer, report);
             writer.Flush();
+            AddLineBreakFonts(sb);
         }
         finally
         {
@@ -4168,7 +4170,7 @@ public sealed class RdlConverter
             && !(LineLimitTwips(format) is int limit && boxHeightTwips is int cellHeight && limit <= cellHeight);
         w.WriteElementString("CanGrow", RdlNs, cellGrows && !_detailCellsFixed ? "true" : "false");
         var (cellBreak, cellWrapInset) = JustifiedLineBreak(format, lineBreak);
-        WriteTextboxCustom(w, oneLine, HoldsTab(value), cellWrapInset);
+        WriteTextboxCustom(w, oneLine, HoldsTab(value), cellWrapInset, oneLine ? null : cellBreak.LineBreaks);
         bool bold = format?.Bold ?? isBold;
         var effectiveFormat = format is not null
             ? format with { Bold = bold }
@@ -4635,9 +4637,29 @@ public sealed class RdlConverter
 
     private readonly record struct CellInset(int Left, int Right, int Top, int Bottom)
     {
+        // How the engine is to break the box's text into lines, where LineBreakInset knows it.
+        public LineBreakRule? LineBreaks { get; init; }
+
         public static CellInset operator +(CellInset a, CellInset b) =>
-            new(a.Left + b.Left, a.Right + b.Right, a.Top + b.Top, a.Bottom + b.Bottom);
+            new(a.Left + b.Left, a.Right + b.Right, a.Top + b.Top, a.Bottom + b.Bottom)
+            { LineBreaks = a.LineBreaks ?? b.LineBreaks };
     }
+
+    // A font at a whole number of device pixels to the em, whose widths the report carries for
+    // the boxes that break their lines by them.
+    private sealed record LineBreakFont(string Family, bool Bold, bool Italic, int Ppem)
+    {
+        public string Name => $"{Family} {Ppem}{(Bold ? " Bold" : "")}{(Italic ? " Italic" : "")}";
+    }
+
+    // A box's lines in whole pixels of the device Crystal formats for: the font they are
+    // measured in, how wide one may be, and how much lower they are drawn when the value prints
+    // more than one. See LineBreaksOf.
+    private sealed record LineBreakRule(LineBreakFont Font, int WidthPixels, int DropTwips);
+
+    // The fonts of the boxes written with a LineBreakRule, whose widths the report gets once its
+    // boxes are written (AddLineBreakFonts).
+    private readonly SortedDictionary<string, LineBreakFont> _lineBreakFonts = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// How far outside an object's bounds Crystal puts the outer edge of its border: 2pt,
@@ -5103,10 +5125,11 @@ public sealed class RdlConverter
         // that prints a single line - its only break the last, or its box too short for a
         // second - keeps the field's baseline. Which it is depends on the value, so a field
         // whose string formula writes a line break chooses its padding by whether the value
-        // it prints holds one. A value that runs to a second line by wrapping is not seen.
+        // it prints holds one. A value that runs to a second line by wrapping is seen only by
+        // the engine, which lowers it itself where it breaks the lines (LineBreaksOf).
         string? lineBreakTest = null;
         int lineBreakDrop = 0;
-        if (fmt is { IsTextObject: false } && sizeExpr is null && IsWithoutFinalLineBreak(valueExpr)
+        if (fmt is { IsTextObject: false } && sizeExpr is null && inset.LineBreaks is null && IsWithoutFinalLineBreak(valueExpr)
             && !(!fmt.CanGrow && boxHeightTwips is int oneLineHeight && fmt.FontSize is double size
                  && LinePitchPoints(fmt, size) is { } boxPitch
                  && CrystalLinesIn(oneLineHeight, boxPitch * fmt.LineSpacing * 20) < 2))
@@ -5768,7 +5791,8 @@ public sealed class RdlConverter
                     var (fieldBreak, fieldWrapInset) = JustifiedLineBreak(field.Format,
                         BreaksIntoLines(field, report) ? LineBreakInset(field.Format, fieldRoom.Width) : default);
                     WriteTextboxCustom(w, fieldOneLine,
-                        HoldsTab(fieldValue) || WritesTab(NormalizeFieldName(field.FieldName), report), fieldWrapInset);
+                        HoldsTab(fieldValue) || WritesTab(NormalizeFieldName(field.FieldName), report), fieldWrapInset,
+                        fieldBreak.LineBreaks);
                     fieldPadding += fieldBreak;
                     WriteObjectStyle(w, fieldFormat, fieldValue, inset: fieldPadding, boxHeightTwips: fieldRoom.Height,
                         onlyWithValue: true, section: section);
@@ -6125,15 +6149,86 @@ public sealed class RdlConverter
             ? Math.Round(size * _measureDpi / 72, MidpointRounding.AwayFromZero) * 72 / _measureDpi
             : ppem * 0.75 * GdiWidthHints.Ratio(family, fmt.Bold, fmt.Italic, ppem);
         double room = crystalRoom ?? widthTwips * EmPointsFor(family, size, fmt.Bold, fmt.Italic) / measured;
-        int pad = (int)Math.Round((roomTwips ?? widthTwips) - room);
-        if (pad <= 0)
-            return default;
+        int pad = Math.Max(0, (int)Math.Round((roomTwips ?? widthTwips) - room));
         return fmt.HAlign switch
         {
             HorizontalAlignment.Right => new CellInset(pad, 0, 0, 0),
             HorizontalAlignment.Center => new CellInset(pad / 2, pad - pad / 2, 0, 0),
             _ => new CellInset(0, pad, 0, 0),
-        };
+        } with { LineBreaks = LineBreaksOf(fmt, widthTwips) };
+    }
+
+    /// <summary>
+    /// How the engine is to break the lines of an object's text, whatever it turns out to say:
+    /// by the widths Crystal measures it with, against the object's width in whole pixels of the
+    /// device it formats for. Null where the font's widths are not held, where the size is a
+    /// formula's, and for justified or html text, whose lines the engine lays out by its own.
+    ///
+    /// The padding LineBreakInset gives takes the font's average hinting, and a field's value is
+    /// not known here: a bill list's name and address line in Arial 8pt, 663 pixels across,
+    /// prints on one line in Crystal at 662 and 663 of GDI's kerned pixels and wraps its last
+    /// word at 664, and the drawn font's widths of the four are within a pixel of each other.
+    /// An engine that does not know the element breaks by the padding.
+    ///
+    /// A field whose value prints more than one line is placed as a text object is, a little
+    /// lower than one that prints one (see FirstBaselineTwips): DropTwips is the difference,
+    /// which the engine adds once it has the lines.
+    /// </summary>
+    private LineBreakRule? LineBreaksOf(ObjectFormat fmt, int widthTwips)
+    {
+        if (fmt is not { FontName: string family, FontSize: double size, FontSizeFormula: null, InterpretsHtml: false }
+            || fmt.HAlign == HorizontalAlignment.Justify)
+            return null;
+        int ppem = (int)Math.Round(size * _measureDpi / 72, MidpointRounding.AwayFromZero);
+        if (LinePixels(family, fmt.Bold, fmt.Italic, ppem, _measureDpi, "x") is null)
+            return null;
+        int drop = fmt.IsTextObject || fmt.MaxLines == 1 ? 0
+            : BaselineDropTwips(fmt with { IsTextObject = true }) - BaselineDropTwips(fmt);
+        return new LineBreakRule(new LineBreakFont(family, fmt.Bold, fmt.Italic, ppem),
+            (int)Math.Round(widthTwips * _measureDpi / 1440.0, MidpointRounding.AwayFromZero), drop);
+    }
+
+    // Writes the widths of each font the report's boxes break their lines by (LineBreaksOf) into
+    // its Custom element, as the engine reads them: every character's width in whole pixels,
+    // those of one width together, and what each pair of neighbours is moved by where Crystal
+    // measures a line (GdiKerning.MeasuredPixels).
+    private void AddLineBreakFonts(StringBuilder rdl)
+    {
+        const string after = "<Kerning>true</Kerning>";
+        int at = rdl.ToString().IndexOf(after, StringComparison.Ordinal);
+        if (_lineBreakFonts.Count == 0 || at < 0)
+            return;
+        var fonts = new StringBuilder();
+        using (var w = XmlWriter.Create(fonts, new XmlWriterSettings
+               { Indent = true, IndentChars = "  ", ConformanceLevel = ConformanceLevel.Fragment, OmitXmlDeclaration = true }))
+        {
+            foreach (var (name, font) in _lineBreakFonts)
+            {
+                w.WriteStartElement("LineBreakFont");
+                w.WriteAttributeString("Name", name);
+                foreach (var width in TextWidths.Characters
+                    .Select(c => (Char: c, Pixels: LinePixels(font.Family, font.Bold, font.Italic, font.Ppem, _measureDpi, c.ToString())))
+                    .Where(c => c.Pixels is not null).GroupBy(c => c.Pixels!.Value).OrderBy(g => g.Key))
+                {
+                    w.WriteStartElement("Width");
+                    w.WriteAttributeString("Units", width.Key.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    w.WriteAttributeString("Characters", string.Concat(width.Select(c => c.Char)));
+                    w.WriteEndElement();
+                }
+                foreach (var kern in GdiKerning.PairsOf(font.Family, font.Bold, font.Italic)
+                    .Select(p => (Pair: p, Pixels: GdiKerning.MeasuredPixels(font.Family, font.Bold, font.Italic, font.Ppem, p[0], p[1])))
+                    .Where(p => p.Pixels != 0).GroupBy(p => p.Pixels).OrderBy(g => g.Key))
+                {
+                    w.WriteStartElement("Kern");
+                    w.WriteAttributeString("Units", kern.Key.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    w.WriteAttributeString("Pairs", string.Concat(kern.Select(p => p.Pair)));
+                    w.WriteEndElement();
+                }
+                w.WriteEndElement();
+            }
+        }
+        rdl.Insert(at + after.Length, Environment.NewLine + "    "
+            + fonts.ToString().ReplaceLineEndings(Environment.NewLine + "    "));
     }
 
     /// <summary>
@@ -6242,12 +6337,14 @@ public sealed class RdlConverter
 
     // A textbox's Custom element, which it may have only one of: NoWrap for a box set on one
     // line (see PrintsOnOneLine), Crystal's tab stops for one whose text can hold a tab, and
-    // the inset a justified box's lines break short by (see JustifiedLineBreak).
+    // the inset a justified box's lines break short by (see JustifiedLineBreak), and the widths
+    // any other's lines break by (see LineBreaksOf).
     // Crystal's tab stops are a quarter inch apart from the object's left edge, whatever its
     // font, and a tab takes the text to the next one; the engine's default is half an inch.
-    private static void WriteTextboxCustom(XmlWriter w, bool noWrap, bool tabs, int wrapInsetTwips = 0)
+    private void WriteTextboxCustom(XmlWriter w, bool noWrap, bool tabs, int wrapInsetTwips = 0,
+        LineBreakRule? lineBreaks = null)
     {
-        if (!noWrap && !tabs && wrapInsetTwips <= 0)
+        if (!noWrap && !tabs && wrapInsetTwips <= 0 && lineBreaks is null)
             return;
         w.WriteStartElement("Custom", RdlNs);
         if (noWrap)
@@ -6256,6 +6353,16 @@ public sealed class RdlConverter
             w.WriteElementString("TabStopInterval", RdlNs, "18pt");
         if (wrapInsetTwips > 0)
             w.WriteElementString("WrapInset", RdlNs, TwipsToRdl(wrapInsetTwips));
+        if (lineBreaks is not null)
+        {
+            w.WriteStartElement("LineBreaks", RdlNs);
+            _lineBreakFonts[lineBreaks.Font.Name] = lineBreaks.Font;
+            w.WriteAttributeString("Font", lineBreaks.Font.Name);
+            w.WriteAttributeString("Width", lineBreaks.WidthPixels.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if (lineBreaks.DropTwips != 0)
+                w.WriteAttributeString("Drop", TwipsToRdl(lineBreaks.DropTwips));
+            w.WriteEndElement();
+        }
         w.WriteEndElement();
     }
 

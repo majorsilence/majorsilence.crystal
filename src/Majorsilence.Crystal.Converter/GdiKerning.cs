@@ -58,6 +58,10 @@ internal static class GdiKerning
         return units;
     }
 
+    /// <summary>The pairs GDI kerns in this font, each as its two characters.</summary>
+    internal static IEnumerable<string> PairsOf(string family, bool bold, bool italic) =>
+        Table(family, bold, italic) is { } pairs ? pairs.Keys.Select(k => string.Concat((char)(k >> 16), (char)(k & 0xFFFF))) : [];
+
     private static int Key(char first, char second) => first << 16 | second;
 
     private static readonly Dictionary<string, Dictionary<int, short>?[]> Parsed = new(StringComparer.OrdinalIgnoreCase);

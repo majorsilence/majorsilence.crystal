@@ -60,6 +60,11 @@ internal static class TextWidths
         "\u20AC\0\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\0\u017D\0" +
         "\0\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\0\u017E\u0178";
 
+    /// <summary>The characters the tables hold, in code page order.</summary>
+    internal static IEnumerable<char> Characters =>
+        Enumerable.Range(' ', 0x7F - ' ').Select(c => (char)c).Concat(Cp1252High.Where(c => c != '\0'))
+            .Concat(Enumerable.Range(0xA0, 0x60).Select(c => (char)c));
+
     // Every family here has a 2048-unit em.
     private const int UnitsPerEm = 2048;
 

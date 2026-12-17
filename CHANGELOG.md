@@ -7,6 +7,21 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A field's lines break at the words Crystal breaks them at, whatever its value.** Crystal
+  measures a line in whole pixels of the device it formats for, each character's width
+  hinted and each pair kerned (but one with a full stop or comma): of four names and
+  addresses in Arial 8pt, 662 to 664 pixels long, two fit a field 663 pixels wide and two
+  wrap their last word. A field's value is not known when the report is converted, and the
+  room it was given for the font's average hinting could not tell them apart, so a listing's
+  rows moved up or down from there on. The RDL now carries those widths (`LineBreakFont` in
+  the report's `Custom`) and each growing text's width in pixels (`LineBreaks` in its
+  textbox's), and the engine breaks the lines by them. Reporting reads them from
+  27.0.0-alpha.18; an earlier one breaks the lines by the average as before.
+- **A field that wraps to a second line is drawn as low as Crystal draws it.** Crystal
+  places a field of more than one line as it places a text object, about a point lower in
+  Arial 8pt than a field of one. Only a formula writing its own line break was placed so;
+  the engine now does it for any value it breaks (`Drop` in `LineBreaks`).
+
 - **A double border is two lines where Crystal draws them.** Crystal draws a double edge as
   two of the object's lines a line's width apart, the inner where a single edge has its one.
   The converter wrote a double edge as wide as one line, and the engine drew one, so a total's
