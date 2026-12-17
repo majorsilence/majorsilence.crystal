@@ -7,6 +7,18 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+## Unreleased
+
+**Fixed**
+
+- **The footers after a suppressed footer set to Print at Bottom of Page print at the foot of
+  the page, as in Crystal.** Crystal goes down to the foot of the page for such a footer though
+  it prints nothing itself, and the footers after it in its area follow. An invoice whose first
+  group footer is suppressed printed its totals and remittance slip straight under the last
+  line, half an inch above Crystal's: a suppressed footer is not written out, and its setting
+  was lost with it. The first footer to print after it now asks for the foot of the page in its
+  place.
+
 - **A report on a printer's A4 page prints as low as Crystal prints it.** Crystal lays a page
   out in its printer's dots, and A4 is 7,014 of them long at 600 an inch, 4 twips short of the
   paper's 297mm. The fraction of a point in the page's length sets where everything on it

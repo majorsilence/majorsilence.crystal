@@ -6342,6 +6342,50 @@ public class ConverterTests
         });
     }
 
+    // Crystal goes to the foot of the page for a footer set to Print at Bottom of Page though
+    // the footer is suppressed, and the footers after it print there. The first of them asks
+    // for it in its place, and no later one, nor one after a suppressed footer without the
+    // setting, nor one in another group's area.
+    [TestCase(true, 0, new[] { "TOTALS" })]
+    [TestCase(false, 0, new string[0])]
+    [TestCase(true, 1, new string[0])]
+    public void RdlConverter_FooterAfterASuppressedOneAtBottomOfPage_PrintsAtBottomInItsPlace(bool atBottom, int suppressedLevel, string[] asking)
+    {
+        static Section Footer(string text) => new()
+        {
+            Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 600,
+            Objects = [new TextObject { Name = text, Text = text, Bounds = new(0, 0, 2880, 240) }]
+        };
+        var report = new ReportDefinition
+        {
+            ReportTitle = "Invoice",
+            Fields = [
+                new DatabaseField { Name = "Customer", ColumnName = "Customer", DataType = "String" },
+                new DatabaseField { Name = "Job", ColumnName = "Job", DataType = "String" },
+                new DatabaseField { Name = "Amount", ColumnName = "Amount", DataType = "Float64" }
+            ],
+            Groups = [
+                new GroupDefinition { Level = 0, FieldName = "Customer", SortOrder = GroupSortOrder.Ascending },
+                new GroupDefinition { Level = 1, FieldName = "Job", SortOrder = GroupSortOrder.Ascending }],
+            Sections =
+            [
+                new Section { Type = SectionType.Details, HeightTwips = 240,
+                    Objects = [new FieldObject { FieldName = "Amount", Bounds = new(1440, 0, 1440, 240) }] },
+                new Section { Type = SectionType.GroupFooter, GroupLevel = suppressedLevel, HeightTwips = 300, Suppress = true,
+                    PrintAtBottomOfPage = atBottom,
+                    Objects = [new TextObject { Name = "Old", Text = "OLD", Bounds = new(0, 0, 2880, 240) }] },
+                Footer("TOTALS"),
+                Footer("REMIT"),
+            ]
+        };
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report));
+        var ns = doc.Root!.Name.Namespace;
+        var asks = doc.Descendants(ns + "PrintAtBottomOfPage").Where(e => e.Value == "true")
+            .Select(e => e.Ancestors(ns + "Rectangle").First().Descendants(ns + "Value").First(v => v.Value.Length > 0).Value).ToArray();
+
+        Assert.That(asks.Where(v => v != "OLD").Distinct(), Is.EqualTo(asking));
+    }
+
     // The engine moves a row to the foot of the page where the row is one Rectangle that asks
     // for it. A group footer that fits the table's cells, and a report footer of text alone,
     // are written that way when set to Print at Bottom of Page, and as before when not.

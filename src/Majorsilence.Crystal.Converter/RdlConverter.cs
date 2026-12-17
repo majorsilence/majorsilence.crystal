@@ -1755,7 +1755,7 @@ public sealed class RdlConverter
         var fieldBoundPageFooters = report.Sections
             .Where(s => (s.Type == SectionType.PageFooter || s.Type == SectionType.ReportFooter
                          || (!hasTable && !groupsWithoutTable && s.Type == SectionType.GroupFooter))
-                        && (NeedsTableRouting(s) || hasTable && PrintsAtBottomAsARow(s)
+                        && (NeedsTableRouting(s) || hasTable && PrintsAtBottomAsARow(report, s)
                             || hasTable && DrawsInReportFooter(s)))
             .ToList();
 
@@ -2523,7 +2523,7 @@ public sealed class RdlConverter
                     w.WriteStartElement("TableRows", RdlNs);
                     WriteSectionBreakRow(w, gfSection, report, tableCols, after: false);
                     if (gfExtras.Count > gfFreeCells || gfExtrasOutOfPlace || gfTotalsOutOfPlace || HoldsSeveralLines(gfSection)
-                        || DrawnBeneath(gfSection) || DrawsShape(gfSection) || PrintsAtBottomAsARow(gfSection))
+                        || DrawnBeneath(gfSection) || DrawsShape(gfSection) || PrintsAtBottomAsARow(report, gfSection))
                     {
                         WriteGroupBandFreeForm(w, gfSection, report, tableCols, tableLeftTwips, consumedExtras);
                     }
@@ -4004,8 +4004,7 @@ public sealed class RdlConverter
             w.WriteElementString("DrawBeneath", RdlNs, "true");
             w.WriteEndElement(); // Custom
         }
-        else if (section.PrintAtBottomOfPage
-                 && section.Type is SectionType.GroupFooter or SectionType.ReportFooter)
+        else if (StartsAtBottomOfPage(report, section))
         {
             // Crystal's Print at Bottom of Page: the footer prints at the foot of the page it
             // falls on, above the page footer, with the sections after it in its area. The
@@ -4321,9 +4320,24 @@ public sealed class RdlConverter
     // asks for it (WriteTableFreeFormRow), so such a footer is written free-form whatever it
     // holds: as a row of cells, or as a report footer's joined text, it has no Rectangle to
     // ask with and printed straight under the row before it.
-    private bool PrintsAtBottomAsARow(Section section) =>
-        section.PrintAtBottomOfPage && section.Type is SectionType.GroupFooter or SectionType.ReportFooter
-        && !AlwaysSuppressed(section) && HasRenderableContent(section);
+    private bool PrintsAtBottomAsARow(ReportDefinition report, Section section) =>
+        StartsAtBottomOfPage(report, section) && !AlwaysSuppressed(section) && HasRenderableContent(section);
+
+    // Whether a group or report footer goes to the foot of the page: one set to Print at Bottom
+    // of Page, or the first to print after one that is and is suppressed. Crystal moves down to
+    // the foot of the page for such a footer though it prints nothing itself, and the footers
+    // after it in its area follow it there: an invoice's totals and remittance slip, under an
+    // emptied first footer, print at the foot of the page.
+    private static bool StartsAtBottomOfPage(ReportDefinition report, Section section)
+    {
+        if (section.Type is not (SectionType.GroupFooter or SectionType.ReportFooter)) return false;
+        if (section.PrintAtBottomOfPage) return true;
+        var area = report.Sections.Where(s => s.Type == section.Type
+            && (s.Type == SectionType.ReportFooter || s.GroupLevel == section.GroupLevel)).ToList();
+        for (int i = area.IndexOf(section) - 1; i >= 0 && AlwaysSuppressed(area[i]); i--)
+            if (area[i].PrintAtBottomOfPage) return true;
+        return false;
+    }
 
     // A report footer that draws a line or a box: Crystal prints it once after the last record,
     // as it prints the footer's text. The table's own footer row joins only the footer's
@@ -4389,7 +4403,7 @@ public sealed class RdlConverter
             && extras.Select((o, k) => ColumnIndexForLeft(o.Bounds.Left, columnStarts) != k).Any(b => b);
         if (extras.Count > totalCols || HoldsSeveralLines(surplus) || spansColumns || outOfTurn
             || extras.Any(o => StartsInLeadColumn(o, columnStarts, leadCols))
-            || DrawnBeneath(surplus) || DrawsShape(surplus) || PrintsAtBottomAsARow(surplus)
+            || DrawnBeneath(surplus) || DrawsShape(surplus) || PrintsAtBottomAsARow(report, surplus)
             || HoldsSubreport(surplus))
             WriteGroupBandFreeForm(w, surplus, report, tableCols, tableLeftTwips, consumedExtras);
         else
