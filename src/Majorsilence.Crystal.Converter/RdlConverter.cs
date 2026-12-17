@@ -3228,9 +3228,12 @@ public sealed class RdlConverter
         var cell = new System.Xml.Linq.XElement(ns + "TableCell");
         if (columns > 1)
             cell.Add(new System.Xml.Linq.XElement(ns + "ColSpan", columns));
-        cell.Add(new System.Xml.Linq.XElement(ns + "ReportItems",
-            new System.Xml.Linq.XElement(ns + "Textbox", new System.Xml.Linq.XAttribute("Name", $"Textbox_{++_textboxCounter}_Room"),
-                new System.Xml.Linq.XElement(ns + "Value", ""))));
+        var blank = new System.Xml.Linq.XElement(ns + "Textbox", new System.Xml.Linq.XAttribute("Name", $"Textbox_{++_textboxCounter}_Room"),
+            new System.Xml.Linq.XElement(ns + "Value", ""));
+        cell.Add(new System.Xml.Linq.XElement(ns + "ReportItems", Root is null || ReferenceEquals(Root, report) || !StartsPageAtBlankFooter(report) ? blank
+            : new System.Xml.Linq.XElement(ns + "Rectangle", new System.Xml.Linq.XAttribute("Name", $"Rectangle_{++_textboxCounter}"),
+                new System.Xml.Linq.XElement(ns + "PageBreakAtStart", "true"),
+                new System.Xml.Linq.XElement(ns + "ReportItems", blank))));
         var row = new System.Xml.Linq.XElement(ns + "TableRow",
             new System.Xml.Linq.XElement(ns + "Height", TwipsToRdl(room)),
             new System.Xml.Linq.XElement(ns + "TableCells", cell));
@@ -3247,6 +3250,22 @@ public sealed class RdlConverter
             footer.AddFirst(footerRows = new System.Xml.Linq.XElement(ns + "TableRows"));
         footerRows.Add(row);
         return doc.Declaration + doc.ToString(System.Xml.Linq.SaveOptions.DisableFormatting);
+    }
+
+    // Whether a subreport starts a new page at the empty footers it ends with
+    // (EmptyLastReportFootersTwips): its report footer holds nothing, prints, and has New Page
+    // Before on. Crystal prints an aged summary of two parts on three pages: the second part, a
+    // subreport in the report footer whose own footer is such a one, does not fit with that
+    // break on the page the first part ends on, so it prints whole on page 2, and page 3 holds
+    // the blank footer. A like report whose subreport has that footer suppressed prints both
+    // parts on one page, and five more have the pages this gives. A report header's New Page
+    // Before is on by default and starts no page, in a subreport as in a report.
+    private static bool StartsPageAtBlankFooter(ReportDefinition sub)
+    {
+        var footers = sub.Sections.Where(s => s.Type == SectionType.ReportFooter).ToList();
+        return footers.FirstOrDefault() is { NewPageBefore: true, NewPageBeforeFormula: null }
+            && footers.All(s => s.Objects.Count == 0 || s.Suppress && s.SuppressFormula is null)
+            && footers[0] is { Suppress: false, SuppressFormula: null } && EmptyLastReportFootersTwips(sub) > 0;
     }
 
     // The height of the report footers a report ends with that hold nothing and print: not
@@ -4062,8 +4081,12 @@ public sealed class RdlConverter
     // of it. A band of fixed height already moves whole; one that grows, through a subreport
     // or an object that may grow, is only measured once it has run, so its Rectangle is
     // marked for the engine to move it then. Page headers and footers keep their place.
+    //
+    // One with a subreport that starts a page at its end (StartsPageAtBlankFooter) never fits
+    // where it is and moves whatever its own setting: a copy of such a report with Keep Together
+    // off on that section prints as the report does.
     private static bool KeepsBandTogether(Section section) =>
-        section.KeepTogether
+        (section.KeepTogether || section.Objects.Any(o => o is SubreportObject { Report: { } sub, OnDemand: false } && StartsPageAtBlankFooter(sub)))
         && section.Type is not (SectionType.PageHeader or SectionType.PageFooter)
         && section.Objects.Any(o => o is SubreportObject { Report: not null } || o.Format.CanGrow);
 

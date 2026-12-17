@@ -7,9 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
-## Unreleased
-
-**Fixed**
+- **A subreport whose blank report footer starts a page prints on pages of its own.** Crystal
+  honours New Page Before on a subreport's report footer that holds nothing, so long as the
+  footer is not suppressed: the subreport starts the next page instead of following on, and
+  the blank footer takes the page after it. An aged summary of two parts printed on one page
+  where Crystal prints three.
 
 - **The footers after a suppressed footer set to Print at Bottom of Page print at the foot of
   the page, as in Crystal.** Crystal goes down to the foot of the page for such a footer though
