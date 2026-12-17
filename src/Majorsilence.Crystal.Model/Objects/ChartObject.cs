@@ -78,9 +78,17 @@ public sealed class ChartObject : ReportObject
     /// <summary>
     /// Where the plot area's frame sits in the chart: its left, top, right and bottom edges as
     /// fractions of the chart's width and height from the top left corner. Null when the
-    /// chart's template does not place one (a pie has no frame).
+    /// chart's template does not place one. A pie is laid out in its frame.
     /// </summary>
     public (double Left, double Top, double Right, double Bottom)? PlotFrame { get; set; }
+
+    /// <summary>
+    /// How a pie or doughnut is drawn, from the chart's template: the disc's tilt in degrees
+    /// (0 seen from above, a flat pie), where its first slice starts in degrees anticlockwise
+    /// from three o'clock (90, the top, by default), and its thickness in the template's units.
+    /// Null when the template does not say.
+    /// </summary>
+    public (int Tilt, int Rotation, int Depth)? PieView { get; set; }
 
     /// <summary>
     /// The area the legend is centred on, as fractions of the chart's width and height from

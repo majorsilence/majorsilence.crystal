@@ -7869,6 +7869,8 @@ public sealed class RdlConverter
             w.WriteEndElement(); // Style
             w.WriteEndElement(); // PlotArea
         }
+        else if (chart.PlotFrame is { } pieFrame)
+            WritePieLayout(w, chart, pieFrame);
 
         w.WriteStartElement("ChartData", RdlNs);
         w.WriteStartElement("ChartSeries", RdlNs);
@@ -7962,6 +7964,48 @@ public sealed class RdlConverter
             return (levels, levels[0], stacking == "PercentStacked" ? stacking : "Stacked");
 
         return (levels, null, stacking);
+    }
+
+    // The thickness of a tilted pie's side, in points per template unit and point of the
+    // chart's size (the square root of its width times its height). The runtime drew the
+    // side of a 711 by 531 point chart 40.3 points deep for 700 units and 17.3 for 300, and
+    // of a 360 by 216 point chart 7.7 points for 300, whatever the tilt.
+    private const double PieDepthPerUnit = 9.376e-5;
+
+    /// <summary>
+    /// Where and how Crystal draws a pie, which the chart's template holds (see
+    /// ChartTemplateReader). Crystal lays a pie out in the template's plot frame, ended a
+    /// little short of the legend where the legend reaches into it: the pie is 84.5% of the
+    /// frame's width or height, whichever is less, centred in it, however much it is tilted.
+    /// A tilted pie's top is an ellipse flattened by its tilt with its side below, and its
+    /// slices start where the template says, at the top by default, and run clockwise. Moving
+    /// the frame's edges one at a time in a copy of a report rendered through the runtime
+    /// moved and sized the pie so. The engine draws a pie in its plot area's Bounds at its
+    /// PointWidth, and a disc seen at an angle through ThreeDProperties.
+    /// </summary>
+    private static void WritePieLayout(XmlWriter w, ChartObject chart,
+        (double Left, double Top, double Right, double Bottom) frame)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        double widthPt = chart.Bounds.Width / 20.0, heightPt = chart.Bounds.Height / 20.0;
+        var view = widthPt > 0 && heightPt > 0 ? chart.PieView : null;
+        double depthPt = Math.Max(0, view?.Depth ?? 0) * PieDepthPerUnit * Math.Sqrt(widthPt * heightPt);
+        // The runtime centres the pie with its side an eighth of the side's depth above the
+        // frame's centre: 21 pixels at 300 dpi for a side of 168, 9 for 72, 4 for 33.
+        double raised = depthPt > 0 ? Math.Min(depthPt / 8 / heightPt, frame.Top) : 0;
+        w.WriteStartElement("PlotArea", RdlNs);
+        w.WriteElementString("Bounds", RdlNs, string.Create(inv,
+            $"{frame.Left * 100:0.##}% {(frame.Top - raised) * 100:0.##}% {frame.Right * 100:0.##}% {(frame.Bottom - raised) * 100:0.##}%"));
+        w.WriteEndElement(); // PlotArea
+        w.WriteElementString("PointWidth", RdlNs, "85");
+        if (view is not { } disc)
+            return;
+        w.WriteStartElement("ThreeDProperties", RdlNs);
+        w.WriteElementString("Enabled", RdlNs, "true");
+        w.WriteElementString("Inclination", RdlNs, Math.Clamp(disc.Tilt, 0, 90).ToString(inv));
+        w.WriteElementString("Rotation", RdlNs, disc.Rotation.ToString(inv));
+        w.WriteElementString("DepthRatio", RdlNs, (depthPt / widthPt * 100).ToString("0.###", inv));
+        w.WriteEndElement(); // ThreeDProperties
     }
 
     private static void WriteChartGrouping(XmlWriter w, string name, string groupExpr, string? sortExpr = null,

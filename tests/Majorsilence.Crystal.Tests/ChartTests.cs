@@ -373,12 +373,58 @@ public class ChartTests
         Assert.That(rdl.Element(Rdl + "PlotArea")!.Element(Rdl + "Bounds")?.Value, Is.EqualTo("11.01% 19.19% 77.74% 78.64%"));
     }
 
-    // A pie is not drawn in a frame: its plot area carries no bounds.
+    // A template's record 0x17AE for object 0x0816 says how a pie's disc is seen: tilt,
+    // where the first slice starts and thickness, after its index and object id.
     [Test]
-    public void APie_HasNoPlotAreaBounds()
+    public void TemplatePieView_IsRead()
     {
+        var data = new byte[0x100 + 4 + 28];
+        "TIFFGRAPH"u8.CopyTo(data);
+        var record = data.AsSpan(0x100);
+        BinaryPrimitives.WriteUInt16LittleEndian(record, 0x17AE);
+        BinaryPrimitives.WriteUInt16LittleEndian(record[2..], 28);
+        short[] payload = [-1, 0x0816, 45, 100, 700, 1, 1, 1, 70, 0, 1, 1, 5, 5];
+        for (int i = 0; i < payload.Length; i++)
+            BinaryPrimitives.WriteInt16LittleEndian(record[(4 + 2 * i)..], payload[i]);
+
+        Assert.That(ChartTemplateReader.Parse(data)!.PieView, Is.EqualTo((45, 100, 700)));
+    }
+
+    // Crystal lays a pie out in its template's plot frame, 84.5% of the frame's lesser side,
+    // and the sales pie's template tilts it 30 degrees, 300 units thick, its first slice at
+    // the top. The side is 7.84pt deep on its 360 by 216 point chart, 2.179% of its width,
+    // and raises the pie by an eighth of that.
+    [Test]
+    public void APiesFrameAndView_AreWrittenAsItsBoundsPointWidthAndThreeDProperties()
+    {
+        var chart = Chart(Corpus("benbrahim777__Top5USA-piechart.rpt"), "Graph1");
+        Assert.That(chart.PieView, Is.EqualTo((30, 90, 300)));
+
         var pie = RdlChart(Convert(Corpus("benbrahim777__Top5USA-piechart.rpt")), "Graph1");
-        Assert.That(pie.Elements(Rdl + "PlotArea").Elements(Rdl + "Bounds"), Is.Empty);
+        var view = pie.Element(Rdl + "ThreeDProperties");
+        Assert.Multiple(() =>
+        {
+            Assert.That(pie.Element(Rdl + "PlotArea")?.Element(Rdl + "Bounds")?.Value, Is.EqualTo("1.78% 10.75% 64.51% 96.85%"));
+            Assert.That(pie.Element(Rdl + "PointWidth")?.Value, Is.EqualTo("85"));
+            Assert.That(view?.Element(Rdl + "Enabled")?.Value, Is.EqualTo("true"));
+            Assert.That(view?.Element(Rdl + "Inclination")?.Value, Is.EqualTo("30"));
+            Assert.That(view?.Element(Rdl + "Rotation")?.Value, Is.EqualTo("90"));
+            Assert.That(view?.Element(Rdl + "DepthRatio")?.Value, Is.EqualTo("2.179"));
+        });
+    }
+
+    // A flat pie's template (the mode split's) carries no tilt and no thickness.
+    [Test]
+    public void AFlatPie_IsSeenFromAbove()
+    {
+        var pie = Convert(External("meridian_freight__12_mode_split.rpt")).Descendants(Rdl + "Chart")
+            .First(c => c.Element(Rdl + "Type")?.Value == "Pie");
+        var view = pie.Element(Rdl + "ThreeDProperties");
+        Assert.Multiple(() =>
+        {
+            Assert.That(view?.Element(Rdl + "Inclination")?.Value, Is.EqualTo("0"));
+            Assert.That(view?.Element(Rdl + "DepthRatio")?.Value, Is.EqualTo("0"));
+        });
     }
 
     // A template's position record for the legend's area (object 0x07F1), on the same square
@@ -735,7 +781,7 @@ public class ChartTests
     }
 
     // The engine draws a doughnut's hole in the plot area's style and skips it without one,
-    // so the slices met in the middle. A pie has no hole and no plot area.
+    // so the slices met in the middle. A pie has no hole: its plot area only says where it goes.
     [Test]
     public void Doughnut_HasAPlotAreaForItsHole()
     {
@@ -744,7 +790,7 @@ public class ChartTests
             Is.EqualTo("White"));
 
         var pie = RdlChart(Convert(Corpus("benbrahim777__Top5USA-piechart.rpt")), "Graph1");
-        Assert.That(pie.Element(Rdl + "PlotArea"), Is.Null);
+        Assert.That(pie.Element(Rdl + "PlotArea")?.Element(Rdl + "Style"), Is.Null);
     }
 
     // A chart over a top-N group charts the report's N groups in rank order.

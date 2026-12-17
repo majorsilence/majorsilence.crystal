@@ -525,6 +525,9 @@ public class VisualRegressionTests
     /// Then a box's lines drawn inside its bounds, where they lay across them:
     /// **Top5USAsubCanada's second page 87.5 -> 97.1% and its first 42.7 -> 50.2%**; the rest
     /// within the tolerance.
+    ///
+    /// Then a pie placed, sized and tilted as its chart's template says, with the engine
+    /// release that draws a tilted one: **Top5USA-piechart 53.9 -> 74.7%**; the rest unchanged.
     /// </summary>
     private static readonly Dictionary<string, double> InkAgreementBaseline = new()
     {
@@ -532,7 +535,7 @@ public class VisualRegressionTests
         ["benbrahim777__SalesByCustomer-Grouped/1"] = 99.6,
         ["benbrahim777__Top5USAsubCanada/1"] = 50.2,
         ["benbrahim777__Canada-CrossTab/1"] = 57.1,
-        ["benbrahim777__Top5USA-piechart/1"] = 53.9,
+        ["benbrahim777__Top5USA-piechart/1"] = 74.7,
         ["benbrahim777__Top5USAsubCanada/2"] = 97.1,
         ["benbrahim777__Country-Region-Sort/1"] = 99.5,
         ["boyum__SampleReport/1"] = 99.2,

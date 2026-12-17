@@ -44,6 +44,14 @@ namespace Majorsilence.Crystal.Parser;
 /// area: a line chart's -12944, 10097, 10222, -4832 is the frame Crystal's export draws from
 /// 10.5% to 81.2% of the chart's width and 19.2% to 64.7% of its height. Object 0x07F1 is the
 /// legend's area: Crystal draws the legend, however wide its entries make it, centred on it.</para>
+///
+/// <para><b>Pies.</b> Record 0x17AE for object 0x0816 says how a pie's disc is seen: its tilt in
+/// degrees at payload bytes 4-5, where its first slice starts at bytes 6-7 (degrees anticlockwise
+/// from three o'clock) and its thickness at bytes 8-9. A flat pie carries 0, 90, 0 and Crystal's
+/// tilted pie 30, 90, 300. Changing one value at a time in a copy of a report and rendering it
+/// through the runtime: the top of the disc is an ellipse whose height is its width times
+/// (1 - tilt / 90), the slices run clockwise from the start, and the side below the top is
+/// as deep for any tilt.</para>
 /// </summary>
 internal static class ChartTemplateReader
 {
@@ -53,6 +61,8 @@ internal static class ChartTemplateReader
     private const int RecordFillPattern = 0x232C;
     private const int ObjectPlotFrame = 0x07EC;
     private const int ObjectLegendArea = 0x07F1;
+    private const int RecordPieView = 0x17AE;
+    private const int ObjectPieView = 0x0816;
     private const double PositionHalfRange = 16383.5;
     private const int ObjectSeriesFill = 0x0854;
     private const int HeightScale = 32767;
@@ -71,6 +81,9 @@ internal static class ChartTemplateReader
 
         /// <summary>The area the legend is centred on, as fractions of the chart from its top left corner.</summary>
         public (double Left, double Top, double Right, double Bottom)? LegendArea { get; init; }
+
+        /// <summary>A pie's tilt, start angle and thickness, where the template holds them.</summary>
+        public (int Tilt, int Rotation, int Depth)? PieView { get; init; }
 
         /// <summary>The positions in the palette of the fills drawn with a pattern.</summary>
         public IReadOnlySet<int> PatternedFills { get; init; } = new HashSet<int>();
@@ -110,6 +123,7 @@ internal static class ChartTemplateReader
     {
         chart.PlotFrame = t.PlotFrame;
         chart.LegendArea = t.LegendArea;
+        chart.PieView = t.PieView;
         double heightPt = chart.Bounds.Height / 20.0;
         void Size(ChartFont font, int id)
         {
@@ -178,6 +192,7 @@ internal static class ChartTemplateReader
         var heights = new Dictionary<int, int>();
         var fills = new SortedDictionary<int, string>();
         (double Left, double Top, double Right, double Bottom)? plotFrame = null, legendArea = null;
+        (int Tilt, int Rotation, int Depth)? pieView = null;
         bool flagged = false;
         var patterned = new HashSet<int>();
         int off = 0x100;
@@ -204,6 +219,12 @@ internal static class ChartTemplateReader
             {
                 patterned.Add(BinaryPrimitives.ReadUInt16LittleEndian(p));
             }
+            else if (id == RecordPieView && len >= 10 && pieView is null
+                && BinaryPrimitives.ReadUInt16LittleEndian(p[2..]) == ObjectPieView)
+            {
+                pieView = (BinaryPrimitives.ReadInt16LittleEndian(p[4..]), BinaryPrimitives.ReadInt16LittleEndian(p[6..]),
+                    BinaryPrimitives.ReadInt16LittleEndian(p[8..]));
+            }
             else if (id == RecordPosition && len >= 12)
             {
                 int obj = BinaryPrimitives.ReadUInt16LittleEndian(p[2..]);
@@ -217,6 +238,6 @@ internal static class ChartTemplateReader
             }
             off += 4 + len;
         }
-        return new Template(heights, fills.Values.ToList(), PaletteDescribesFills: !flagged) { PlotFrame = plotFrame, LegendArea = legendArea, PatternedFills = patterned };
+        return new Template(heights, fills.Values.ToList(), PaletteDescribesFills: !flagged) { PlotFrame = plotFrame, LegendArea = legendArea, PieView = pieView, PatternedFills = patterned };
     }
 }

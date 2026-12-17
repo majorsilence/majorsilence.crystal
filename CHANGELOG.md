@@ -7,6 +7,16 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A pie chart is drawn where its template places it, at the size Crystal gives it, and
+  tilted as Crystal tilts it.** Crystal lays a pie out in the chart template's plot frame,
+  84.5% of the frame's lesser side, ended short of the legend where the legend reaches into
+  it, and a pie drawn in depth is an ellipse flattened by the template's tilt over a side in
+  the slices' colours darkened, its first slice starting at the top. The template's tilt,
+  start angle and thickness are now read (record 0x17AE, `ChartObject.PieView`) and written
+  as the chart's `ThreeDProperties`, with its frame as the plot area's `Bounds`. Such a pie
+  was drawn as a flat circle filling the whole chart, its first slice at three o'clock,
+  each slice outlined in black.
+
 - **A date and time on the machine's formats prints as Crystal prints it**: the machine's short
   date, the separator in the field's record and Crystal's clock, "2024-06-19  12:00:00PM". It
   printed .NET's "2024-06-19 12:00:00 PM". The parser reads what follows the date as
