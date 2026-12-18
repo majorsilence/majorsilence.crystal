@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A bar chart with two value axes has both, and a chart coloured by its groups is.** Crystal
+  reads the last series of such a chart on an axis of its own at the right
+  (`ChartObject.TwoValueAxes`); ours read every series on one, so that a small series was too
+  low to see. And where the template gives the colours to the groups (`ColorsByGroup`, record
+  0x07F4), every bar of a group is in its colour and the legend lists the groups; ours
+  coloured and listed the series. Both need Majorsilence.Reporting 27.0.0-alpha.20.
+
 - **A chart's frames and grid lines are as thin as Crystal draws them for a printer.** In a
   report set for a printer they are about 0.36pt wide; ours were 0.75pt, the width they have in
   a report set for No Printer.

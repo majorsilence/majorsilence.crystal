@@ -45,6 +45,11 @@ namespace Majorsilence.Crystal.Parser;
 /// 10.5% to 81.2% of the chart's width and 19.2% to 64.7% of its height. Object 0x07F1 is the
 /// legend's area: Crystal draws the legend, however wide its entries make it, centred on it.</para>
 ///
+/// <para><b>Whose colours.</b> Record 0x07F4 is 1 where the colours are the series' and 0 where
+/// they are the groups'. Of two charts of years within months, the one with a 0 is drawn with
+/// every bar of a month in the month's colour and the months in its legend, and the one with a
+/// 1 with the years'.</para>
+///
 /// <para><b>Pies.</b> Record 0x17AE for object 0x0816 says how a pie's disc is seen: its tilt in
 /// degrees at payload bytes 4-5, where its first slice starts at bytes 6-7 (degrees anticlockwise
 /// from three o'clock) and its thickness at bytes 8-9. A flat pie carries 0, 90, 0 and Crystal's
@@ -59,6 +64,7 @@ internal static class ChartTemplateReader
     private const int RecordFill = 0x2329;
     private const int RecordPosition = 0x232E;
     private const int RecordFillPattern = 0x232C;
+    private const int RecordColoursAreSeries = 0x07F4;
     private const int ObjectPlotFrame = 0x07EC;
     private const int ObjectLegendArea = 0x07F1;
     private const int RecordPieView = 0x17AE;
@@ -81,6 +87,9 @@ internal static class ChartTemplateReader
 
         /// <summary>The area the legend is centred on, as fractions of the chart from its top left corner.</summary>
         public (double Left, double Top, double Right, double Bottom)? LegendArea { get; init; }
+
+        /// <summary>Whether the template gives its colours to the groups and not the series.</summary>
+        public bool ColoursAreGroups { get; init; }
 
         /// <summary>A pie's tilt, start angle and thickness, where the template holds them.</summary>
         public (int Tilt, int Rotation, int Depth)? PieView { get; init; }
@@ -124,6 +133,7 @@ internal static class ChartTemplateReader
         chart.PlotFrame = t.PlotFrame;
         chart.LegendArea = t.LegendArea;
         chart.PieView = t.PieView;
+        chart.ColorsByGroup = t.ColoursAreGroups;
         double heightPt = chart.Bounds.Height / 20.0;
         void Size(ChartFont font, int id)
         {
@@ -193,7 +203,7 @@ internal static class ChartTemplateReader
         var fills = new SortedDictionary<int, string>();
         (double Left, double Top, double Right, double Bottom)? plotFrame = null, legendArea = null;
         (int Tilt, int Rotation, int Depth)? pieView = null;
-        bool flagged = false;
+        bool flagged = false, coloursAreGroups = false;
         var patterned = new HashSet<int>();
         int off = 0x100;
         while (off + 4 <= data.Length)
@@ -225,6 +235,10 @@ internal static class ChartTemplateReader
                 pieView = (BinaryPrimitives.ReadInt16LittleEndian(p[4..]), BinaryPrimitives.ReadInt16LittleEndian(p[6..]),
                     BinaryPrimitives.ReadInt16LittleEndian(p[8..]));
             }
+            else if (id == RecordColoursAreSeries && len >= 2)
+            {
+                coloursAreGroups = BinaryPrimitives.ReadUInt16LittleEndian(p) == 0;
+            }
             else if (id == RecordPosition && len >= 12)
             {
                 int obj = BinaryPrimitives.ReadUInt16LittleEndian(p[2..]);
@@ -238,6 +252,6 @@ internal static class ChartTemplateReader
             }
             off += 4 + len;
         }
-        return new Template(heights, fills.Values.ToList(), PaletteDescribesFills: !flagged) { PlotFrame = plotFrame, LegendArea = legendArea, PieView = pieView, PatternedFills = patterned };
+        return new Template(heights, fills.Values.ToList(), PaletteDescribesFills: !flagged) { PlotFrame = plotFrame, LegendArea = legendArea, PieView = pieView, PatternedFills = patterned, ColoursAreGroups = coloursAreGroups };
     }
 }

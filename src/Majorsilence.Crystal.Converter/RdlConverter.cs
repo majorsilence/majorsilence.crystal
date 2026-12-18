@@ -7850,6 +7850,10 @@ public sealed class RdlConverter
                 w.WriteElementString("CustomPaletteColor", RdlNs, colour);
             w.WriteEndElement(); // CustomPaletteColors
         }
+        // With a series as well, a chart whose template gives its colours to the groups draws every
+        // bar of a group in the group's colour and lists the groups in its legend.
+        if (chart.Kind == ChartKind.Column && chart.ColorByCategory && chart.ColorsByGroup && levels.Count == 2)
+            w.WriteElementString("ColorBy", RdlNs, "Category");
         // Crystal's bars share 88% of their group's width, the room left at either side of it, and
         // each leaves 7.5% of its share between it and the next: a lone bar is 81% of the group,
         // and each of three 27%. Measured in the runtime's renders of charts of one to eight
@@ -8030,6 +8034,9 @@ public sealed class RdlConverter
         // each, and Small is one.
         if (chart.Kind == ChartKind.Line)
             w.WriteElementString("LineSize", RdlNs, "Small");
+        // The last series of a chart with two value axes is read on the one at the right.
+        if (chart is { TwoValueAxes: true, Stacking: ChartStacking.None } && seriesLevel is not null)
+            w.WriteElementString("YAxis", RdlNs, "LastRight");
         w.WriteEndElement(); // ChartSeries
         w.WriteEndElement(); // ChartData
     }

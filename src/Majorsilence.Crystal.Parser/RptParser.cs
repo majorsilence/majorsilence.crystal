@@ -3118,6 +3118,7 @@ public sealed partial class RptParser
             Name = name,
             Bounds = bounds,
             DepthEffect = definition is { } d && ChartDefinitionDecoder.IsInDepth(d.StyleType, d.Subtype),
+            TwoValueAxes = definition is { } twoAxes && ChartDefinitionDecoder.HasTwoValueAxes(twoAxes.StyleType, twoAxes.Subtype),
             Title = title,
             Kind = kind,
             Stacking = stacking,

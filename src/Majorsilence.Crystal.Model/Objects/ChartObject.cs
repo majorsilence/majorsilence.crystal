@@ -136,6 +136,19 @@ public sealed class ChartObject : ReportObject
     public bool DepthEffect { get; init; }
 
     /// <summary>
+    /// Whether a bar chart has two value axes: its last series is read on one of its own at the
+    /// right, the others on the one at the left.
+    /// </summary>
+    public bool TwoValueAxes { get; init; }
+
+    /// <summary>
+    /// Whether the chart's colours go to its groups and not its series, so that a chart with a
+    /// series draws all the bars of a group in one colour and lists the groups in its legend.
+    /// From the chart's template.
+    /// </summary>
+    public bool ColorsByGroup { get; set; }
+
+    /// <summary>
     /// Which chart this is among the report's charts, in the order the report stores them
     /// (0 for the first). The chart's drawing template is a stream of its own, and the
     /// streams are numbered in this same order.

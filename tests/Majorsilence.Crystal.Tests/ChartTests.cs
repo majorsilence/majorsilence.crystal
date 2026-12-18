@@ -734,6 +734,58 @@ public class ChartTests
         });
     }
 
+    // A chart of a series within its groups draws a group's bars in one colour where its
+    // template gives the colours to the groups; with no series there is nothing to say.
+    [TestCase(true, 2, "Category")]
+    [TestCase(false, 2, null)]
+    [TestCase(true, 1, null)]
+    public void ColoursOfTheGroups_AreWrittenAsColorBy(bool byGroup, int levels, string? colorBy)
+    {
+        var chart = Converted(new ChartObject { Name = "Bars", Bounds = new(0, 0, 7200, 4320), Kind = ChartKind.Column,
+            CategoryFields = levels == 2 ? ["Region", "Product"] : ["Region"], SeriesField = "Amount",
+            ColorByCategory = true, ColorsByGroup = byGroup });
+        Assert.That(chart.Element(Rdl + "ColorBy")?.Value, Is.EqualTo(colorBy));
+    }
+
+    [TestCase(0, true)]
+    [TestCase(1, false)]
+    public void WhoseTheTemplatesColoursAre_IsRead(short value, bool groups)
+    {
+        Assert.That(ChartTemplateReader.Parse(OneRecord(0x07F4, value))!.ColoursAreGroups, Is.EqualTo(groups));
+    }
+
+    // A template stream that holds one record.
+    private static byte[] OneRecord(ushort id, params short[] payload)
+    {
+        var data = new byte[0x100 + 4 + (2 * payload.Length)];
+        "TIFFGRAPH"u8.CopyTo(data);
+        var record = data.AsSpan(0x100);
+        BinaryPrimitives.WriteUInt16LittleEndian(record, id);
+        BinaryPrimitives.WriteUInt16LittleEndian(record[2..], (ushort)(2 * payload.Length));
+        for (int i = 0; i < payload.Length; i++)
+            BinaryPrimitives.WriteInt16LittleEndian(record[(4 + (2 * i))..], payload[i]);
+        return data;
+    }
+
+    // A bar chart with two value axes reads its last series on the one at the right.
+    [TestCase(true, 2, "LastRight")]
+    [TestCase(false, 2, null)]
+    [TestCase(true, 1, null)]
+    public void AChartWithTwoValueAxes_ReadsItsLastSeriesAtTheRight(bool two, int levels, string? axis)
+    {
+        var chart = Converted(new ChartObject { Name = "Bars", Bounds = new(0, 0, 7200, 4320), Kind = ChartKind.Column,
+            CategoryFields = levels == 2 ? ["Region", "Product"] : ["Region"], SeriesField = "Amount", TwoValueAxes = two });
+        Assert.That(chart.Descendants(Rdl + "ChartSeries").Single().Element(Rdl + "YAxis")?.Value, Is.EqualTo(axis));
+    }
+
+    [TestCase(0, 0, false)]
+    [TestCase(0, 1000, true)]
+    [TestCase(1, 1000, false)]
+    public void ABarChartsSecondValueAxis_IsInItsSubtype(int styleType, int subtype, bool two)
+    {
+        Assert.That(ChartDefinitionDecoder.HasTwoValueAxes(styleType, subtype), Is.EqualTo(two));
+    }
+
     // Crystal marks every series of a line chart with a small square in the series' colour;
     // a bar chart has no points to mark.
     [Test]
