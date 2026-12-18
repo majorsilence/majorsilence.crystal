@@ -1809,8 +1809,15 @@ public sealed class RdlConverter
                                 && (groupBands.Count > 0 || Root is not null && !ReferenceEquals(Root, report))
             ? EmptyDetailsTwips(detailsSections)
             : 0;
+        // A subreport that reads no table is one pass over its sections, as a report that reads
+        // none (see detailsPrintedOnce below), and the sections print at their heights though
+        // they hold nothing: the subreport's object grows to hold its report header, its Details
+        // once and its report footers. The header-only table, placed under the Details, holds that
+        // room; without it, one with nothing to print outside a table printed no taller than its object.
+        bool subreportReadsNoTable = readsNoTable && Root is not null && !ReferenceEquals(Root, report);
         bool needsHeaderOnlyTable = !hasTable && (tableHeaderSections.Count > 0 || fieldBoundPageFooters.Count > 0
                                                   || groupBands.Count > 0
+                                                  || subreportReadsNoTable && !freeFormSections.Any(HasRenderableContent)
                                                   // Text written free-form below would not move down with it.
                                                   || emptyDetailsTwips > 0 && !freeFormSections.Any(s =>
                                                       s.Type != SectionType.ReportHeader && HasRenderableContent(s)));

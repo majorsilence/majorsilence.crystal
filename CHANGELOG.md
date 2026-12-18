@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A subreport that reads no table is as tall as its sections, its Details printed once.**
+  Crystal makes one pass over such a subreport and prints every section at its height though it
+  holds nothing, and the subreport's object, with its frame, grows to hold them. A framed summary
+  whose sections all hold nothing printed no taller than its object, so the one under it started
+  1.2in higher than Crystal's, and one whose report header prints the date left out the room of
+  its Details and its empty report footers.
+
 - **A bill whose group header resets the page number prints "Page 1 of 1" on each one-page
   bill, as Crystal does.** Reset Page Number After was taken from a group's footer only. Set on
   the header, Crystal starts the numbering again after each header, and a bill a page read

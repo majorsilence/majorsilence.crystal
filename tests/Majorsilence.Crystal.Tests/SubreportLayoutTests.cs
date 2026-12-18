@@ -313,4 +313,37 @@ public class SubreportLayoutTests
             Assert.That(DetailRows(subreport: false), Is.Empty, "a report of its own is left as it was");
         });
     }
+
+    // A subreport that reads no table makes one pass over its sections, and Crystal prints each
+    // at its height though it holds nothing: the Crystal runtime draws a framed summary
+    // subreport whose report headers, Details and report footers hold nothing as tall as all
+    // of them, the Details once, and one whose second report header prints the date as tall as
+    // that too. The first printed no taller than its object, and the second left out the
+    // Details.
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ASubreportThatReadsNoTable_TakesTheHeightOfItsSectionsAndItsDetailsOnce(bool headerPrintsTheDate)
+    {
+        var summary = new ReportDefinition
+        {
+            ReportTitle = "Summary",
+            Sections = [
+                new Section { Type = SectionType.ReportHeader, HeightTwips = 220 },
+                new Section { Type = SectionType.ReportHeader, HeightTwips = 360, Objects = headerPrintsTheDate
+                    ? [new FieldObject { Name = "Printed", FieldName = "PrintDate", Bounds = new(0, 180, 624, 180) }]
+                    : [] },
+                new Section { Type = SectionType.ReportFooter, HeightTwips = 200 },
+                new Section { Type = SectionType.ReportFooter, HeightTwips = 600 },
+                new Section { Type = SectionType.Details, HeightTwips = 240 }]
+        };
+        var doc = XDocument.Parse(new RdlConverter { Root = new ReportDefinition() }.Convert(summary));
+        var ns = doc.Root!.Name.Namespace;
+        static double Points(XElement? e) => e is null ? 0 : double.Parse(e.Value.Replace("pt", ""), System.Globalization.CultureInfo.InvariantCulture);
+        double Bottom(XElement table) => Points(table.Element(ns + "Top")) + new[] { "Header", "Details", "Footer" }
+            .SelectMany(band => table.Elements(ns + band).Elements(ns + "TableRows").Elements(ns + "TableRow"))
+            .Where(r => r.Element(ns + "Visibility") is null).Sum(r => Points(r.Element(ns + "Height")));
+
+        // 220 + 360 + 240 + 200 + 600 twips: the subreport ends where its lowest table does.
+        Assert.That(doc.Descendants(ns + "Table").Max(Bottom), Is.EqualTo(81).Within(0.01));
+    }
 }
