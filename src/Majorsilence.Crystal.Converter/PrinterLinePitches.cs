@@ -99,6 +99,7 @@ internal static class PrinterLinePitches
             ["Calibri"] = (1950, 550, 0),
             ["Impact"] = (2066, 432, 0),
             ["Cambria"] = (1946, 455, 0),
+            ["Malgun Gothic"] = (2229, 495, 0),
         };
 
     private static (string, string)[] AllStyles(string ascent, string descent) =>

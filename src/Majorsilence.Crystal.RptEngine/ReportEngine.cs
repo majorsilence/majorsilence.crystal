@@ -118,6 +118,13 @@ public sealed class ReportEngine
         warnings.AddRange(parameterWarnings);
         var subreportData = RenderPrep.SubreportDataByCompanion(report, overrides, warnings);
 
+        var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var family in RenderPrep.AllSubreports(report).Prepend(report)
+            .SelectMany(r => r.FontStandIns.Where(f => f.Key != f.Value).Select(f => f.Key)).Distinct().ToList())
+            if (!await InstalledFonts.HasAsync(family))
+                missing.Add(family);
+        RenderPrep.ReplaceMissingFonts(report, missing.Contains);
+
         // Rendered offline, twice over. The template names its own database, and a host
         // rendering uploaded templates must never open a connection one asks for: the RDL is
         // written without the connection string, and the engine's skip flag makes its

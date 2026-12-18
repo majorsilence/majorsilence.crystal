@@ -5202,6 +5202,7 @@ public sealed class RdlConverter
             ["Calibri"] = (1950, 550),          // 0.81920
             ["Impact"] = (2066, 432),           // 0.81986
             ["Cambria"] = (1946, 455),          // 0.85298
+            ["Malgun Gothic"] = (2229, 495),    // 0.75184
         };
 
     /// <summary>

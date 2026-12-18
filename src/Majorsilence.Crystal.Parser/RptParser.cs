@@ -646,6 +646,7 @@ public sealed partial class RptParser
         ExtractPageSetup(records, report);
         report.DetailColumns = ReadDetailColumns(records.FirstOrDefault(r => r.Tag == TagDetailColumns));
         ExtractNullOptions(records, report);
+        ExtractFontStandIns(records, report);
         report.SuppressIfNoRecords = ReadSuppressIfNoRecords(records.FirstOrDefault(r => r.Tag == TagPageMargins));
         ExtractFields(records, report);
         ExtractSqlExpressions(records, report);
@@ -3697,6 +3698,33 @@ public sealed partial class RptParser
         };
     }
 
+    // The family byte after a font's name is Windows' own (10 roman, 20 swiss, 30 modern, 40
+    // script), and the next its pitch (1 fixed). Windows picks a missing font's stand-in by them,
+    // and Crystal prints that: Elephant in Times New Roman, Monotype Corsiva in Arial.
+    private static void ExtractFontStandIns(List<TslvRecord> records, ReportBuilder report)
+    {
+        foreach (var rec in records.Where(r => r.Tag == TagFont))
+            if (rec.ReadMutf8String(0, out int nc) is { Length: > 0 } name && nc > 0 && rec.Data.Length >= nc + 13
+                && PrintedFace(name) == name && !FontsWithoutStandIn.Contains(name))
+                report.FontStandIns[name] = StandInFor(name, rec.Data[nc], rec.Data[nc + 1]);
+    }
+
+    // Fonts every Windows has, so that Crystal never prints a stand-in for them: on a system
+    // without one the report keeps its measures. And symbol fonts, as no letters stand in for pictures.
+    private static readonly HashSet<string> FontsWithoutStandIn = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Arial", "Arial Black", "Calibri", "Cambria", "Courier New", "Impact", "Tahoma", "Times New Roman", "Verdana",
+        "Symbol", "Webdings", "Wingdings", "Wingdings 2", "Wingdings 3",
+    };
+
+    // A name that starts with "@" asks for the face that is set upright down a vertical line,
+    // which only the East Asian fonts have, and Windows gives its Korean one.
+    internal static string StandInFor(string name, byte family, byte pitch) =>
+        name.StartsWith('@') ? "Malgun Gothic"
+        : (family & 0xF0) == 0x10 ? "Times New Roman"
+        : (pitch & 3) == 1 ? "Courier New"
+        : "Arial";
+
     // A printer's own device font, "Device Font 10cpi" and the like, has no outline on any
     // other machine, and Windows draws text set in it in the fixed-pitch face it matches
     // instead: Crystal prints a receipt set in "Device Font 10cpi" in Courier New, at the
@@ -4997,6 +5025,9 @@ public sealed partial class RptParser
         /// (e.g. section visibility) that are not exposed as report fields.</summary>
         public Dictionary<string, string> FormulaTexts { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>See <see cref="ReportDefinition.FontStandIns"/>.</summary>
+        public Dictionary<string, string> FontStandIns { get; } = new(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>Every formula record in file order, as a section's formula hook counts
         /// them; null for a record with no name. Unlike <see cref="FormulaTexts"/> this keeps
         /// formulas that share a name apart.</summary>
@@ -5050,6 +5081,7 @@ public sealed partial class RptParser
                 GroupSelectionFormula = GroupSelectionFormula,
                 ConvertDatabaseNulls = ConvertDatabaseNulls,
                 ConvertOtherNulls = ConvertOtherNulls,
+                FontStandIns = FontStandIns,
                 CaseInsensitiveStrings = CaseInsensitiveStrings,
                 SuppressIfNoRecords = SuppressIfNoRecords,
                 DetailColumns = DetailColumns

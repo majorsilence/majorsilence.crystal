@@ -83,13 +83,13 @@ public sealed class CrossTabAxisLevel
     public int Level { get; init; }
 
     /// <summary>Format of the group-value header cell; null on level 0, which has none.</summary>
-    public ObjectFormat? HeaderFormat { get; init; }
+    public ObjectFormat? HeaderFormat { get; set; }
 
     /// <summary>Where the header cell's value sits (inside the cell margin); null on level 0.</summary>
     public ObjectBounds? HeaderBounds { get; init; }
 
     public string? TotalLabel { get; init; }
-    public ObjectFormat? TotalLabelFormat { get; init; }
+    public ObjectFormat? TotalLabelFormat { get; set; }
 
     /// <summary>
     /// The background of the totals this level prints, as "#RRGGBB", or null for none. On

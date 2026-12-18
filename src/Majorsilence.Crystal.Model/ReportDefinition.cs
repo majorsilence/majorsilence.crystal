@@ -68,6 +68,13 @@ public sealed class ReportDefinition
     public bool ConvertOtherNulls { get; init; } = true;
 
     /// <summary>
+    /// The fonts the report names, each with the family Windows prints it in where the font is
+    /// not installed: Times New Roman for a roman face, Courier New for a fixed-pitch one, Arial
+    /// for the rest. The report records each font's kind beside its name for this.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> FontStandIns { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
     /// The report's "Database Server is Case-Insensitive" option: its formulas and selection
     /// compare strings without regard to case ("a" = "A"). True when the file does not say, as
     /// Crystal makes a new report.

@@ -7,6 +7,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Text in a font that is not installed prints in the font Windows puts in its place.** The
+  report records each font's kind, and Crystal prints a missing roman face in Times New Roman,
+  a fixed-pitch one in Courier New and any other in Arial. Here the render engine drew them all
+  in its default font, spaced and sized as if the font's measures were unknown, so a letter in
+  Elephant broke its lines elsewhere and a cheque's number line printed too large. A face whose
+  name starts with "@" (set for lines running down the page) prints in Malgun Gothic. A font
+  that is installed, or registered with the engine, is used as before.
+
 - **A group named by a formula prints the formula in newer reports too.** The group's own
   record says which formula names it (Use a Formula as Group Name), and only older reports'
   "Group #1 Name" formulas were known: a listing headed its groups with the bare date the group is

@@ -22,7 +22,7 @@ public sealed class TextObject : ReportObject
     /// bold first line over a plain address, an italic word inside a sentence. Joined, the
     /// pieces' text is <see cref="Text"/>; empty when one font covers it all.
     /// </summary>
-    public IReadOnlyList<TextRun> Runs { get; init; } = [];
+    public IReadOnlyList<TextRun> Runs { get; set; } = [];
 
     /// <summary>
     /// Each paragraph's alignment and indents, by where the paragraph starts in

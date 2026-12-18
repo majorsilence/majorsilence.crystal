@@ -293,6 +293,40 @@ public static class RenderPrep
     }
 
     /// <summary>
+    /// Puts each font the report names and <paramref name="isMissing"/> says the renderer has
+    /// not got in the family Windows prints it in instead (see
+    /// <see cref="ReportDefinition.FontStandIns"/>), in the report and its subreports. It is done
+    /// before the report is converted, as the converter sizes and spaces text by its font.
+    /// </summary>
+    public static void ReplaceMissingFonts(ReportDefinition report, Func<string, bool> isMissing)
+    {
+        foreach (var part in AllSubreports(report).Prepend(report).ToList())
+        {
+            var standIns = part.FontStandIns.Where(f => !f.Key.Equals(f.Value, StringComparison.OrdinalIgnoreCase) && isMissing(f.Key))
+                .ToDictionary(f => f.Key, f => f.Value, StringComparer.OrdinalIgnoreCase);
+            if (standIns.Count == 0) continue;
+
+            string? Face(string? name) => name is not null && standIns.TryGetValue(name, out var face) ? face : name;
+            TextRun Run(TextRun run) => run with { FontName = Face(run.FontName) };
+            ObjectFormat? Format(ObjectFormat? f) =>
+                f is null ? null : f with { FontName = Face(f.FontName), MainRun = f.MainRun is { } run ? Run(run) : null };
+
+            foreach (var obj in part.Sections.SelectMany(s => s.Objects))
+            {
+                obj.Format = Format(obj.Format)!;
+                if (obj is TextObject { Runs.Count: > 0 } text)
+                    text.Runs = text.Runs.Select(Run).ToList();
+                if (obj is not CrossTabObject crossTab) continue;
+                foreach (var cell in crossTab.CellLayouts)
+                    for (int i = 0; i < cell.SummaryFormats.Count; i++)
+                        cell.SummaryFormats[i] = Format(cell.SummaryFormats[i])!;
+                foreach (var level in crossTab.RowLevels.Concat(crossTab.ColumnLevels))
+                    (level.HeaderFormat, level.TotalLabelFormat) = (Format(level.HeaderFormat), Format(level.TotalLabelFormat));
+            }
+        }
+    }
+
+    /// <summary>
     /// Converts the main report plus every subreport in its tree to RDL text, without
     /// writing anything to disk — the naming (<see cref="RdlConverter.SubreportRdlName"/>)
     /// matches exactly what the parent RDL's own <c>&lt;Subreport&gt;&lt;ReportName&gt;</c>
