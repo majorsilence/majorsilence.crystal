@@ -1983,6 +1983,7 @@ public sealed partial class RptParser
         (bool Before, bool After) areaNewPage = (false, false);
         int areaRecordsPerPage = 0;
         bool areaAtBottom = false;
+        bool areaResetsPageNumber = false;
         bool areaKeepsTogether = false;
         if (i < records.Count && records[i].Tag == TagSectionProperties)
         {
@@ -1992,6 +1993,7 @@ public sealed partial class RptParser
             areaHidden = AreaIsHidden(records[i]);
             areaNewPage = AreaNewPage(records[i]);
             areaRecordsPerPage = AreaRecordsPerPage(records[i]);
+            areaResetsPageNumber = AreaResetsPageNumber(records[i]);
             i++;
         }
 
@@ -2023,6 +2025,9 @@ public sealed partial class RptParser
             FormulaHook? recordsHook = areaHooks.TryGetValue(12, out var hook) ? hook : null;
             for (int s = firstSection; s < report.Sections.Count; s++)
             {
+                // The area's own Reset Page Number After resets after the area, whichever of
+                // its sections print: each section carries it, and one that prints resets.
+                if (areaResetsPageNumber) report.Sections[s].ResetPageNumber = true;
                 report.Sections[s].AreaKeepTogether = areaKeepsTogether;
                 report.Sections[s].NewPageAfterRecords = areaRecordsPerPage;
                 report.Sections[s].NewPageAfterRecordsFormulaHook = recordsHook;
@@ -4598,6 +4603,19 @@ public sealed partial class RptParser
         var d = ch.Data;
         if (d[3] != 0 || d[4] != 0) return 0;                  // a section-level record
         return (short)((d[49] << 8) | d[50]);
+    }
+
+    // An area's own Reset Page Number After, bytes 17..18 of an area-level record's tag-254
+    // child, the slot a section's takes (see the layout above). An invoice's group footer area
+    // sets it, with New Page After, on none of its sections; the Crystal runtime numbers each
+    // invoice's pages from 1 with the invoice's own page count as the total.
+    private static bool AreaResetsPageNumber(TslvRecord areaProps)
+    {
+        var ch = areaProps.ParseChildren().FirstOrDefault(c => c.Tag == 254);
+        if (ch is null || ch.Data.Length < 19) return false;
+        var d = ch.Data;
+        if (d[3] != 0 || d[4] != 0) return false;              // a section-level record
+        return d[17] != 0 || d[18] != 0;
     }
 
     // A section's suppress formula decides only for its own section. An area suppressed or

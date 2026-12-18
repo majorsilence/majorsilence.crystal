@@ -61,6 +61,22 @@ public class NewPageTests
         Assert.That(footers.Select(s => s.NewPageAfter), Is.EqualTo(new[] { false, true }));
     }
 
+    [Test]
+    public void AnAreasResetPageNumberAfter_IsOnEachOfItsSections()
+    {
+        // SalesByCustomer-Grouped's customer header area sets Reset Page Number After; none of
+        // its sections does, and no other area.
+        var sections = Report(Corpus("benbrahim777__SalesByCustomer-Grouped.rpt")).Sections;
+        var headers = sections.Where(s => s.Type == SectionType.GroupHeader && s.GroupLevel == 0).ToList();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(headers, Is.Not.Empty);
+            Assert.That(headers.Select(s => s.ResetPageNumber), Is.All.True);
+            Assert.That(sections.Except(headers).Select(s => s.ResetPageNumber), Is.All.False);
+        });
+    }
+
     private static ReportDefinition Statements(Section footer, bool detailColumns) => new()
     {
         Fields = [new DatabaseField { Name = "Account", ColumnName = "Account", TableName = "T", DataType = "String" },

@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **An invoice whose footer area resets the page number numbers each invoice's pages from 1, as
+  Crystal does.** Reset Page Number After can be set on a whole area as well as on one of its
+  sections, and an invoice's group footer area sets it there, with New Page After, on none of
+  its sections. Only a section's own setting was read, so the invoices were numbered through
+  the report: "Page 1 of 8" where Crystal prints "Page 1 of 2", and "Page 3 of 4" where it
+  prints "Page 1 of 1".
+
 - **An address built in the details and emptied on each page prints for the first record of a
   group that shares no page with another.** A formula in the page header empties the variable
   and one in the details adds the record's address lines to it, so Crystal prints the lines of
