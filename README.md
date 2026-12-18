@@ -13,8 +13,9 @@ Reporting, and can render a report with data you push to PDF, CSV, Excel or RTF.
 
 ## Status
 
-The current release is **v0.7.0**, on Majorsilence.Reporting 27.0.0-alpha.18. Releases
-and what changed in each are in [CHANGELOG.md](CHANGELOG.md).
+The current release is **v0.7.0**, on Majorsilence.Reporting 27.0.0-alpha.18. `main` has
+moved on to 27.0.0-alpha.20; what has changed since the release is under Unreleased in
+[CHANGELOG.md](CHANGELOG.md), with every earlier release.
 
 Fidelity is measured, not judged by eye: a report is rendered by Crystal and by this
 library from the same data, and the score is the share of inked pixels on page 1 that line
@@ -23,12 +24,12 @@ up between the two ("ink agreement", 0 to 100).
 - **The public visual suite** (`tests/Majorsilence.Crystal.VisualRegression.Tests`) checks
   14 pages of public reports against real Crystal renders, and is run on every change. Ten
   score 96 or more (CustomerList and SalesByCustomer-Grouped 99.7, Country-Region-Sort 99.5,
-  SampleReport 99.1). The lowest are a pie chart (74.7), a cross-tab (57.5) and the first
-  page of a top-5 report with a subreport (50.2); charts and cross-tabs are under Known
+  SampleReport 99.4). The lowest are a pie chart (79.5), a cross-tab (60.8) and the first
+  page of a top-5 report with a subreport (51.1); charts and cross-tabs are under Known
   Limitations.
 - **A private corpus of about 2,300 real-world reports**, each rendered by Crystal from
-  made-up rows: of 2,054 that both render, the mean is 95.9 and 1,630 score 95 or more;
-  10 score under 70. [BACKLOG.md](BACKLOG.md) records what each change measured.
+  made-up rows: of 2,054 that both render, the mean is 96.9 and 1,756 score 95 or more;
+  one scores under 70, a chart. [BACKLOG.md](BACKLOG.md) records what each change measured.
 
 [ROADMAP.md](ROADMAP.md) has what comes next; open work is in the
 [issue tracker](https://github.com/majorsilence/majorsilence.crystal/issues).
@@ -247,8 +248,9 @@ skipped and the rest run; with both, the three projects run about 2,000, 170 and
   statements, padding `While` loops and the common print-time list and total
   shapes are converted. In the private corpus nearly one formula in five with
   text still converts to empty (#19).
-- **Charts and cross-tabs**: charts with several series, legends and axis titles
-  are not drawn as Crystal draws them (#16); a cross-tab prints totals Crystal
+- **Charts and cross-tabs**: bar charts have Crystal's bar widths, depth, second
+  value axis, group colours and title places, but pie and line charts, value labels
+  and legends still differ from Crystal's (#16); a cross-tab prints totals Crystal
   puts first at the end, and clips columns past the page edge where Crystal
   moves them to another page.
 - **Large pushed data**: a render copies the pushed tables several times, and a
