@@ -531,19 +531,19 @@ public class VisualRegressionTests
     /// </summary>
     private static readonly Dictionary<string, double> InkAgreementBaseline = new()
     {
-        ["benbrahim777__CustomerList/1"] = 99.6,
-        ["benbrahim777__SalesByCustomer-Grouped/1"] = 99.6,
-        ["benbrahim777__Top5USAsubCanada/1"] = 50.2,
-        ["benbrahim777__Canada-CrossTab/1"] = 57.1,
-        ["benbrahim777__Top5USA-piechart/1"] = 74.7,
-        ["benbrahim777__Top5USAsubCanada/2"] = 97.1,
+        ["benbrahim777__CustomerList/1"] = 99.7,
+        ["benbrahim777__SalesByCustomer-Grouped/1"] = 99.7,
+        ["benbrahim777__Top5USAsubCanada/1"] = 51.1,
+        ["benbrahim777__Canada-CrossTab/1"] = 60.8,
+        ["benbrahim777__Top5USA-piechart/1"] = 79.5,
+        ["benbrahim777__Top5USAsubCanada/2"] = 97.2,
         ["benbrahim777__Country-Region-Sort/1"] = 99.5,
-        ["boyum__SampleReport/1"] = 99.2,
-        ["benbrahim777__ProductPriceList/1"] = 98.7,
-        ["benbrahim777__ProductPriceList-xs/1"] = 91.8,
+        ["boyum__SampleReport/1"] = 99.4,
+        ["benbrahim777__ProductPriceList/1"] = 98.8,
+        ["benbrahim777__ProductPriceList-xs/1"] = 91.9,
         ["benbrahim777__BeforeTV/1"] = 98.9,
-        ["benbrahim777__Orders10k/1"] = 94.2,
-        ["benbrahim777__Orders5-150/1"] = 95.0,
+        ["benbrahim777__Orders10k/1"] = 98.2,
+        ["benbrahim777__Orders5-150/1"] = 99.3,
         ["benbrahim777__TenPct-DiscountDays/1"] = 98.3,
     };
 
