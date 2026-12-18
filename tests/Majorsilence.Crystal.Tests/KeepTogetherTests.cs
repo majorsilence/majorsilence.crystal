@@ -125,6 +125,23 @@ public class KeepTogetherTests
         });
     }
 
+    // A subreport that grows past the foot of the page moves on its own there, and what is above
+    // it in the section stays. Only a section kept together is asked to, and only for a subreport:
+    // one that grows with a field moves whole.
+    [TestCase(true, true, "true")]
+    [TestCase(true, false, null)]
+    [TestCase(false, true, null)]
+    public void ASectionKeptTogetherThatHoldsASubreport_LetsTheSubreportStartAPage(bool keep, bool subreport, string? expected)
+    {
+        var footer = new Section { Type = SectionType.ReportFooter, HeightTwips = 600, KeepTogether = keep, Objects = [
+            new TextObject { Name = "Caption", Text = "Jobs", Bounds = new(0, 0, 1440, 240) },
+            subreport
+                ? new SubreportObject { Name = "Jobs", SubreportName = "Jobs", Bounds = new(0, 240, 4320, 300), Report = Child() }
+                : new FieldObject { Name = "NoteField", FieldName = "T.Line", Bounds = new(1440, 0, 2880, 240), Format = new ObjectFormat { CanGrow = true } }] };
+
+        Assert.That((string?)Band(Ledger(footer), "Jobs").Element(Rdl + "Custom")?.Element(Rdl + "SubreportStartsPage"), Is.EqualTo(expected));
+    }
+
     // A band of fixed height already moves whole, so it is left as it was.
     [Test]
     public void ABandThatCannotGrow_IsNotMarked()

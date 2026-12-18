@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A subreport that does not fit on the page moves without what is above it in its section.**
+  Where a section kept together fits the page at its own height and a subreport in it then
+  grows past the foot of the page, Crystal leaves the fields above the subreport where they
+  are and starts the next page with the subreport. The whole section moved, an invoice's
+  subtotal with the list of taxes below it. This needs Majorsilence.Reporting
+  27.0.0-alpha.20 or later; an earlier one still moves the section.
+
 - **Text in a font that is not installed prints in the font Windows puts in its place.** The
   report records each font's kind, and Crystal prints a missing roman face in Times New Roman,
   a fixed-pitch one in Courier New and any other in Arial. Here the render engine drew them all

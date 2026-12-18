@@ -4017,6 +4017,17 @@ public sealed class RdlConverter
             w.WriteElementString("PrintAtBottomOfPage", RdlNs, "true");
             w.WriteEndElement(); // Custom
         }
+        else if (KeepsBandTogether(section) && HoldsSubreport(section))
+        {
+            // Where a section kept together fits the page at the height it is designed with, and a
+            // subreport in it then grows past the foot of the page, Crystal moves the subreport and
+            // not the section: an invoice's subtotal stays under its lines, and the taxes listed by
+            // the subreport below it in the same footer print on page 2. An engine that does not
+            // know the element moves the whole section, as before.
+            w.WriteStartElement("Custom", RdlNs);
+            w.WriteElementString("SubreportStartsPage", RdlNs, "true");
+            w.WriteEndElement(); // Custom
+        }
         if (hiddenExpr is not null && keepsRoom)
         {
             w.WriteStartElement("Visibility", RdlNs);
