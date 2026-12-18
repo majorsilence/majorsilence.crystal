@@ -8032,8 +8032,13 @@ public sealed class RdlConverter
         {
             WriteChartAxis(w, "CategoryAxis", chart.CategoryAxisTitle, chart.CategoryAxisTitleFont,
                 chart.CategoryLabelFont, chart.CategoryAxisGridLines, verticalTitle: false, chart.CategoryAxisTitleArea);
+            // Crystal sets the value axis's labels flush right against the axis, every one ending
+            // where the widest does; the engine centres each in the room the widest takes. The
+            // engine draws a second value axis's labels in the same style, where right would set
+            // them away from their axis, so a chart with two keeps them centred.
             WriteChartAxis(w, "ValueAxis", chart.ValueAxisTitle, chart.ValueAxisTitleFont,
-                chart.ValueLabelFont, chart.ValueAxisGridLines, verticalTitle: true, chart.ValueAxisTitleArea, crystalScale: true);
+                chart.ValueLabelFont, chart.ValueAxisGridLines, verticalTitle: true, chart.ValueAxisTitleArea, crystalScale: true,
+                labelAlign: chart.TwoValueAxes ? null : "Right");
 
             // Crystal frames the plot area of every axis chart in the references.
             w.WriteStartElement("PlotArea", RdlNs);
@@ -8239,12 +8244,13 @@ public sealed class RdlConverter
     // engine draws no axis at all: no labels, no scale, no title.
     private void WriteChartAxis(XmlWriter w, string element, string title, ChartFont titleFont,
         ChartFont labelFont, bool gridLines, bool verticalTitle,
-        (double Left, double Top, double Right, double Bottom)? titleArea, bool crystalScale = false)
+        (double Left, double Top, double Right, double Bottom)? titleArea, bool crystalScale = false,
+        string? labelAlign = null)
     {
         w.WriteStartElement(element, RdlNs);
         w.WriteStartElement("Axis", RdlNs);
         w.WriteElementString("Visible", RdlNs, "true");
-        WriteChartFontStyle(w, labelFont);
+        WriteChartFontStyle(w, labelFont, textAlign: labelAlign);
         if (title.Length > 0)
         {
             w.WriteStartElement("Title", RdlNs);
@@ -8283,7 +8289,7 @@ public sealed class RdlConverter
     }
 
     private void WriteChartFontStyle(XmlWriter w, ChartFont font, bool border = false,
-        string? writingMode = null, (string Across, string Down)? padding = null)
+        string? writingMode = null, (string Across, string Down)? padding = null, string? textAlign = null)
     {
         w.WriteStartElement("Style", RdlNs);
         if (border)
@@ -8299,6 +8305,8 @@ public sealed class RdlConverter
             w.WriteElementString("FontStyle", RdlNs, "Italic");
         if (writingMode is not null)
             w.WriteElementString("WritingMode", RdlNs, writingMode);
+        if (textAlign is not null)
+            w.WriteElementString("TextAlign", RdlNs, textAlign);
         if (padding is { } pad)
         {
             w.WriteElementString("PaddingLeft", RdlNs, pad.Across);

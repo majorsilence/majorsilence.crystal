@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A bar chart's value labels stand flush right against the axis, as Crystal sets them.** The
+  engine centred each in the room the widest takes, so 0, 40 and 80 stood a digit or two away
+  from the axis, under the middle of 280. A chart with a second value axis keeps its labels
+  centred: the engine draws both axes' labels in one style.
+
 - **A subreport that reads no table is as tall as its sections, its Details printed once.**
   Crystal makes one pass over such a subreport and prints every section at its height though it
   holds nothing, and the subreport's object, with its frame, grows to hold them. A framed summary

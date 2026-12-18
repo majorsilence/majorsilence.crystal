@@ -778,6 +778,23 @@ public class ChartTests
         Assert.That(chart.Descendants(Rdl + "ChartSeries").Single().Element(Rdl + "YAxis")?.Value, Is.EqualTo(axis));
     }
 
+    // Crystal sets the value axis's labels flush right against the axis. A chart with a second
+    // value axis keeps them centred: the engine draws that axis's labels in the same style.
+    [TestCase(false, "Right")]
+    [TestCase(true, null)]
+    public void AValueAxissLabels_AreFlushRight(bool two, string? align)
+    {
+        var chart = Converted(new ChartObject { Name = "Bars", Bounds = new(0, 0, 7200, 4320), Kind = ChartKind.Column,
+            CategoryFields = ["Region", "Product"], SeriesField = "Amount", TwoValueAxes = two });
+        Assert.Multiple(() =>
+        {
+            Assert.That(chart.Element(Rdl + "ValueAxis")!.Element(Rdl + "Axis")!.Element(Rdl + "Style")!
+                .Element(Rdl + "TextAlign")?.Value, Is.EqualTo(align));
+            Assert.That(chart.Element(Rdl + "CategoryAxis")!.Element(Rdl + "Axis")!.Element(Rdl + "Style")!
+                .Element(Rdl + "TextAlign"), Is.Null, "the group labels stay centred under their groups");
+        });
+    }
+
     [TestCase(0, 0, false)]
     [TestCase(0, 1000, true)]
     [TestCase(1, 1000, false)]
