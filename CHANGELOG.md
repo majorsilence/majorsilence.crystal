@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **The spaces on both sides of an empty value print in a letter with words in bold.** Such a
+  letter is written as html, which prints spaces in a row as one. "the {Item} order"
+  with no item has two spaces together in Crystal, and printed one, so everything after it on
+  the line was a space to the left, and the line could hold a word more.
+
 - **A record whose Details area is set to Keep Together prints on one page, with its
   subreports.** Crystal moves a record of several sections whole where it runs past the foot
   of the page, and with a group's first record the group's header. Only each section's own

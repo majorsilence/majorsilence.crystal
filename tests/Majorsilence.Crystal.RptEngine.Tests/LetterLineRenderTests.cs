@@ -51,6 +51,20 @@ public class LetterLineRenderTests
         });
     }
 
+    // The words on either side of a field each have their space from it, and both print where it
+    // is empty, as Crystal prints them; html sets spaces in a row as one.
+    [TestCase("of {Code} to ", "", "of  to bold")]
+    [TestCase("of {Code} to ", "hens", "of hens to bold")]
+    [TestCase("of {Code} {Code} to ", "", "of   to bold")]
+    [TestCase("of {Code}, to ", "hens ", "of hens , to bold")]
+    [TestCase("of {Code} to ", "hens ", "of hens  to bold")]
+    public async Task TheSpacesBesideAField_AllPrint(string text, string value, string line)
+    {
+        var laid = await Laid(HorizontalAlignment.Left, [],
+            [new TextRun(text, "Arial", 10, false, false, false), new TextRun("bold", "Arial", 10, true, false, false)], value);
+        Assert.That(string.Concat(laid.Single().Select(t => t.Text)), Is.EqualTo(line));
+    }
+
     private static async Task<List<string>> Lines(HorizontalAlignment align, TextParagraph[] paragraphs, params TextRun[] runs) =>
         (await Laid(align, paragraphs, runs)).Select(l => string.Join(" ",
             string.Concat(l.Select(t => t.Text)).Split([' ', ' '], StringSplitOptions.RemoveEmptyEntries))).ToList();
@@ -59,7 +73,7 @@ public class LetterLineRenderTests
         (await Laid(align, paragraphs, runs)).Select(l => l.Max(t => t.X + t.W) - l[0].HtmlParent.X).ToList();
 
     // The letter's lines, each the pieces of text set on it.
-    private static async Task<List<List<PageText>>> Laid(HorizontalAlignment align, TextParagraph[] paragraphs, TextRun[] runs)
+    private static async Task<List<List<PageText>>> Laid(HorizontalAlignment align, TextParagraph[] paragraphs, TextRun[] runs, string code = "a")
     {
         var definition = new ReportDefinition
         {
@@ -71,7 +85,7 @@ public class LetterLineRenderTests
         };
         var data = new DataTable();
         data.Columns.Add("Code");
-        data.Rows.Add("a");
+        data.Rows.Add(code);
         string dir = Path.Combine(Path.GetTempPath(), "letterlines-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try

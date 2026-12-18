@@ -9210,9 +9210,6 @@ public sealed class RdlConverter
         Dictionary<string, string>? parameterMap = null, Func<string, string?>? formatFor = null,
         Func<string, string>? valueAs = null)
     {
-        // valueAs, when given, turns each field's value into what the text needs it as (see
-        // HtmlValue).
-        string Value(string expr) => valueAs is null ? expr : valueAs(expr);
         // RDL reads a leading "=" as "an expression follows", so literal text that starts
         // with one (a bare "=" used as a separator label, "=== Total ===", ...) becomes a
         // broken expression — "=" alone fails with "Constant or Identifier expected but not
@@ -9223,22 +9220,65 @@ public sealed class RdlConverter
         var parts = new List<string>();
         // A reference with text beside it, or another reference, is joined into one string.
         bool joined = text.IndexOf('{') > 0 || text.IndexOf('}') < text.Length - 1 || text.Count(c => c == '{') > 1;
+        // valueAs, when given, turns each field's value into what the text needs it as (see
+        // HtmlValue), together with the space on either side of it and the fields only a space
+        // apart from it: html folds spaces in a row to one, and the two beside a value that is
+        // empty only meet once it is known. "the {Item} order" with no item prints both
+        // in Crystal, and printed one, so the line held a word of the next.
+        var values = new List<(string Expr, bool Space)>();
+        void Value(string expr)
+        {
+            if (valueAs is null)
+                parts.Add(expr);
+            else if (!string.IsNullOrWhiteSpace(expr))
+                values.Add((expr, false));
+        }
+        void EndValues()
+        {
+            if (values.Count > 0 && values.All(v => v.Space))
+                parts.Add(QuoteLiteral(" "));
+            else if (values.Count > 0)
+                parts.Add(valueAs!(values.Count == 1 ? values[0].Expr
+                    : string.Join(" & ", values.Select(v => v.Space ? "\" \"" : $"CStr({v.Expr})"))));
+            values.Clear();
+        }
+        void Literal(string literal, bool beforeField)
+        {
+            if (valueAs is null)
+            {
+                parts.Add(QuoteLiteral(literal));
+                return;
+            }
+            if (values.Count > 0 && literal.StartsWith(' '))
+            {
+                values.Add((" ", true));
+                literal = literal[1..];
+            }
+            if (literal.Length == 0)
+                return;
+            EndValues();
+            bool space = beforeField && literal.EndsWith(' ');
+            if (literal.Length > (space ? 1 : 0))
+                parts.Add(QuoteLiteral(space ? literal[..^1] : literal));
+            if (space)
+                values.Add((" ", true));
+        }
+
         int pos = 0;
         while (pos < text.Length)
         {
             int open = text.IndexOf('{', pos);
             if (open < 0)
             {
-                parts.Add(QuoteLiteral(text[pos..]));
+                Literal(text[pos..], beforeField: false);
                 break;
             }
-            if (open > pos)
-                parts.Add(QuoteLiteral(text[pos..open]));
-
             int close = text.IndexOf('}', open + 1);
+            if (open > pos)
+                Literal(text[pos..open], beforeField: close >= 0);
             if (close < 0)
             {
-                parts.Add(QuoteLiteral(text[open..]));
+                Literal(text[open..], beforeField: false);
                 break;
             }
             string refName = text[(open + 1)..close];
@@ -9255,11 +9295,11 @@ public sealed class RdlConverter
                 : knownFields.TryGetValue(refBare, out var byBare) ? byBare
                 : null;
             if (summary is not null)
-                parts.Add(Value(Formatted(summary, formatFor?.Invoke(refName))));
+                Value(Formatted(summary, formatFor?.Invoke(refName)));
             else if (resolvedRealName is not null)
-                parts.Add(Value(BlankWhenNull($"Fields!{SanitizeName(ColumnRead(refName, resolvedRealName))}.Value", formatFor?.Invoke(refName), joined)));
+                Value(BlankWhenNull($"Fields!{SanitizeName(ColumnRead(refName, resolvedRealName))}.Value", formatFor?.Invoke(refName), joined));
             else if (groupNameMap is not null && groupNameMap.TryGetValue(GroupNameFieldKey(refName), out string? groupExpr))
-                parts.Add(Value(groupExpr));
+                Value(groupExpr);
             // Crystal writes parameter references as {?Name}; the leading "?" is part of
             // the reference syntax, not of the declared parameter name. Only the "?" is
             // stripped here (not "@"/"#" too) - confirmed via --dumpfields that
@@ -9269,17 +9309,18 @@ public sealed class RdlConverter
             // key it needs to hit.
             else if (parameterMap is not null
                      && parameterMap.TryGetValue(refBare.TrimStart('?'), out string? paramExpr))
-                parts.Add(Value(BlankWhenNull(paramExpr, formatFor?.Invoke(refName), joined)));
+                Value(BlankWhenNull(paramExpr, formatFor?.Invoke(refName), joined));
             // A special date in a format of its own is the date, in that format, as a placed
             // one is (see PlacedFieldValue); without one it is the machine's short date.
             else if (IsSpecialDate(refName) && formatFor?.Invoke(refName) is { } specialDateFormat)
-                parts.Add(Value(Formatted("Globals!ExecutionTime", specialDateFormat)));
+                Value(Formatted("Globals!ExecutionTime", specialDateFormat));
             else if (SpecialFieldExpression(refName, reportComments, reportTitle) is string sfe)
-                parts.Add(Value(sfe.TrimStart('=')));
+                Value(sfe.TrimStart('='));
             else
-                parts.Add(QuoteLiteral($"{{{refName}}}"));
+                Literal($"{{{refName}}}", beforeField: false);
             pos = close + 1;
         }
+        EndValues();
 
         if (parts.Count == 0) return text;
 
