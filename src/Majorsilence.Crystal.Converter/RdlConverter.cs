@@ -505,6 +505,11 @@ public sealed class RdlConverter
         // much to the left of ours, a line's drift growing with its pairs.
         w.WriteStartElement("Custom", RdlNs);
         w.WriteElementString("Kerning", RdlNs, "true");
+        // Crystal prints nothing in the page's margins: a rule, fill or text that reaches past
+        // them is cut at their edge, on all four sides. A title rule laid out for a wider page
+        // ended at the right margin where the engine ran it on to the edge of the paper, and a
+        // border on an object at the left edge of its section loses the part outside it.
+        w.WriteElementString("ClipToMargins", RdlNs, "true");
         // Details printed Across then Down fill a line of the body's columns, one to a column,
         // before stepping down to the next line (see BodyColumns).
         if (BodyColumns(report) is ({ DownThenAcross: false }, _))

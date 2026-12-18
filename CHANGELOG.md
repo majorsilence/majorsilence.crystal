@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Nothing prints in the page's margins.** Crystal cuts what reaches past them at their edge,
+  on all four sides: a title rule or a shaded band laid out for a wider page ends at the right
+  margin. The engine ran it on to the edge of the paper. The report's `Custom` now asks for
+  the cut (`ClipToMargins`), which Majorsilence.Reporting 27.0.0-alpha.20 makes.
+
 - **A chart's title and axis titles are where its template places them**, each centred on its
   area (objects 0x07DC, 0x07F8 and 0x07F9), as Crystal centres them. The title was about six
   points too high. This needs Majorsilence.Reporting 27.0.0-alpha.20.

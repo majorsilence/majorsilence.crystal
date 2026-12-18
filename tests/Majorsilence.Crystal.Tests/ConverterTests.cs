@@ -3095,6 +3095,25 @@ public class ConverterTests
         Assert.That((string?)doc.Root.Element(ns + "Custom")?.Element(ns + "Kerning"), Is.EqualTo("true"));
     }
 
+    // Crystal prints nothing in the page's margins, so every report asks the engine to cut what
+    // reaches past them, here a rule laid out for a wider page. The rule keeps its length: it is
+    // the page that ends it.
+    [Test]
+    public void RdlConverter_EveryReport_IsCutAtItsMargins()
+    {
+        var report = new ReportDefinition
+        {
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 240,
+                Objects = [new LineObject { Name = "Rule", Bounds = new(0, 120, 20000, 0), Format = new ObjectFormat { BorderTop = 1 } }] }]
+        };
+
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report));
+        var ns = doc.Root!.Name.Namespace;
+
+        Assert.That((string?)doc.Root.Element(ns + "Custom")?.Element(ns + "ClipToMargins"), Is.EqualTo("true"));
+        Assert.That((string?)doc.Descendants(ns + "Line").Single().Element(ns + "Width"), Is.EqualTo("1000pt"));
+    }
+
     // The lines a box that may not grow prints, as the runtime prints them: the first, and
     // each after it that starts within the box at a fifth more than the pitch or ends within
     // it. Arial 10 at the screen's 12pt pitch and the printer's 11.4pt, measured on four- and
