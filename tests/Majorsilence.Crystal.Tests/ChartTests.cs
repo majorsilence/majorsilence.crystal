@@ -718,6 +718,22 @@ public class ChartTests
         Assert.That(ChartDefinitionDecoder.IsInDepth(styleType, subtype), Is.EqualTo(depth));
     }
 
+    // Set for a printer, a chart's frames and grid lines are about half a screen pixel wide;
+    // with No Printer they are a whole one.
+    [TestCase("Some Printer", "0.36pt")]
+    [TestCase(null, "1pt")]
+    public void AChartsLines_AreThinnerForAPrinter(string? printer, string width)
+    {
+        var chart = Converted(new ChartObject { Name = "Bars", Bounds = new(0, 0, 7200, 4320), Kind = ChartKind.Column,
+            CategoryFields = ["Region"], SeriesField = "Amount", ColorByCategory = true, ShowLegend = true, ValueAxisGridLines = true }, printer);
+        var widths = chart.Descendants(Rdl + "BorderWidth").Select(b => b.Element(Rdl + "Default")?.Value).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(widths, Has.Count.GreaterThan(2));
+            Assert.That(widths, Is.All.EqualTo(width));
+        });
+    }
+
     // Crystal marks every series of a line chart with a small square in the series' colour;
     // a bar chart has no points to mark.
     [Test]

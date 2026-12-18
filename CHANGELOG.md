@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A chart's frames and grid lines are as thin as Crystal draws them for a printer.** In a
+  report set for a printer they are about 0.36pt wide; ours were 0.75pt, the width they have in
+  a report set for No Printer.
+
 - **A bar chart's bars are as wide as Crystal draws them, without an outline, and in depth
   where the chart is.** Crystal's bars share 88% of their group's width, each with a gap of
   7.5% of its share, and have no outline in the current template; ours filled the group and

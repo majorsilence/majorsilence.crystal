@@ -8149,7 +8149,7 @@ public sealed class RdlConverter
 
     // An axis with Crystal's title, label size and gridlines. Without an axis element the
     // engine draws no axis at all: no labels, no scale, no title.
-    private static void WriteChartAxis(XmlWriter w, string element, string title, ChartFont titleFont,
+    private void WriteChartAxis(XmlWriter w, string element, string title, ChartFont titleFont,
         ChartFont labelFont, bool gridLines, bool verticalTitle, bool crystalScale = false)
     {
         w.WriteStartElement(element, RdlNs);
@@ -8184,7 +8184,7 @@ public sealed class RdlConverter
         w.WriteEndElement(); // element
     }
 
-    private static void WriteChartFontStyle(XmlWriter w, ChartFont font, bool border = false,
+    private void WriteChartFontStyle(XmlWriter w, ChartFont font, bool border = false,
         string? writingMode = null, (string Across, string Down)? padding = null)
     {
         w.WriteStartElement("Style", RdlNs);
@@ -8211,9 +8211,11 @@ public sealed class RdlConverter
         w.WriteEndElement(); // Style
     }
 
-    // Crystal draws a chart's frames and grid lines one screen pixel wide, 0.75pt. The engine
-    // draws them in whole pixels, rounding the width down, and 1pt is the width that gives one.
-    private static void WriteThinBorder(XmlWriter w)
+    // Crystal draws a chart for the device its report is formatted for. Where that is the screen
+    // (No Printer) its frames and grid lines are one screen pixel wide, 0.75pt: the engine draws
+    // them in whole pixels, rounding the width down, and 1pt is the width that gives one. Where it
+    // is a printer they are about half that, 0.36pt.
+    private void WriteThinBorder(XmlWriter w)
     {
         w.WriteStartElement("BorderStyle", RdlNs);
         w.WriteElementString("Default", RdlNs, "Solid");
@@ -8222,7 +8224,7 @@ public sealed class RdlConverter
         w.WriteElementString("Default", RdlNs, "Black");
         w.WriteEndElement();
         w.WriteStartElement("BorderWidth", RdlNs);
-        w.WriteElementString("Default", RdlNs, "1pt");
+        w.WriteElementString("Default", RdlNs, _printerBound ? "0.36pt" : "1pt");
         w.WriteEndElement();
     }
 
