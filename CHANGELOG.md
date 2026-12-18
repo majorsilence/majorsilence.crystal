@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A record whose Details area is set to Keep Together prints on one page, with its
+  subreports.** Crystal moves a record of several sections whole where it runs past the foot
+  of the page, and with a group's first record the group's header. Only each section's own
+  Keep Together was read, so such a record was split where its sections fit. The table's
+  `KeepDetailRowsTogether` is now true there, and Majorsilence.Reporting 27.0.0-alpha.20
+  moves the rows by what they grow to.
+
 - **Nothing prints in the page's margins.** Crystal cuts what reaches past them at their edge,
   on all four sides: a title rule or a shaded band laid out for a wider page ends at the right
   margin. The engine ran it on to the edge of the paper. The report's `Custom` now asks for

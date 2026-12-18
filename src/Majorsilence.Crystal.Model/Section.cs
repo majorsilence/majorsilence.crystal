@@ -36,6 +36,12 @@ public sealed class Section
     public bool KeepTogether { get; init; } = true;
 
     /// <summary>
+    /// The Keep Together of the section's area: all of the area's sections print on one page,
+    /// and start the next one together where they do not fit. Off for a new area.
+    /// </summary>
+    public bool AreaKeepTogether { get; init; }
+
+    /// <summary>
     /// Crystal's "Suppress Blank Section": the section prints only when something in it does,
     /// so one with nothing in it takes no space.
     /// </summary>

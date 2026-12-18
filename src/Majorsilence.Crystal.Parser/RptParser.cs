@@ -1983,9 +1983,11 @@ public sealed partial class RptParser
         (bool Before, bool After) areaNewPage = (false, false);
         int areaRecordsPerPage = 0;
         bool areaAtBottom = false;
+        bool areaKeepsTogether = false;
         if (i < records.Count && records[i].Tag == TagSectionProperties)
         {
             areaAtBottom = AreaPrintsAtBottomOfPage(records[i]);
+            areaKeepsTogether = AreaKeepsTogether(records[i]);
             areaHooks = ExtractFormulaHookEntries(records[i]);
             areaHidden = AreaIsHidden(records[i]);
             areaNewPage = AreaNewPage(records[i]);
@@ -2021,6 +2023,7 @@ public sealed partial class RptParser
             FormulaHook? recordsHook = areaHooks.TryGetValue(12, out var hook) ? hook : null;
             for (int s = firstSection; s < report.Sections.Count; s++)
             {
+                report.Sections[s].AreaKeepTogether = areaKeepsTogether;
                 report.Sections[s].NewPageAfterRecords = areaRecordsPerPage;
                 report.Sections[s].NewPageAfterRecordsFormulaHook = recordsHook;
             }
@@ -4664,6 +4667,16 @@ public sealed partial class RptParser
         return d[13] != 0 || d[14] != 0;
     }
 
+    // An area's own Keep Together, the same slot of an area-level record.
+    private static bool AreaKeepsTogether(TslvRecord areaProps)
+    {
+        var ch = areaProps.ParseChildren().FirstOrDefault(c => c.Tag == 254);
+        if (ch is null || ch.Data.Length < 15) return false;
+        var d = ch.Data;
+        if (d[3] != 0 || d[4] != 0) return false;              // a section-level record
+        return d[13] != 0 || d[14] != 0;
+    }
+
     // Suppress Blank Section on a section whose every object is suppressed outright: it never
     // prints, as if it were suppressed itself. A report header holding one hidden field took
     // its height above the page header, which Crystal starts the page with. A section with a
@@ -5165,6 +5178,7 @@ public sealed partial class RptParser
         public bool PrintAtBottomOfPage { get; set; }
         public bool Underlay { get; set; }
         public bool KeepTogether { get; set; } = true;
+        public bool AreaKeepTogether { get; set; }
         public bool SuppressBlank { get; set; }
         public bool RepeatGroupHeader { get; set; }
         public string Name { get; set; } = string.Empty;
@@ -5197,6 +5211,7 @@ public sealed partial class RptParser
             PrintAtBottomOfPage = PrintAtBottomOfPage,
             Underlay = Underlay,
             KeepTogether = KeepTogether,
+            AreaKeepTogether = AreaKeepTogether,
             SuppressBlank = SuppressBlank,
             RepeatGroupHeader = RepeatGroupHeader,
             SuppressFormula = EitherSuppresses(ResolveFormulaText(SuppressFormulaHook, formulaTexts, formulasByOrdinal),

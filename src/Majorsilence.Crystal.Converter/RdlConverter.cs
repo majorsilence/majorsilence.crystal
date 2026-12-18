@@ -2698,7 +2698,8 @@ public sealed class RdlConverter
         int pageFooterRows = WriteTableReportFooter(w, report, tableCols, fieldBoundPageFooters ?? new List<Section>(),
             tableLeftTwips);
         WriteTableCustom(w, pageFooterRows, footersOnTheirOwn: report.Groups.Count > 0,
-            detailRowsApart: report.Sections.Count(s => s.Type == SectionType.Details) > 1);
+            detailRowsTogether: report.Sections.Where(s => s.Type == SectionType.Details).ToList() is { Count: > 1 } details
+                ? details.Any(s => s.AreaKeepTogether) : null);
 
         w.WriteEndElement(); // Table
     }
@@ -3013,7 +3014,7 @@ public sealed class RdlConverter
         int pageFooterRows = includeReportFooter
             ? WriteTableReportFooter(w, report, tableCols: 1, fieldBoundPageFooters, reportFooterText: reportFooterText)
             : 0;
-        WriteTableCustom(w, pageFooterRows, footersOnTheirOwn: groupBands.Count > 0, detailRowsApart: false);
+        WriteTableCustom(w, pageFooterRows, footersOnTheirOwn: groupBands.Count > 0, detailRowsTogether: null);
 
         w.WriteEndElement(); // Table
     }
@@ -3880,7 +3881,9 @@ public sealed class RdlConverter
     // KeepDetailRowsTogether is false where the details are more than one section, each a row
     // of the record. Crystal places them one by one as well: a record's first section prints
     // at the foot of a page that has no room for its second, which starts the next page. The
-    // engine moves a record's rows to the next page together.
+    // engine moves a record's rows to the next page together. It is true where their area is
+    // set to Keep Together: Crystal then moves the whole record, however far its subreports
+    // have grown, and with a group's first record the group's header.
     //
     // KeepFooterRowsTogether is false on every table. A footer of several sections is several
     // rows, and Crystal places those one by one too: an invoice's notes print under its last
@@ -3894,7 +3897,7 @@ public sealed class RdlConverter
     // whole header to the next page and left the foot of the page blank.
     //
     // An engine that does not know an element ignores it.
-    private static void WriteTableCustom(XmlWriter w, int pageFooterRows, bool footersOnTheirOwn, bool detailRowsApart)
+    private static void WriteTableCustom(XmlWriter w, int pageFooterRows, bool footersOnTheirOwn, bool? detailRowsTogether)
     {
         w.WriteStartElement("Custom", RdlNs);
         w.WriteElementString("KeepFooterRowsTogether", RdlNs, "false");
@@ -3905,8 +3908,8 @@ public sealed class RdlConverter
             w.WriteElementString("KeepGroupFootersWithLastRow", RdlNs, "false");
             w.WriteElementString("KeepGroupHeaderRowsTogether", RdlNs, "false");
         }
-        if (detailRowsApart)
-            w.WriteElementString("KeepDetailRowsTogether", RdlNs, "false");
+        if (detailRowsTogether is { } together)
+            w.WriteElementString("KeepDetailRowsTogether", RdlNs, together ? "true" : "false");
         w.WriteEndElement(); // Custom
     }
 
