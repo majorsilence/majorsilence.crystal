@@ -43,7 +43,9 @@ namespace Majorsilence.Crystal.Parser;
 /// its origin at the chart's centre and y upwards. Object 0x07EC is the frame of the plot
 /// area: a line chart's -12944, 10097, 10222, -4832 is the frame Crystal's export draws from
 /// 10.5% to 81.2% of the chart's width and 19.2% to 64.7% of its height. Object 0x07F1 is the
-/// legend's area: Crystal draws the legend, however wide its entries make it, centred on it.</para>
+/// legend's area: Crystal draws the legend, however wide its entries make it, centred on it.
+/// Objects 0x07DC, 0x07F8 and 0x07F9 are the places of the title and of the group and data axis
+/// titles, which are centred on theirs.</para>
 ///
 /// <para><b>Whose colours.</b> Record 0x07F4 is 1 where the colours are the series' and 0 where
 /// they are the groups'. Of two charts of years within months, the one with a 0 is drawn with
@@ -67,6 +69,9 @@ internal static class ChartTemplateReader
     private const int RecordColoursAreSeries = 0x07F4;
     private const int ObjectPlotFrame = 0x07EC;
     private const int ObjectLegendArea = 0x07F1;
+    private const int ObjectTitleArea = 0x07DC;
+    private const int ObjectGroupTitleArea = 0x07F8;
+    private const int ObjectDataTitleArea = 0x07F9;
     private const int RecordPieView = 0x17AE;
     private const int ObjectPieView = 0x0816;
     private const double PositionHalfRange = 16383.5;
@@ -90,6 +95,10 @@ internal static class ChartTemplateReader
 
         /// <summary>Whether the template gives its colours to the groups and not the series.</summary>
         public bool ColoursAreGroups { get; init; }
+
+        /// <summary>The places of the title and of the group and data axis titles, by object, as fractions of the chart from its top left corner.</summary>
+        public IReadOnlyDictionary<int, (double Left, double Top, double Right, double Bottom)> TitleAreas { get; init; }
+            = new Dictionary<int, (double, double, double, double)>();
 
         /// <summary>A pie's tilt, start angle and thickness, where the template holds them.</summary>
         public (int Tilt, int Rotation, int Depth)? PieView { get; init; }
@@ -133,6 +142,10 @@ internal static class ChartTemplateReader
         chart.PlotFrame = t.PlotFrame;
         chart.LegendArea = t.LegendArea;
         chart.PieView = t.PieView;
+        (double, double, double, double)? Place(int id) => t.TitleAreas.TryGetValue(id, out var area) ? area : null;
+        chart.TitleArea = Place(ObjectTitleArea);
+        chart.CategoryAxisTitleArea = Place(ObjectGroupTitleArea);
+        chart.ValueAxisTitleArea = Place(ObjectDataTitleArea);
         chart.ColorsByGroup = t.ColoursAreGroups;
         double heightPt = chart.Bounds.Height / 20.0;
         void Size(ChartFont font, int id)
@@ -204,6 +217,7 @@ internal static class ChartTemplateReader
         (double Left, double Top, double Right, double Bottom)? plotFrame = null, legendArea = null;
         (int Tilt, int Rotation, int Depth)? pieView = null;
         bool flagged = false, coloursAreGroups = false;
+        var titleAreas = new Dictionary<int, (double, double, double, double)>();
         var patterned = new HashSet<int>();
         int off = 0x100;
         while (off + 4 <= data.Length)
@@ -249,9 +263,11 @@ internal static class ChartTemplateReader
                     plotFrame = (left, top, right, bottom);
                 else if (obj == ObjectLegendArea && legendArea is null && inChart)
                     legendArea = (left, top, right, bottom);
+                else if (obj is ObjectTitleArea or ObjectGroupTitleArea or ObjectDataTitleArea && inChart)
+                    titleAreas.TryAdd(obj, (left, top, right, bottom));
             }
             off += 4 + len;
         }
-        return new Template(heights, fills.Values.ToList(), PaletteDescribesFills: !flagged) { PlotFrame = plotFrame, LegendArea = legendArea, PieView = pieView, PatternedFills = patterned, ColoursAreGroups = coloursAreGroups };
+        return new Template(heights, fills.Values.ToList(), PaletteDescribesFills: !flagged) { PlotFrame = plotFrame, LegendArea = legendArea, PieView = pieView, PatternedFills = patterned, ColoursAreGroups = coloursAreGroups, TitleAreas = titleAreas };
     }
 }

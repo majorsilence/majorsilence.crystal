@@ -149,6 +149,18 @@ public sealed class ChartObject : ReportObject
     public bool ColorsByGroup { get; set; }
 
     /// <summary>
+    /// Where the title is centred, as fractions of the chart's width and height from the top left
+    /// corner. Null where the chart's template does not place it.
+    /// </summary>
+    public (double Left, double Top, double Right, double Bottom)? TitleArea { get; set; }
+
+    /// <summary>Where the group axis's title is centred, as <see cref="TitleArea"/> is written.</summary>
+    public (double Left, double Top, double Right, double Bottom)? CategoryAxisTitleArea { get; set; }
+
+    /// <summary>Where the data axis's title is centred, as <see cref="TitleArea"/> is written.</summary>
+    public (double Left, double Top, double Right, double Bottom)? ValueAxisTitleArea { get; set; }
+
+    /// <summary>
     /// Which chart this is among the report's charts, in the order the report stores them
     /// (0 for the first). The chart's drawing template is a stream of its own, and the
     /// streams are numbered in this same order.

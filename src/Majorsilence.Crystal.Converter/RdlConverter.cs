@@ -7878,6 +7878,7 @@ public sealed class RdlConverter
             w.WriteStartElement("Title", RdlNs);
             w.WriteElementString("Caption", RdlNs, chart.Title);
             WriteChartFontStyle(w, chart.TitleFont);
+            WriteChartArea(w, chart.TitleArea);
             w.WriteEndElement(); // Title
         }
 
@@ -7950,9 +7951,9 @@ public sealed class RdlConverter
         if (chart.Kind is not (ChartKind.Pie or ChartKind.Doughnut))
         {
             WriteChartAxis(w, "CategoryAxis", chart.CategoryAxisTitle, chart.CategoryAxisTitleFont,
-                chart.CategoryLabelFont, chart.CategoryAxisGridLines, verticalTitle: false);
+                chart.CategoryLabelFont, chart.CategoryAxisGridLines, verticalTitle: false, chart.CategoryAxisTitleArea);
             WriteChartAxis(w, "ValueAxis", chart.ValueAxisTitle, chart.ValueAxisTitleFont,
-                chart.ValueLabelFont, chart.ValueAxisGridLines, verticalTitle: true, crystalScale: true);
+                chart.ValueLabelFont, chart.ValueAxisGridLines, verticalTitle: true, chart.ValueAxisTitleArea, crystalScale: true);
 
             // Crystal frames the plot area of every axis chart in the references.
             w.WriteStartElement("PlotArea", RdlNs);
@@ -8157,7 +8158,8 @@ public sealed class RdlConverter
     // An axis with Crystal's title, label size and gridlines. Without an axis element the
     // engine draws no axis at all: no labels, no scale, no title.
     private void WriteChartAxis(XmlWriter w, string element, string title, ChartFont titleFont,
-        ChartFont labelFont, bool gridLines, bool verticalTitle, bool crystalScale = false)
+        ChartFont labelFont, bool gridLines, bool verticalTitle,
+        (double Left, double Top, double Right, double Bottom)? titleArea, bool crystalScale = false)
     {
         w.WriteStartElement(element, RdlNs);
         w.WriteStartElement("Axis", RdlNs);
@@ -8170,6 +8172,7 @@ public sealed class RdlConverter
             // Crystal turns the value-axis title to run up the axis. The engine can turn
             // text only to run down (tb-rl); that is the nearest it has.
             WriteChartFontStyle(w, titleFont, writingMode: verticalTitle ? "tb-rl" : null);
+            WriteChartArea(w, titleArea);
             w.WriteEndElement(); // Title
         }
         if (gridLines)
@@ -8189,6 +8192,14 @@ public sealed class RdlConverter
             w.WriteElementString("Scale", RdlNs, "Crystal");
         w.WriteEndElement(); // Axis
         w.WriteEndElement(); // element
+    }
+
+    // A title's place in the chart, which it is centred on.
+    private static void WriteChartArea(XmlWriter w, (double Left, double Top, double Right, double Bottom)? area)
+    {
+        if (area is { } a)
+            w.WriteElementString("Bounds", RdlNs, string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"{a.Left * 100:0.##}% {a.Top * 100:0.##}% {a.Right * 100:0.##}% {a.Bottom * 100:0.##}%"));
     }
 
     private void WriteChartFontStyle(XmlWriter w, ChartFont font, bool border = false,

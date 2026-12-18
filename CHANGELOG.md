@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A chart's title and axis titles are where its template places them**, each centred on its
+  area (objects 0x07DC, 0x07F8 and 0x07F9), as Crystal centres them. The title was about six
+  points too high. This needs Majorsilence.Reporting 27.0.0-alpha.20.
+
 - **A bar chart with two value axes has both, and a chart coloured by its groups is.** Crystal
   reads the last series of such a chart on an axis of its own at the right
   (`ChartObject.TwoValueAxes`); ours read every series on one, so that a small series was too

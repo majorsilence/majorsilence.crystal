@@ -786,6 +786,29 @@ public class ChartTests
         Assert.That(ChartDefinitionDecoder.HasTwoValueAxes(styleType, subtype), Is.EqualTo(two));
     }
 
+    // The template's places for the titles: the cross-tab chart's is -15500, 15500, 15500, 13111.
+    [Test]
+    public void AChartsTitles_AreWrittenWithTheirPlaces()
+    {
+        var chart = RdlChart(Convert(Corpus("benbrahim777__Canada-CrossTab.rpt")), "Graph1");
+        Assert.Multiple(() =>
+        {
+            Assert.That(chart.Element(Rdl + "Title")!.Element(Rdl + "Bounds")?.Value, Is.EqualTo("2.7% 2.7% 97.3% 9.99%"));
+            Assert.That(chart.Element(Rdl + "CategoryAxis")!.Descendants(Rdl + "Title").Single().Element(Rdl + "Bounds")?.Value,
+                Is.EqualTo("34.58% 89.77% 61.58% 92.89%"));
+            Assert.That(chart.Element(Rdl + "PlotArea")!.Element(Rdl + "Bounds")?.Value, Is.EqualTo("11.01% 19.19% 77.74% 78.64%"));
+        });
+    }
+
+    // Where Crystal's template places no title, the RDL does not either.
+    [Test]
+    public void ATitleTheTemplateDoesNotPlace_HasNoBounds()
+    {
+        var chart = Converted(new ChartObject { Name = "Bars", Bounds = new(0, 0, 7200, 4320), Kind = ChartKind.Column,
+            Title = "By region", CategoryFields = ["Region"], SeriesField = "Amount" });
+        Assert.That(chart.Element(Rdl + "Title")!.Element(Rdl + "Bounds"), Is.Null);
+    }
+
     // Crystal marks every series of a line chart with a small square in the series' colour;
     // a bar chart has no points to mark.
     [Test]
