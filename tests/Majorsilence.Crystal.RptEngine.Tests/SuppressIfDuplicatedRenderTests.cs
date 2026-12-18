@@ -131,4 +131,43 @@ public class SuppressIfDuplicatedRenderTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    // A text object set to Suppress If Duplicated in the details: its text is the same on
+    // every record, so it prints beside the first record only, and again at the start of each
+    // group.
+    [TestCase(false, 1)]
+    [TestCase(true, 2)]
+    public async Task ATextSetToSuppressIfDuplicated_PrintsOnTheFirstRecordOfEachGroup(bool grouped, int expected)
+    {
+        var report = Listing(grouped);
+        report.Sections[0].Objects.Add(new TextObject { Name = "Heading1", Text = "QQ-Heading", Bounds = new(7200, 0, 1440, 240),
+            Format = new ObjectFormat { SuppressIfDuplicated = true, IsTextObject = true } });
+        var dt = new DataTable();
+        dt.Columns.Add("Customer", typeof(string));
+        dt.Columns.Add("Amount", typeof(double));
+        dt.Columns.Add("Region", typeof(string));
+        dt.Rows.Add("ZZ-A", 1.0, "North");
+        dt.Rows.Add("ZZ-B", 2.0, "North");
+        dt.Rows.Add("ZZ-C", 3.0, "South");
+        dt.Rows.Add("ZZ-D", 4.0, "South");
+
+        string dir = Path.Combine(Path.GetTempPath(), "suppressdup-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var engineReport = await ReportEngine.LoadAsync(report, new RuntimeOverrides { Data = dt }, dir, []);
+            using var pages = await engineReport.BuildPages();
+            var texts = pages.Cast<Page>().SelectMany(p => p.Cast<PageItem>()).OfType<PageText>().Select(t => t.Text).ToList();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(texts.Count(t => t == "QQ-Heading"), Is.EqualTo(expected));
+                Assert.That(texts.Count(t => t.StartsWith("ZZ-", StringComparison.Ordinal)), Is.EqualTo(4));
+            });
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

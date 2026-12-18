@@ -3568,7 +3568,12 @@ public sealed partial class RptParser
         // a hundred private ones, the runtime reads 52 as empty and 2 as text that is the name.
         return new Model.Objects.TextObject
         {
-            Name = name, Text = text.ToString(), Bounds = bounds, Format = format with { IsTextObject = true, MainRun = runs.MaxBy(r => r.Text.Length) },
+            Name = name, Text = text.ToString(), Bounds = bounds,
+            Format = format with
+            {
+                IsTextObject = true, MainRun = runs.MaxBy(r => r.Text.Length),
+                SuppressIfDuplicated = ExtractTextSuppressIfDuplicated(wrapper),
+            },
             FieldFormats = fieldFormats, FieldNumberFormats = numberFormats, Runs = runs,
             Paragraphs = paragraphs,
         };
@@ -4243,6 +4248,22 @@ public sealed partial class RptParser
         if (ch158 is null) return 0;
         int at = 8 + ch158.Data.Length + 4;
         return wrapper.Data.Length >= at + 4 ? Math.Max(0, wrapper.ReadInt32BE(at)) : 0;
+    }
+
+    /// <summary>
+    /// A text object's "Suppress If Duplicated": the Int32 just past the end of its tag-158
+    /// child in the tag-165 wrapper, big-endian, non-zero when set; the maximum number of lines
+    /// follows it. A text object has no common format record, where a field keeps the flag.
+    /// Its text never changes, so in the details Crystal prints it on the first record only:
+    /// a heading set beside the first of a list of codes prints once, not on every line.
+    /// 345 of the 51,541 text objects in a corpus of 2,321 reports have it set.
+    /// </summary>
+    private static bool ExtractTextSuppressIfDuplicated(TslvRecord wrapper)
+    {
+        var ch158 = wrapper.ParseChildren().FirstOrDefault(r => r.Tag == TagReportObjectHeader);
+        if (ch158 is null) return false;
+        int at = 8 + ch158.Data.Length;
+        return wrapper.Data.Length >= at + 4 && wrapper.ReadInt32BE(at) != 0;
     }
 
     /// <summary>

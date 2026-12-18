@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A text object set to Suppress If Duplicated in the details prints on the first record
+  only.** Crystal keeps the flag for a text object in the object's own header record, not in
+  the format record a field keeps it in, so it was not read, and a heading set beside the first
+  line of a list printed beside every line. As for a field, it prints again at the start of
+  each group.
+
 - **A bar chart's value labels stand flush right against the axis, as Crystal sets them.** The
   engine centred each in the room the widest takes, so 0, 40 and 80 stood a digit or two away
   from the axis, under the middle of 280. A chart with a second value axis keeps its labels

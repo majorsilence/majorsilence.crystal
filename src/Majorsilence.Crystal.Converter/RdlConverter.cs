@@ -5621,7 +5621,10 @@ public sealed class RdlConverter
                     var textRoom = GrowingRoom(section, text);
                     bool textGrows = GrowsPastLineLimit(text, ref textRoom);
                     var (textFrame, textPadding) = BorderFrame(text.Format, textRoom);
-                    bool textHeld = WriteGrowthHolderStart(w, section, text, textFrame, textGrows, textName, itemHidden, leftOffsetTwips, topOffsetTwips);
+                    string? textHidden = SuppressedIfDuplicated(text, section)
+                        ? EitherHidden(itemHidden, TextDuplicateHiddenExpression(report))
+                        : itemHidden;
+                    bool textHeld = WriteGrowthHolderStart(w, section, text, textFrame, textGrows, textName, textHidden, leftOffsetTwips, topOffsetTwips);
                     w.WriteStartElement("Textbox", RdlNs);
                     w.WriteAttributeString("Name", textName);
                     if (textHeld)
@@ -5629,7 +5632,7 @@ public sealed class RdlConverter
                     else
                     {
                         WriteObjectPosition(w, textFrame, leftOffsetTwips, topOffsetTwips);
-                        WriteItemVisibility(w, itemHidden);
+                        WriteItemVisibility(w, textHidden);
                     }
                     // Runs in bold, italic or underline are written as html (see RunsAsHtml).
                     string? runsHtml = PrintsOnOneLine(text, report) ? null
@@ -8466,7 +8469,19 @@ public sealed class RdlConverter
     /// </summary>
     private static bool SuppressedIfDuplicated(ReportObject obj, Section section) =>
         section.Type == SectionType.Details
-        && obj is FieldObject { SummaryFunction: null, Format.SuppressIfDuplicated: true };
+        && obj is FieldObject { SummaryFunction: null, Format.SuppressIfDuplicated: true }
+            or TextObject { Format.SuppressIfDuplicated: true };
+
+    /// <summary>
+    /// The Hidden expression for a text object set to Suppress If Duplicated in the details.
+    /// Its text is the same on every record, so Crystal prints it on the first record and on
+    /// the first of each instance of the innermost group, where the comparison starts again,
+    /// and on no other: a heading beside a list prints once, beside its first line.
+    /// </summary>
+    private static string TextDuplicateHiddenExpression(ReportDefinition report) =>
+        report.Groups.Count == 0
+            ? "=RowNumber(Nothing) > 1"
+            : $"=RowNumber(\"Group{report.Groups.Count}\") > 1";
 
     /// <summary>A details cell's Hidden for <see cref="SuppressedIfDuplicated"/>, or null.</summary>
     private static string? DetailDuplicateHidden(ReportObject? obj, string value, ReportDefinition report) =>
