@@ -178,6 +178,9 @@ internal static class ChartDefinitionDecoder
         };
     }
 
+    /// <summary>Whether a bar chart's subtype is one of those drawn in depth: 3 to 5, with one value axis or two.</summary>
+    internal static bool IsInDepth(int styleType, int subtype) => styleType == 0 && subtype % 1000 is >= 3 and <= 5;
+
     /// <summary>The chart kind and stacking a Crystal style type and subtype draw as.</summary>
     internal static (ChartKind Kind, ChartStacking Stacking) MapStyle(int styleType, int subtype)
     {

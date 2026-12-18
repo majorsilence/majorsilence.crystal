@@ -41,10 +41,11 @@ public class KeepTogetherRenderTests
     };
 
     // 40 lines of a sixth of an inch leave about three inches of a Letter page; the footer's
-    // 30 subreport rows need five.
+    // 30 subreport rows need five. Kept together, the footer fits at its own height, so its
+    // caption stays where it is and the subreport that then grows starts the next page.
     [TestCase(true, 2)]
     [TestCase(false, 1)]
-    public async Task AReportFooterThatDoesNotFit_PrintsWholeOnTheNextPage(bool keepTogether, int footerPage)
+    public async Task AReportFooterThatDoesNotFit_StartsItsSubreportOnTheNextPage(bool keepTogether, int subreportPage)
     {
         var lines = new DataTable();
         lines.Columns.Add("Line", typeof(string));
@@ -71,8 +72,8 @@ public class KeepTogetherRenderTests
             Assert.Multiple(() =>
             {
                 Assert.That(PageOf("Line39"), Is.EqualTo(1), "the details fit on the first page");
-                Assert.That(PageOf("JOBS"), Is.EqualTo(footerPage));
-                Assert.That(PageOf("CHILD-TITLE"), Is.EqualTo(footerPage));
+                Assert.That(PageOf("JOBS"), Is.EqualTo(1), "what is above the subreport stays");
+                Assert.That(PageOf("CHILD-TITLE"), Is.EqualTo(subreportPage));
                 Assert.That(texts.Count(t => t.Text.StartsWith("Item")), Is.EqualTo(30));
             });
         }

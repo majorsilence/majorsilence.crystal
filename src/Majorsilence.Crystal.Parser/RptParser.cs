@@ -3117,6 +3117,7 @@ public sealed partial class RptParser
         {
             Name = name,
             Bounds = bounds,
+            DepthEffect = definition is { } d && ChartDefinitionDecoder.IsInDepth(d.StyleType, d.Subtype),
             Title = title,
             Kind = kind,
             Stacking = stacking,

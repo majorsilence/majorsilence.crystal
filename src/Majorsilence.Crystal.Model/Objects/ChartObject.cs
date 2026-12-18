@@ -130,6 +130,12 @@ public sealed class ChartObject : ReportObject
     public bool ColorByCategory { get; set; }
 
     /// <summary>
+    /// Whether a bar chart is drawn in depth: its bars with a side and a top, standing in front
+    /// of a back wall (Crystal's "use depth effect", the bar style's subtypes 3 to 5).
+    /// </summary>
+    public bool DepthEffect { get; init; }
+
+    /// <summary>
     /// Which chart this is among the report's charts, in the order the report stores them
     /// (0 for the first). The chart's drawing template is a stream of its own, and the
     /// streams are numbered in this same order.

@@ -7850,6 +7850,25 @@ public sealed class RdlConverter
                 w.WriteElementString("CustomPaletteColor", RdlNs, colour);
             w.WriteEndElement(); // CustomPaletteColors
         }
+        // Crystal's bars share 88% of their group's width, the room left at either side of it, and
+        // each leaves 7.5% of its share between it and the next: a lone bar is 81% of the group,
+        // and each of three 27%. Measured in the runtime's renders of charts of one to eight
+        // groups and one to three series, flat and in depth.
+        if (chart.Kind == ChartKind.Column)
+        {
+            w.WriteElementString("PointWidth", RdlNs, "88");
+            w.WriteElementString("PointGap", RdlNs, "7.5");
+        }
+        // The depth effect: the bars go back to a wall that stands behind the plot area, as far to
+        // the right and up as 2.25% of the chart's width and height. On a 228 by 120 point chart
+        // the runtime draws it 20 pixels to the right and 12.5 up, at 300 to the inch.
+        if (chart.Kind == ChartKind.Column && chart.DepthEffect)
+        {
+            w.WriteStartElement("ThreeDProperties", RdlNs);
+            w.WriteElementString("Enabled", RdlNs, "true");
+            w.WriteElementString("DepthRatio", RdlNs, "2.25");
+            w.WriteEndElement(); // ThreeDProperties
+        }
         if (chart.Title.Length > 0)
         {
             w.WriteStartElement("Title", RdlNs);
@@ -7984,6 +8003,16 @@ public sealed class RdlConverter
             w.WriteElementString("Visible", RdlNs, "true");
             w.WriteElementString("Position", RdlNs, "Center");
             w.WriteEndElement(); // DataLabel
+        }
+        // In its current template Crystal outlines no bar; the engine outlines one unless its
+        // style says None.
+        if (chart.Kind == ChartKind.Column && chart.ColorByCategory)
+        {
+            w.WriteStartElement("Style", RdlNs);
+            w.WriteStartElement("BorderStyle", RdlNs);
+            w.WriteElementString("Default", RdlNs, "None");
+            w.WriteEndElement(); // BorderStyle
+            w.WriteEndElement(); // Style
         }
         if (chart.Kind == ChartKind.Line)
         {

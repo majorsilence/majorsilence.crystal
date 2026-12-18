@@ -657,6 +657,67 @@ public class ChartTests
         });
     }
 
+    // A report with one chart in its header, converted.
+    private static XElement Converted(ChartObject chart, string? printer = null)
+    {
+        var report = new ReportDefinition
+        {
+            ReportTitle = "Charts",
+            PrinterName = printer,
+            Fields = [
+                new DatabaseField { Name = "Region", ColumnName = "Region", DataType = "String" },
+                new DatabaseField { Name = "Product", ColumnName = "Product", DataType = "String" },
+                new DatabaseField { Name = "Amount", ColumnName = "Amount", DataType = "Float64" }
+            ],
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 4400, Objects = [chart] }]
+        };
+        return RdlChart(XDocument.Parse(new RdlConverter().Convert(report)), chart.Name);
+    }
+
+    // The bars of a group share 88% of its width, each with a gap of 7.5% of its share, and
+    // have no outline in the current template.
+    [Test]
+    public void AColumnChartsBars_AreAsWideAsCrystals_WithNoOutline()
+    {
+        var chart = Converted(new ChartObject { Name = "Bars", Bounds = new(0, 0, 7200, 4320), Kind = ChartKind.Column,
+            CategoryFields = ["Region"], SeriesField = "Amount", ColorByCategory = true });
+        var line = Converted(new ChartObject { Name = "Line", Bounds = new(0, 0, 7200, 4320), Kind = ChartKind.Line,
+            CategoryFields = ["Region"], SeriesField = "Amount", ColorByCategory = true });
+        Assert.Multiple(() =>
+        {
+            Assert.That(chart.Element(Rdl + "PointWidth")?.Value, Is.EqualTo("88"));
+            Assert.That(chart.Element(Rdl + "PointGap")?.Value, Is.EqualTo("7.5"));
+            Assert.That(chart.Descendants(Rdl + "DataPoint").Single().Element(Rdl + "Style")?
+                .Element(Rdl + "BorderStyle")?.Element(Rdl + "Default")?.Value, Is.EqualTo("None"));
+            Assert.That(chart.Element(Rdl + "ThreeDProperties"), Is.Null, "a flat chart");
+            Assert.That(line.Element(Rdl + "PointWidth"), Is.Null);
+        });
+    }
+
+    // A bar chart with the depth effect has a side, a top and a back wall.
+    [Test]
+    public void ABarChartWithTheDepthEffect_IsDrawnInDepth()
+    {
+        var depth = Converted(new ChartObject { Name = "Bars", Bounds = new(0, 0, 7200, 4320), Kind = ChartKind.Column,
+            CategoryFields = ["Region"], SeriesField = "Amount", DepthEffect = true }).Element(Rdl + "ThreeDProperties");
+        Assert.Multiple(() =>
+        {
+            Assert.That(depth?.Element(Rdl + "Enabled")?.Value, Is.EqualTo("true"));
+            Assert.That(depth?.Element(Rdl + "DepthRatio")?.Value, Is.EqualTo("2.25"));
+        });
+    }
+
+    [TestCase(0, 0, false)]
+    [TestCase(0, 2, false)]
+    [TestCase(0, 3, true)]
+    [TestCase(0, 5, true)]
+    [TestCase(0, 1000, false)]
+    [TestCase(1, 13, false)]
+    public void ABarChartsDepthEffect_IsInItsSubtype(int styleType, int subtype, bool depth)
+    {
+        Assert.That(ChartDefinitionDecoder.IsInDepth(styleType, subtype), Is.EqualTo(depth));
+    }
+
     // Crystal marks every series of a line chart with a small square in the series' colour;
     // a bar chart has no points to mark.
     [Test]

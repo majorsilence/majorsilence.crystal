@@ -7,6 +7,14 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A bar chart's bars are as wide as Crystal draws them, without an outline, and in depth
+  where the chart is.** Crystal's bars share 88% of their group's width, each with a gap of
+  7.5% of its share, and have no outline in the current template; ours filled the group and
+  were outlined in black. A chart with the depth effect (`ChartObject.DepthEffect`) now has
+  bars with a side and a top before a wall that carries the grid lines; it was drawn flat.
+  The RDL says so in the chart's `PointWidth`, `PointGap` and `ThreeDProperties`, which need
+  Majorsilence.Reporting 27.0.0-alpha.20.
+
 - **A subreport that does not fit on the page moves without what is above it in its section.**
   Where a section kept together fits the page at its own height and a subreport in it then
   grows past the foot of the page, Crystal leaves the fields above the subreport where they
