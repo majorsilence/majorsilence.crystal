@@ -324,7 +324,7 @@ public class LetterLayoutTests
             Assert.That((string?)heading.Element(Rdl + "Style")!.Element(Rdl + "FontWeight"), Is.EqualTo("Bold"));
             Assert.That(FontSize(heading), Is.GreaterThan(FontSize(body)));
             Assert.That((string?)bodyStyle.Element(Rdl + "Format"), Is.EqualTo("html"));
-            Assert.That(body.Element(Rdl + "Value")!.Value, Does.StartWith("<span style=\"line-height:13.5pt\"><b>Please note</b></span>, payment"));
+            Assert.That(body.Element(Rdl + "Value")!.Value, Does.StartWith("<span style=\"line-break-font:Arial 15 Bold\"><span style=\"line-height:13.5pt\"><b>Please note</b></span></span>, payment"));
             Assert.That(Points(body, "Top"), Is.EqualTo(Points(heading, "Top") + Points(heading, "Height")).Within(0.01));
             Assert.That(Points(body, "Top") + Points(body, "Height"), Is.EqualTo(65).Within(0.01));
         });
@@ -380,7 +380,7 @@ public class LetterLayoutTests
         {
             Assert.That((string?)style.Element(Rdl + "Format"), Is.EqualTo("html"));
             Assert.That((string?)style.Element(Rdl + "FontFamily"), Is.EqualTo("Arial"), "the first line's font");
-            Assert.That(value, Does.StartWith("Amount due now. <span style=\"font-family:Calibri;font-size:"));
+            Assert.That(value, Does.StartWith("<span style=\"line-break-font:Arial 13\">Amount due now. </span><span style=\"font-family:Calibri;font-size:"));
             Assert.That(value, Does.Contain(";line-height:"));
             Assert.That(value, Does.Contain("<span style=\"font-family:Symbol;font-size:"));
             Assert.That(value, Does.Contain("\">Pay by cheque.</span>"));
@@ -440,7 +440,7 @@ public class LetterLayoutTests
         {
             Assert.That((string?)notice.Element(Rdl + "Style")!.Element(Rdl + "Format"), Is.EqualTo("html"));
             Assert.That(notice.Element(Rdl + "Value")!.Value, Does.Contain(
-                "The <b>WATER SERVICE</b> ends on&nbsp; <span style=\"\"text-decoration:underline\"\">"));
+                "The <span style=\"\"line-break-font:Arial 13 Bold\"\"><b>WATER SERVICE</b></span> ends on&nbsp; <span style=\"\"text-decoration:underline\"\">"));
             Assert.That(notice.Element(Rdl + "Value")!.Value, Does.Contain("</span> &amp; after.<br>Thank you"));
             Assert.That(notice.Element(Rdl + "Value")!.Value, Does.Contain("Replace(Replace(Replace(Replace(Replace(Replace(CStr("),
                 "a field's value has its own line breaks and tags made html");
@@ -841,8 +841,8 @@ public class LetterLayoutTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(Written(11), Is.EqualTo("12.75pt Tenders close <span style=\"line-height:13.5pt\"><b>at noon.</b></span>"));
-            Assert.That(Written(10), Is.EqualTo("12pt Tenders close <b>at noon.</b>"));
+            Assert.That(Written(11), Is.EqualTo("12.75pt Tenders close <span style=\"line-break-font:Arial 15 Bold\"><span style=\"line-height:13.5pt\"><b>at noon.</b></span></span>"));
+            Assert.That(Written(10), Is.EqualTo("12pt Tenders close <span style=\"line-break-font:Arial 13 Bold\"><b>at noon.</b></span>"));
         });
     }
 
@@ -937,7 +937,7 @@ public class LetterLayoutTests
         {
             Assert.That((string?)box.Element(Rdl + "Style")!.Element(Rdl + "Format"), Is.EqualTo("html"));
             Assert.That((string?)box.Element(Rdl + "Style")!.Element(Rdl + "TextAlign"), Is.EqualTo("Justified"));
-            Assert.That(box.Element(Rdl + "Value")!.Value, Does.StartWith("The amount of <b>$10.00</b> is due"));
+            Assert.That(box.Element(Rdl + "Value")!.Value, Does.StartWith("The amount of <span style=\"line-break-font:Arial 13 Bold\"><b>$10.00</b></span> is due"));
             Assert.That((string?)box.Element(Rdl + "Custom")?.Element(Rdl + "WrapInset"), Does.EndWith("pt"));
         });
     }
@@ -996,7 +996,7 @@ public class LetterLayoutTests
         Assert.Multiple(() =>
         {
             Assert.That((string?)box.Element(Rdl + "Style")!.Element(Rdl + "Format"), Is.EqualTo("html"));
-            Assert.That(box.Element(Rdl + "Value")!.Value, Is.EqualTo("<b>Account:</b><tab>1234<br><b>Owner:</b><tab>A. Person"));
+            Assert.That(box.Element(Rdl + "Value")!.Value, Is.EqualTo("<span style=\"line-break-font:Arial 13 Bold\"><b>Account:</b></span><tab>1234<br><span style=\"line-break-font:Arial 13 Bold\"><b>Owner:</b></span><tab>A. Person"));
             Assert.That((string?)box.Element(Rdl + "Custom")?.Element(Rdl + "TabStopInterval"), Is.EqualTo("18pt"));
         });
     }
@@ -1026,7 +1026,7 @@ public class LetterLayoutTests
         {
             Assert.That((string?)box.Element(Rdl + "Style")!.Element(Rdl + "Format"), Is.EqualTo("html"));
             Assert.That((string?)box.Element(Rdl + "CanGrow"), Is.EqualTo("true"));
-            Assert.That(box.Element(Rdl + "Value")!.Value, Does.StartWith("=\"<b>Owner:</b><br>\""));
+            Assert.That(box.Element(Rdl + "Value")!.Value, Does.StartWith("=\"<span style=\"\"line-break-font:Arial 13 Bold\"\"><b>Owner:</b></span><br>\""));
             Assert.That(box.Element(Rdl + "Value")!.Value, Does.Contain(", \"  \", \" &nbsp;\")"));
         });
     }

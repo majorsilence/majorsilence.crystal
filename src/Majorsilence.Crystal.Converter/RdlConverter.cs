@@ -4532,7 +4532,8 @@ public sealed class RdlConverter
     // A box's lines in whole pixels of the device Crystal formats for: the font they are
     // measured in, how wide one may be, and how much lower they are drawn when the value prints
     // more than one. See LineBreaksOf.
-    private sealed record LineBreakRule(LineBreakFont Font, int WidthPixels, int DropTwips);
+    // Html text has indents too, so the engine is told how many of the pixels an inch has.
+    private sealed record LineBreakRule(LineBreakFont Font, int WidthPixels, int DropTwips, int? UnitsPerInch = null);
 
     // The fonts of the boxes written with a LineBreakRule, whose widths the report gets once its
     // boxes are written (AddLineBreakFonts).
@@ -5610,12 +5611,16 @@ public sealed class RdlConverter
                         WriteItemVisibility(w, itemHidden);
                     }
                     // Runs in bold, italic or underline are written as html (see RunsAsHtml).
-                    string? runsHtml = PrintsOnOneLine(text, report) ? null : RunsAsHtml(text);
+                    string? runsHtml = PrintsOnOneLine(text, report) ? null
+                        : RunsAsHtml(text, justified: JustifiesValues(text, textRoom.Width, report));
                     // Its lines as Crystal breaks them, where its widths are known (LinesOf).
                     var lines = runsHtml is not null || BreaksIntoLines(text, report)
                         ? LinesOf(text, textRoom.Width, runsHtml is not null) : null;
-                    if (lines is { Joined.Count: > 0 } or { Broken.Count: > 0 })
-                        runsHtml = runsHtml is null ? null : RunsAsHtml(text, lines);
+                    // As html the engine breaks them, by the widths of each run's own font: it
+                    // has the fields' values.
+                    var htmlBreaks = runsHtml is null ? null : HtmlLineBreaksOf(text, textRoom.Width);
+                    if (htmlBreaks is not null || lines is { Joined.Count: > 0 } or { Broken.Count: > 0 })
+                        runsHtml = runsHtml is null ? null : RunsAsHtml(text, htmlBreaks is null ? lines : null, htmlBreaks, justified: true);
                     var htmlFormat = runsHtml is null ? text.Format : HtmlBaseFormat(text);
                     string textValue = ResolveTextWithFieldRefs(runsHtml ?? WithLineEnds(PrintedText(text), lines), knownFields, groupNameMap, report?.ReportComments ?? string.Empty, report?.ReportTitle ?? string.Empty, parameterMap,
                         EmbeddedDateFormats(text, report), runsHtml is null ? null : HtmlValue);
@@ -5633,7 +5638,7 @@ public sealed class RdlConverter
                         textWrapInset += textBreak.Left + textBreak.Right;
                         textBreak = default;
                     }
-                    WriteTextboxCustom(w, PrintsOnOneLine(text, report), HoldsTab(textValue) || text.Text.Contains('\t'), textWrapInset);
+                    WriteTextboxCustom(w, PrintsOnOneLine(text, report), HoldsTab(textValue) || text.Text.Contains('\t'), textWrapInset, htmlBreaks);
                     var fontChanges = runsHtml is null ? null : FontChangesOf(text, htmlFormat!);
                     WriteObjectStyle(w, runsHtml is null ? text.Format
                             : htmlFormat! with { Bold = false, Italic = false, Underline = false, InterpretsHtml = true },
@@ -6049,7 +6054,7 @@ public sealed class RdlConverter
     /// How the engine is to break the lines of an object's text, whatever it turns out to say:
     /// by the widths Crystal measures it with, against the object's width in whole pixels of the
     /// device it formats for. Null where the font's widths are not held, where the size is a
-    /// formula's, and for justified or html text, whose lines the engine lays out by its own.
+    /// formula's, and for justified or html text (HtmlLineBreaksOf has that of a text object).
     ///
     /// The padding LineBreakInset gives takes the font's average hinting, and a field's value is
     /// not known here: a bill list's name and address line in Arial 8pt, 663 pixels across,
@@ -6074,6 +6079,39 @@ public sealed class RdlConverter
         return new LineBreakRule(new LineBreakFont(family, fmt.Bold, fmt.Italic, ppem),
             (int)Math.Round(widthTwips * _measureDpi / 1440.0, MidpointRounding.AwayFromZero), drop);
     }
+
+    // The font Crystal measures a run in, for a text object written as html.
+    private LineBreakFont? LineBreakFontOf(TextRun run, ObjectFormat fmt) =>
+        (run.FontName ?? fmt.FontName) is string family && (run.FontSize ?? fmt.FontSize) is double size
+        && (int)Math.Round(size * _measureDpi / 72, MidpointRounding.AwayFromZero) is var ppem
+        && LinePixels(family, run.Bold, run.Italic, ppem, _measureDpi, "x") is not null
+            ? new LineBreakFont(family, run.Bold, run.Italic, ppem) : null;
+
+    /// <summary>
+    /// How the engine is to break the lines of a text object written as html (RunsAsHtml): as
+    /// LineBreaksOf has it, with the font most of the text is in for runs that name no other
+    /// (RunsAsHtml names the others'). Null where that font's widths are not held.
+    /// </summary>
+    private LineBreakRule? HtmlLineBreaksOf(TextObject text, int widthTwips)
+    {
+        if (HtmlBaseFormat(text) is not { FontSizeFormula: null } fmt || widthTwips <= 0)
+            return null;
+        IReadOnlyList<TextRun> runs = text.Runs.Count > 0 ? text.Runs
+            : [new TextRun(text.Text, fmt.FontName, fmt.FontSize, fmt.Bold, fmt.Italic, fmt.Underline)];
+        var font = runs.GroupBy(r => LineBreakFontOf(r, fmt)).OrderByDescending(g => g.Sum(r => r.Text.Length)).First().Key;
+        if (font is null)
+            return null;
+        foreach (var other in runs.Select(r => LineBreakFontOf(r, fmt)).OfType<LineBreakFont>())
+            _lineBreakFonts[other.Name] = other;
+        return new LineBreakRule(font, (int)Math.Round(widthTwips * _measureDpi / 1440.0, MidpointRounding.AwayFromZero), 0, _measureDpi);
+    }
+
+    // Whether a justified text in one font holds values, and so is written as html (RunsAsHtml)
+    // for the engine to break where Crystal does: a line broken in plain text is a paragraph's
+    // last, which is not spread.
+    private bool JustifiesValues(TextObject text, int widthTwips, ReportDefinition? report) =>
+        text.Format?.HAlign == HorizontalAlignment.Justify && text.Text.Contains('{')
+        && BreaksIntoLines(text, report) && HtmlLineBreaksOf(text, widthTwips) is not null;
 
     // Writes the widths of each font the report's boxes break their lines by (LineBreaksOf) into
     // its Custom element, as the engine reads them: every character's width in whole pixels,
@@ -6246,6 +6284,8 @@ public sealed class RdlConverter
             _lineBreakFonts[lineBreaks.Font.Name] = lineBreaks.Font;
             w.WriteAttributeString("Font", lineBreaks.Font.Name);
             w.WriteAttributeString("Width", lineBreaks.WidthPixels.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if (lineBreaks.UnitsPerInch is int units)
+                w.WriteAttributeString("UnitsPerInch", units.ToString(System.Globalization.CultureInfo.InvariantCulture));
             if (lineBreaks.DropTwips != 0)
                 w.WriteAttributeString("Drop", TwipsToRdl(lineBreaks.DropTwips));
             w.WriteEndElement();
@@ -6420,10 +6460,10 @@ public sealed class RdlConverter
     // one font or in runs, each paragraph in a <div> of its own alignment: Crystal aligns each
     // paragraph on its own, and a textbox has one alignment, so a form's centred title and its
     // lines at the left all printed centred.
-    private string? RunsAsHtml(TextObject text, CrystalLines.Result? lines = null)
+    private string? RunsAsHtml(TextObject text, CrystalLines.Result? lines = null, LineBreakRule? breaks = null, bool justified = false)
     {
         bool aligned = AlignsParagraphsApart(text);
-        if (text.Runs.Count < 2 && !aligned || HtmlBaseFormat(text) is not { } fmt)
+        if (text.Runs.Count < 2 && !aligned && !justified || HtmlBaseFormat(text) is not { } fmt)
             return null;
         var html = new System.Text.StringBuilder();
         IReadOnlyList<TextRun> runs = text.Runs.Count > 0 ? text.Runs
@@ -6440,13 +6480,19 @@ public sealed class RdlConverter
         {
             string? font = RunFontStyle(run, fmt);
             double? styledPitch = font is null ? TallerStyledPitch(run, fmt) : null;
-            string Open() => (font is null ? "" : $"<span style=\"{RunFontStyle(run, fmt, spacing)}\">")
+            // A run measured in another font than most of the text says which (HtmlLineBreaksOf). One
+            // whose widths are not held names a font the report does not have.
+            string? breakFont = breaks is null ? null : LineBreakFontOf(run, fmt)?.Name ?? "none";
+            if (breakFont == breaks?.Font.Name)
+                breakFont = null;
+            string Open() => (breakFont is null ? "" : $"<span style=\"line-break-font:{breakFont}\">") + (font is null ? "" : $"<span style=\"{RunFontStyle(run, fmt, spacing)}\">")
                 + (styledPitch is double pitch
                     ? $"<span style=\"line-height:{(pitch * spacing).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}pt\">" : "")
                 + stepped
                 + (run.Underline ? "<span style=\"text-decoration:underline\">" : "") + (run.Bold ? "<b>" : "") + (run.Italic ? "<i>" : "");
             string Close() => (run.Italic ? "</i>" : "") + (run.Bold ? "</b>" : "") + (run.Underline ? "</span>" : "")
-                + (stepped.Length == 0 ? "" : "</span>") + (styledPitch is null ? "" : "</span>") + (font is null ? "" : "</span>");
+                + (stepped.Length == 0 ? "" : "</span>") + (styledPitch is null ? "" : "</span>") + (font is null ? "" : "</span>")
+                + (breakFont is null ? "" : "</span>");
             bool opened = false;
             bool inReference = false;
             foreach (char c in run.Text)
@@ -6519,6 +6565,11 @@ public sealed class RdlConverter
             if (opened)
                 html.Append(Close());
         }
+        // Justified text in one font is html for its line breaks only (JustifiesValues). One that
+        // ends in nothing but fields keeps the line they are on where they print nothing, as the
+        // plain text did: a statement's empty message left the rule under it 1.3pt high.
+        if (text.Runs.Count < 2 && !aligned && HoldsOnlyFields(all[(all.LastIndexOf('\n') + 1)..]))
+            html.Append("&nbsp;");
         if (aligned)
             html.Append("</div>");
         return html.ToString();

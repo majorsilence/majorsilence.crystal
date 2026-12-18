@@ -23,7 +23,9 @@ namespace Majorsilence.Crystal.Converter;
 /// The text before a paragraph's first field is known in full, and so are the breaks there.
 /// What follows a field starts wherever its value ends, so the room also has to suit the text
 /// after it for values of several lengths; those breaks are as likely as the room allows, not
-/// certain.
+/// certain. A text object written as html has its lines broken by the engine instead, which has
+/// the values (RdlConverter.HtmlLineBreaksOf); this is for the rest, and for html in a font
+/// whose widths are not held.
 /// </summary>
 internal sealed class CrystalLines
 {
@@ -77,7 +79,7 @@ internal sealed class CrystalLines
     /// <summary>
     /// The room and joins for a text object widthTwips wide, formatted at dpi; null where
     /// nothing in it breaks or its widths are not known. html is whether the engine is given
-    /// the text as html, which it measures without kerning and can hold tabs and runs.
+    /// the text as html, which can hold tabs and runs.
     /// </summary>
     internal static Result? For(string text, IReadOnlyList<Font> fonts, byte[] fontAt, IReadOnlyList<Paragraph> paragraphs,
         int widthTwips, int dpi, bool html)
@@ -282,7 +284,7 @@ internal sealed class CrystalLines
             end--;
         return Walk(p, start, end, first, twips => twips, (font, piece) =>
             TextWidths.Points(font.Family, font.EmPoints, font.Bold, font.Italic, piece) is double points
-                ? 20 * (points + (_html ? 0 : GdiKerning.Units(font.Family, font.Bold, font.Italic, piece) * font.EmPoints / 2048))
+                ? 20 * (points + GdiKerning.Units(font.Family, font.Bold, font.Italic, piece) * font.EmPoints / 2048)
                 : null) + p.Right;
     }
 

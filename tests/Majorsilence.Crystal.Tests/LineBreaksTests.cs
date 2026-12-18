@@ -112,7 +112,54 @@ public class LineBreaksTests
             Is.EqualTo(expected).Within(0.01));
     }
 
-    // A text object's lines are broken as it is converted (CrystalLines), not by the engine.
+    // A text object in more than one font, or justified with a value in it, is written as html, and
+    // the engine breaks it once it has the values: by the font most of it is in, the other runs
+    // naming their own, with the pixels of an inch for its indents.
+    [TestCase(HorizontalAlignment.Left, true, null, "96", "Arial 13", "200")]
+    [TestCase(HorizontalAlignment.Left, true, "Laser", "600", "Arial 83", "1250")]
+    [TestCase(HorizontalAlignment.Justify, false, null, "96", "Arial 13", "200")]
+    public void TextTheEngineSets_IsBrokenByIt(HorizontalAlignment align, bool inRuns, string? printer, string dpi, string font, string width)
+    {
+        var (box, report) = Convert(Letter(align, inRuns), printer);
+        var ns = box.Name.Namespace;
+        var breaks = LineBreaks(box)!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((string?)box.Element(ns + "Style")!.Element(ns + "Format"), Is.EqualTo("html"));
+            Assert.That((string?)breaks.Attribute("Font"), Is.EqualTo(font));
+            Assert.That((string?)breaks.Attribute("Width"), Is.EqualTo(width));
+            Assert.That((string?)breaks.Attribute("UnitsPerInch"), Is.EqualTo(dpi));
+            Assert.That(breaks.Attribute("Drop"), Is.Null);
+            Assert.That(report.Descendants(ns + "LineBreakFont").Select(f => (string?)f.Attribute("Name")),
+                Is.EquivalentTo(inRuns ? new[] { font, font + " Bold" } : [font]));
+            Assert.That(((string?)box.Element(ns + "Value"))!.Contains($"line-break-font:{font} Bold"), Is.EqualTo(inRuns));
+            Assert.That(((string?)box.Element(ns + "Value"))!, Does.Not.Contain($"line-break-font:{font}\""));
+        });
+    }
+
+    // Justified text whose words are all known is broken here, and stays plain.
+    [Test]
+    public void JustifiedTextWithNoValue_StaysPlain()
+    {
+        var text = Letter(HorizontalAlignment.Justify, false);
+        text.Text = "Dear customer, the balance of your account is now due";
+        var box = Convert(text).Box;
+
+        Assert.That(LineBreaks(box), Is.Null);
+        Assert.That((string?)box.Element(box.Name.Namespace + "Style")!.Element(box.Name.Namespace + "Format"), Is.Not.EqualTo("html"));
+    }
+
+    private static TextObject Letter(HorizontalAlignment align, bool inRuns)
+    {
+        const string text = "Dear {Lines.Note}, the balance of your account is now due";
+        return new TextObject { Name = "Letter", Text = inRuns ? text + " today" : text, Bounds = new(0, 0, 3000, 1440),
+            Runs = inRuns ? [new(text, "Arial", 10, false, false, false), new(" today", "Arial", 10, true, false, false)] : [],
+            Format = new ObjectFormat { FontName = "Arial", FontSize = 10, IsTextObject = true, HAlign = align } };
+    }
+
+    // A text object in one font has its lines broken as it is converted (CrystalLines), not by
+    // the engine.
     [Test]
     public void ATextObject_IsBrokenHere()
     {

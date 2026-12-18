@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A letter with words in bold, or justified, breaks its lines where Crystal breaks them,
+  whatever its values.** These are written as html, and the lines after a value broke where a
+  guess at its length had them. The engine now breaks them once it has the values, by the width
+  in whole pixels Crystal gives each character, in each run's own font. Majorsilence.Reporting 27.0.0-alpha.20
+  breaks html text so, and also draws such text with the font's pair kerning and spreads a
+  justified line by its spaces, so that two after a sentence are twice as wide as one.
+
 - **The spaces on both sides of an empty value print in a letter with words in bold.** Such a
   letter is written as html, which prints spaces in a row as one. "the {Item} order"
   with no item has two spaces together in Crystal, and printed one, so everything after it on
