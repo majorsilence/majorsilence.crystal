@@ -283,6 +283,118 @@ internal static class PrintTimeVariables
         return result;
     }
 
+    /// <summary>
+    /// What a string variable emptied in the page header holds when a formula in the details
+    /// starts to add to it, keyed as CarriedStarts is, with the group whose first record the
+    /// value is for. Crystal empties the variable at the top of each page and runs the details'
+    /// formula record by record, so an address line in the details prints the lines of every
+    /// record before it on its page and then its own. Which records share a page is not known
+    /// here, but where two of them never can, the variable starts from what the reset left:
+    ///
+    /// - on every record (Group is null), where each starts a page or one record's sections
+    ///   leave no room on the page for the next one's;
+    /// - on a group's first record, where each group starts a page, or where the sections from
+    ///   the last record of one group to the first of the next are taller than the page. An
+    ///   invoice whose header fills half a page is the usual case.
+    ///
+    /// The other records of such a group keep the empty value: Crystal prints the earlier
+    /// records' lines before theirs when they are on the same page and not when they are not.
+    /// Sections only grow, so their designed heights are the least they take; one that may be
+    /// left out counts for nothing. A page whose paper is the printer's has no known height.
+    /// </summary>
+    internal static Dictionary<string, (Dictionary<string, string> Starts, int? Group)> PageStarts(ReportDefinition report,
+        Dictionary<string, HashSet<FormulaField>> writers)
+    {
+        var result = new Dictionary<string, (Dictionary<string, string> Starts, int? Group)>(StringComparer.OrdinalIgnoreCase);
+        if (report.DetailColumns is not null) return result;
+        var formulas = report.Fields.OfType<FormulaField>().ToList();
+        Dictionary<string, List<Placement>>? placements = null;
+        HashSet<string>? used = null;
+        foreach (var (v, all) in writers)
+        {
+            if (all.Count < 2) continue;
+            used ??= UsedSomewhere(report);
+            var w = all.Where(f => !formulas.Contains(f) || used.Contains(Name(f))).ToList();
+            if (w.Count != 2 || !w.All(formulas.Contains)) continue;
+            if (w.FirstOrDefault(f => ResetConstant(f, v) is not null) is not { } reset
+                || ResetConstant(reset, v) is not { } start || start[0] is not ('"' or '\''))
+                continue;
+            var add = w.Single(f => f != reset);
+            placements ??= Placements(report);
+            if (EvaluatedIn(Name(reset), report, formulas, placements, []) is not [SectionType.PageHeader]
+                || EvaluatedIn(Name(add), report, formulas, placements, []) is not [SectionType.Details]
+                || !placements.ContainsKey(Name(add))
+                || NeverSharesAPage(report, Name(add)) is not { } alone)
+                continue;
+            if (!result.TryGetValue(Name(add), out var starts))
+                result[Name(add)] = starts = (new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), alone.Group);
+            starts.Starts[v] = start;
+        }
+        return result;
+    }
+
+    // Whether the field showing a formula in the details is never on a page with the same
+    // field of an earlier record: of any (Group null), or of an earlier instance of a group,
+    // the innermost for which that holds. Null where neither is certain.
+    private static (bool Certain, int? Group)? NeverSharesAPage(ReportDefinition report, string formula)
+    {
+        var details = report.Sections.Where(s => s.Type == SectionType.Details).ToList();
+        int at = details.FindIndex(s => s.Objects.OfType<FieldObject>().Any(o => o.FieldName.Trim('{', '}')
+            .Equals("@" + formula, StringComparison.OrdinalIgnoreCase)));
+        if (at < 0) return null;
+        var formulas = report.Fields.OfType<FormulaField>().GroupBy(Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        bool AlwaysPrints(Section s) =>
+            !s.Suppress && string.IsNullOrWhiteSpace(s.SuppressFormula) && !s.Underlay
+            && (!s.SuppressBlank || s.Objects.Any(o => NeverBlank(o, formulas)));
+        bool BreaksBefore(Section s) => AlwaysPrints(s) && s.NewPageBefore && s.NewPageBeforeFormula is null;
+        bool BreaksAfter(Section s) => AlwaysPrints(s) && s.NewPageAfter && s.NewPageAfterFormula is null;
+
+        int printable = report.Page.PaperFromPrinter ? int.MaxValue
+            : report.Page.HeightTwips - report.Page.TopMarginTwips - report.Page.BottomMarginTwips;
+        // A section kept together needs all its height to print under the last record's. One
+        // that is not prints what fits, and is counted as nothing.
+        var own = details[at];
+        int ownHeight = AlwaysPrints(own) ? own.HeightTwips : 0;
+        bool Parted(IEnumerable<Section> between)
+        {
+            var sections = between.ToList();
+            return BreaksAfter(own) || BreaksBefore(own) || sections.Any(s => BreaksBefore(s) || BreaksAfter(s))
+                || ownHeight + sections.Where(AlwaysPrints).Sum(s => (long)s.HeightTwips)
+                    + (own.KeepTogether ? ownHeight : 0) > printable;
+        }
+
+        var after = details.Skip(at + 1);
+        var before = details.Take(at);
+        if (details.Any(s => s.NewPageAfterRecords == 1 && s.NewPageAfterRecordsFormula is null) || Parted(after.Concat(before)))
+            return (true, null);
+        for (int level = report.Groups.Count - 1; level >= 0; level--)
+            if (Parted(after
+                    .Concat(report.Sections.Where(s => s.Type is SectionType.GroupFooter or SectionType.GroupHeader && s.GroupLevel >= level))
+                    .Concat(before)))
+                return (true, level);
+        return null;
+    }
+
+    // Whether an object prints something whatever the data, so that a section that suppresses
+    // itself when blank prints: a label, a line or box, or a formula that reads no record and
+    // decides nothing, and holds the date or some text ("Due: " + ToText({?Due})).
+    private static bool NeverBlank(ReportObject o, Dictionary<string, FormulaField> formulas)
+    {
+        if (o.SuppressOverride == true || !string.IsNullOrWhiteSpace(o.SuppressFormula)) return false;
+        if (o is ShapeObject) return true;
+        if (o is TextObject t) return !string.IsNullOrWhiteSpace(Regex.Replace(t.Text ?? "", @"\{[^}]*\}", ""));
+        if (o is not FieldObject f || f.Format?.SuppressIfDuplicated == true
+            || !f.FieldName.Trim('{', '}').StartsWith('@')
+            || !formulas.TryGetValue(f.FieldName.Trim('{', '}').TrimStart('@'), out var formula))
+            return false;
+        string text = Regex.Replace(formula.FormulaText, @"//[^\r\n]*", "");
+        string code = StripStrings(text);
+        return !Regex.IsMatch(text, @"\{[^?]") && !Regex.IsMatch(code, @"\b(if|iif|select|switch|choose|while|for|\w*var|shared|global|dim)\b", Ci)
+            && (Regex.IsMatch(code, @"^\s*(formula\s*=\s*)?(CurrentDate|CurrentDateTime|PrintDate|Today)\s*$", Ci)
+                || Regex.IsMatch(text, @"^\s*(formula\s*=\s*)?(""[^""]*[^""\s][^""]*""|'[^']*[^'\s][^']*')\s*(\+|&|$)", Ci));
+    }
+
     // The constant a formula sets variable v to, when that is all it does: any statement
     // other than an evaluation time, a declaration, a bare name or its own result is an
     // assignment of a constant. Null otherwise, or when it does not assign v.

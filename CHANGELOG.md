@@ -7,6 +7,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **An address built in the details and emptied on each page prints for the first record of a
+  group that shares no page with another.** A formula in the page header empties the variable
+  and one in the details adds the record's address lines to it, so Crystal prints the lines of
+  every record on the page so far. Which records share a page is not known when the report is
+  converted, so the address printed nothing. Where each record has a page of its own, or where
+  the sections from one group's last record to the next one's first are taller than a page, an
+  invoice with a half-page header for one, the variable is known to be empty there, and the
+  record's own lines now print. The group's other records still print nothing.
+
 - **A letter with words in bold, or justified, breaks its lines where Crystal breaks them,
   whatever its values.** These are written as html, and the lines after a value broke where a
   guess at its length had them. The engine now breaks them once it has the values, by the width

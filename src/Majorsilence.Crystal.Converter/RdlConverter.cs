@@ -1089,6 +1089,7 @@ public sealed class RdlConverter
             var variableWriters = Formula.VariableWriters.Collect(Root ?? report);
             var recordCounters = PrintTimeVariables.RecordCounters(report, variableWriters);
             var carriedStarts = PrintTimeVariables.CarriedStarts(report, variableWriters);
+            var pageStarts = PrintTimeVariables.PageStarts(report, variableWriters);
             // What a formula's ToText is given, by the reference it is written as (see
             // FormulaTranspiler.NumericToText). A currency formula is left out: its ToText
             // prints a "$" that two decimals and a grouping do not give.
@@ -1107,6 +1108,12 @@ public sealed class RdlConverter
             // values are written once every formula's reads are known.
             var formulaReads = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             var formulaValues = new List<(FormulaField Formula, string Name, string Expr)>();
+            Func<string, string?>? CarriedStart(string name)
+            {
+                var own = carriedStarts.GetValueOrDefault(name);
+                var page = pageStarts.TryGetValue(name, out var p) ? p.Starts : null;
+                return own is null && page is null ? null : v => own?.GetValueOrDefault(v) ?? page?.GetValueOrDefault(v);
+            }
             foreach (var f in formulaFields)
             {
                 string safeName = SanitizeName(f.Name.Length > 0 ? FieldKey(f) : "Formula");
@@ -1136,7 +1143,10 @@ public sealed class RdlConverter
                     : FormulaTranspiler.ToRdlExpression(f,
                         name => variableWriters.TryGetValue(name, out var w) && w.Count == 1 && w.Contains(f),
                         numericColumns.Contains, reads, dateOnlyValues.Contains,
-                        carriedStarts.TryGetValue(f.Name.TrimStart('@'), out var starts) ? v => starts.GetValueOrDefault(v) : null);
+                        CarriedStart(f.Name.TrimStart('@')));
+                // Known for a group's first record alone, the value is that record's and no other's.
+                if (expr != "=\"\"" && pageStarts.TryGetValue(f.Name.TrimStart('@'), out var onPage) && onPage.Group is int firstOf)
+                    expr = $"=IIf(RowNumber(\"Group{firstOf + 1}\") = 1, {expr[1..]}, \"\")";
                 // Same self-reference shape as the dup-guard above, minus the DB column:
                 // a formula named after the column it pulls ({SerialNumbers.SeriesName} in
                 // a formula called "SeriesName") whose underlying column is NOT part of

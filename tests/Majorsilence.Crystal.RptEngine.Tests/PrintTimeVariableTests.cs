@@ -178,6 +178,83 @@ public class PrintTimeVariableTests
         Assert.That(field.Elements().Single(e => e.Name.LocalName == "Value").Value, Is.EqualTo("=\"\""));
     }
 
+    // The address in the details of an invoice whose header takes most of the page: no two
+    // groups' records share a page, so the variable is empty where each group's first record
+    // reads it, and Crystal prints that record's own lines. A later record of the group prints
+    // the earlier ones' lines too when they are on its page, which is not known here, and
+    // keeps the empty value.
+    private static ReportDefinition Invoiced(int header = 9000, bool headerSuppressesBlank = false, bool onPrintersPaper = false,
+        bool eachOnItsPage = false)
+    {
+        var report = Addressed(SectionType.Details);
+        return new ReportDefinition
+        {
+            ReportTitle = "Invoiced",
+            Page = new PageLayout { WidthTwips = 12240, HeightTwips = 15840, PaperFromPrinter = onPrintersPaper },
+            Fields = report.Fields, Groups = report.Groups,
+            Sections = [
+                report.Sections[0],
+                new Section { Type = SectionType.GroupHeader, GroupLevel = 0, HeightTwips = header, SuppressBlank = headerSuppressesBlank, Objects = [
+                    new FieldObject { Name = "RegionName", FieldName = "Region", Bounds = new(0, 0, 2880, 240) }] },
+                new Section { Type = SectionType.Details, HeightTwips = 3000, NewPageAfter = eachOnItsPage, Objects = [
+                    new FieldObject { Name = "ItemField", FieldName = "Item", Bounds = new(0, 0, 1440, 240) },
+                    Placed("Addr", left: 1500)] }]
+        };
+    }
+
+    [Test]
+    public async Task AnAddressInTheDetails_PrintsForTheFirstRecordOfAGroupNoOtherSharesAPageWith()
+    {
+        var printed = await Printed(Invoiced());
+        string all = string.Join("|", printed);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(printed, Does.Contain("Apple\nEast"), all);
+            Assert.That(printed, Does.Contain("Fig\nWest"), all);
+            Assert.That(printed.Where(t => t.Contains("Pear") || t.Contains("Kiwi") || t.Contains("Lime")),
+                Is.EqualTo(new[] { "Pear", "Kiwi", "Lime" }), all);
+        });
+    }
+
+    // Where each record starts a page, each finds the variable empty.
+    [Test]
+    public async Task AnAddressInTheDetails_PrintsForEveryRecordThatHasAPageOfItsOwn()
+    {
+        var printed = await Printed(Invoiced(header: 600, eachOnItsPage: true));
+
+        Assert.That(printed, Is.SupersetOf(new[] { "Apple\nEast", "Pear\nEast", "Fig\nWest", "Kiwi\nWest", "Lime\nWest" }),
+            string.Join("|", printed));
+    }
+
+    // Two groups may share a page where the header is short, where it may be left out when
+    // blank, and where the page is the printer's and its height not known. The address then
+    // prints nothing rather than one that may be wrong.
+    [TestCase(2000, false, false)]
+    [TestCase(9000, true, false)]
+    [TestCase(9000, false, true)]
+    public void AnAddressInTheDetails_OfRecordsThatMayShareAPage_IsLeftEmpty(int header, bool suppressesBlank, bool printersPaper)
+    {
+        string rdl = new Majorsilence.Crystal.Converter.RdlConverter().Convert(Invoiced(header, suppressesBlank, printersPaper));
+        var field = System.Xml.Linq.XDocument.Parse(rdl).Descendants()
+            .Single(e => e.Name.LocalName == "Field" && (string?)e.Attribute("Name") == "Addr");
+
+        Assert.That(field.Elements().Single(e => e.Name.LocalName == "Value").Value, Is.EqualTo("=\"\""));
+    }
+
+    // A header that is left out when blank is never blank with a date or a label in it.
+    [TestCase("formula = CurrentDate")]
+    [TestCase("'Due: ' + totext({?Due})")]
+    public void AnAddressInTheDetails_CountsAHeaderThatIsNeverBlank(string text)
+    {
+        var report = Invoiced(headerSuppressesBlank: true);
+        report.Fields.Add(Formula("Dated", text, "String"));
+        report.Sections[1].Objects.Add(Placed("Dated", left: 3000));
+        string rdl = new Majorsilence.Crystal.Converter.RdlConverter().Convert(report);
+
+        Assert.That(rdl, Does.Contain("RowNumber(\"Group1\") = 1"));
+    }
+
     // With no formula emptying it, the address's own formula is all that writes the variable,
     // and the first time it runs the variable holds "": Crystal prints the first group's own
     // lines. (It never empties it, so each later group prints the earlier groups' lines too,
