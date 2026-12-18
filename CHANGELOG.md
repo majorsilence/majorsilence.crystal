@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A bill whose group header resets the page number prints "Page 1 of 1" on each one-page
+  bill, as Crystal does.** Reset Page Number After was taken from a group's footer only. Set on
+  the header, Crystal starts the numbering again after each header, and a bill a page read
+  "Page 1 of 4" to "Page 4 of 4". It now resets on the group's page break, as a footer's
+  does, and as for a footer a suppressed header resets nothing.
+
 - **An invoice whose footer area resets the page number numbers each invoice's pages from 1, as
   Crystal does.** Reset Page Number After can be set on a whole area as well as on one of its
   sections, and an invoice's group footer area sets it there, with New Page After, on none of

@@ -607,6 +607,23 @@ public class NewPageTests
         Assert.That((string?)pageBreak?.Element(Rdl + "ResetPageNumber"), Is.EqualTo(expected));
     }
 
+    // Reset Page Number After on the group's header numbers each group alone as well: a bill a
+    // page whose header resets prints "Page 1 of 1" on its first page. A suppressed header
+    // resets nothing.
+    [TestCase(true, false, "true")]
+    [TestCase(true, true, null)]
+    [TestCase(false, false, null)]
+    public void ResetPageNumberAfter_OnTheHeader_IsOnTheGroupsBreak(bool reset, bool suppressed, string? expected)
+    {
+        var report = Statements(new Section { Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 240,
+            NewPageAfter = true }, detailColumns: false);
+        report.Sections.Insert(0, new Section { Type = SectionType.GroupHeader, GroupLevel = 0, HeightTwips = 240,
+            ResetPageNumber = reset, Suppress = suppressed });
+        var pageBreak = Grouping(report).Element(Rdl + "PageBreak");
+
+        Assert.That((string?)pageBreak?.Element(Rdl + "ResetPageNumber"), Is.EqualTo(expected));
+    }
+
     // A footer that resets the numbering but starts no page has no break to reset on, and
     // writes none.
     [Test]

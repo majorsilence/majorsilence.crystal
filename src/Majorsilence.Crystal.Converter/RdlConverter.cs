@@ -3418,9 +3418,13 @@ public sealed class RdlConverter
         // "Page 1 of 1" on each of five one-group pages that read "Page 1 of 5" to "5 of 5"
         // without it. Only after a footer that prints - a suppressed one resets nothing. The
         // engine resets the numbering on a page its group's break starts, which is where
-        // Crystal's next page begins whether the break is written before or after.
+        // Crystal's next page begins whether the break is written before or after. Set on the
+        // level's header it resets after each header: a bill a page, whose header area resets,
+        // prints "Page 1 of 1" on its first page where it read "1 of 4". Reset on the group's
+        // break, each group is numbered alone, which is Crystal's print for groups of a page.
         if ((breakBefore || breakAfter) && report.Sections.Any(s =>
-                s.Type == SectionType.GroupFooter && s.GroupLevel == gi && s.ResetPageNumber && !s.Suppress))
+                s.Type is SectionType.GroupFooter or SectionType.GroupHeader && s.GroupLevel == gi
+                && s.ResetPageNumber && !s.Suppress))
         {
             w.WriteStartElement("PageBreak", RdlNs);
             w.WriteElementString("ResetPageNumber", RdlNs, "true");
