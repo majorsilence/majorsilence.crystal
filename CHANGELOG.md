@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A blank section set to Suppress Blank Section takes no room, whatever its suppress
+  formula says.** Crystal never prints a section so set whose every object is suppressed
+  outright; a formula can only hide it more. Sections with a suppress formula were left to the
+  formula, and an invoice's totals printed 15 points lower than Crystal's under an empty
+  subtotal section.
+
 - **A formula reading a variable nothing fills prints the rest of its text, as in Crystal.**
   A string variable that no formula Crystal evaluates writes is empty wherever it is read, as
   when the formulas that fill it are placed nowhere. Taken as reading an earlier evaluation's

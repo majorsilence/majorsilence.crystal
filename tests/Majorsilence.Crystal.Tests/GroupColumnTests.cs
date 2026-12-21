@@ -151,18 +151,17 @@ public class GroupColumnTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(RptParser.BlankSectionPrintsNothing(true, false, [Hidden(), Hidden()]), Is.True);
-            // Not set to suppress blank, or a suppress formula of its own: left as it was.
-            Assert.That(RptParser.BlankSectionPrintsNothing(false, false, [Hidden()]), Is.False);
-            Assert.That(RptParser.BlankSectionPrintsNothing(true, true, [Hidden()]), Is.False);
+            Assert.That(RptParser.BlankSectionPrintsNothing(true, [Hidden(), Hidden()]), Is.True);
+            // Not set to suppress blank: left as it was.
+            Assert.That(RptParser.BlankSectionPrintsNothing(false, [Hidden()]), Is.False);
             // An object that prints, or one a formula decides.
-            Assert.That(RptParser.BlankSectionPrintsNothing(true, false,
+            Assert.That(RptParser.BlankSectionPrintsNothing(true,
                 [Hidden(), new TextObject { Name = "Shown", Text = "Shown" }]), Is.False);
             var byFormula = Hidden();
             byFormula.SuppressFormula = "{?Letterhead} = true";
-            Assert.That(RptParser.BlankSectionPrintsNothing(true, false, [byFormula]), Is.False);
+            Assert.That(RptParser.BlankSectionPrintsNothing(true, [byFormula]), Is.False);
             // An empty section is left to the rest of the converter.
-            Assert.That(RptParser.BlankSectionPrintsNothing(true, false, []), Is.False);
+            Assert.That(RptParser.BlankSectionPrintsNothing(true, []), Is.False);
         });
     }
 }

@@ -4733,11 +4733,14 @@ public sealed partial class RptParser
 
     // Suppress Blank Section on a section whose every object is suppressed outright: it never
     // prints, as if it were suppressed itself. A report header holding one hidden field took
-    // its height above the page header, which Crystal starts the page with. A section with a
-    // suppress formula, or an object with one, is left to them.
-    internal static bool BlankSectionPrintsNothing(bool suppressBlank, bool hasSuppressFormula,
+    // its height above the page header, which Crystal starts the page with. So whatever the
+    // section's own suppress formula says, which can only hide it more: an invoice's subtotal
+    // section, its label and sum both suppressed, takes no room in Crystal where the formula
+    // lets it print, while the section under it with the same formula and the option off
+    // prints empty. A section with an object a formula decides is left to it.
+    internal static bool BlankSectionPrintsNothing(bool suppressBlank,
         IReadOnlyList<Model.Objects.ReportObject> objects) =>
-        suppressBlank && !hasSuppressFormula && objects.Count > 0
+        suppressBlank && objects.Count > 0
         && objects.All(o => o.SuppressOverride == true && o.SuppressFormula is null);
 
     // A section's Suppress Blank Section, the Int16 at 15..16 of the same child, the slot of
@@ -5268,7 +5271,10 @@ public sealed partial class RptParser
             AreaKeepTogether = AreaKeepTogether,
             SuppressBlank = SuppressBlank,
             RepeatGroupHeader = RepeatGroupHeader,
-            SuppressFormula = EitherSuppresses(ResolveFormulaText(SuppressFormulaHook, formulaTexts, formulasByOrdinal),
+            // A formula is no use on a section that never prints, and would decide it instead of
+            // the checkbox (see PrintsNothing).
+            SuppressFormula = PrintsNothing(formulaTexts, formulasByOrdinal) ? null
+                : EitherSuppresses(ResolveFormulaText(SuppressFormulaHook, formulaTexts, formulasByOrdinal),
                 ResolveFormulaText(AreaSuppressFormulaHook, formulaTexts, formulasByOrdinal)),
             NewPageBeforeFormula = ResolveFormulaText(NewPageBeforeFormulaHook, formulaTexts, formulasByOrdinal),
             NewPageAfterFormula = ResolveFormulaText(NewPageAfterFormulaHook, formulaTexts, formulasByOrdinal),
@@ -5282,8 +5288,7 @@ public sealed partial class RptParser
 
         private bool PrintsNothing(Dictionary<string, string>? formulaTexts,
             List<(string Name, string Text)?>? formulasByOrdinal) =>
-            BlankSectionPrintsNothing(SuppressBlank, SuppressFormulaHook is not null,
-                ResolveObjectFormulas(formulaTexts, formulasByOrdinal));
+            BlankSectionPrintsNothing(SuppressBlank, ResolveObjectFormulas(formulaTexts, formulasByOrdinal));
 
         private List<Model.Objects.ReportObject> ResolveObjectFormulas(Dictionary<string, string>? formulaTexts,
             List<(string Name, string Text)?>? formulasByOrdinal)
