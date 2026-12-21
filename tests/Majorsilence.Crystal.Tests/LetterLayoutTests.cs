@@ -388,6 +388,33 @@ public class LetterLayoutTests
     }
 
     [Test]
+    public void ARunInGabriola_IsDrawnAtTheEmCrystalDrawsItAt()
+    {
+        // Crystal draws a font at the em GDI makes of its point size, the cell its usWinAscent
+        // and usWinDescent span: Gabriola's are 2440 and 1330 to an em of 2048, so a 36pt run
+        // is drawn at an em of 19.56pt, about half the 36pt it was drawn at. A letterhead's
+        // motto in Gabriola printed twice as wide as Crystal's.
+        var motto = new TextObject
+        {
+            Name = "Motto", Text = "Since 1900 A Place to Grow", Bounds = new(0, 0, 8640, 1080),
+            Format = new ObjectFormat { FontName = "Arial", FontSize = 12, HAlign = HorizontalAlignment.Center, IsTextObject = true },
+            Runs = [new TextRun("Since 1900 ", "Arial", 12, false, false, false),
+                    new TextRun("A Place to Grow", "Gabriola", 36, false, false, false)],
+        };
+        var report = new ReportDefinition
+        {
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 1080, Objects = [motto] }],
+        };
+
+        string value = Textbox(Converted(report), "Motto").Element(Rdl + "Value")!.Value;
+        var size = System.Text.RegularExpressions.Regex.Match(value, @"font-family:Gabriola;font-size:([0-9.]+)pt");
+
+        Assert.That(size.Success, value);
+        Assert.That(double.Parse(size.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture),
+            Is.EqualTo(36.0 * 2048 / (2440 + 1330)).Within(0.01));
+    }
+
+    [Test]
     public void ALetterWhoseParagraphsWrap_StaysOneTextbox()
     {
         // Split, each piece was as tall as its hard lines and lost the lines its paragraph

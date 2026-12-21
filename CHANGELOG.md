@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Words in Gabriola print at the size Crystal prints them.** Crystal draws a font at the em
+  that fills its cell, which for Gabriola, whose letters reach far above and below its em, is
+  little more than half the point size: a letterhead's motto in Gabriola 36 printed nearly
+  twice as wide as Crystal's. Its measures are now held with those of the other fonts every
+  Windows has.
+
 - **Bold and italic words in a letter print as wide as Crystal prints them.** Crystal draws
   each run at the size GDI gives its own weight and slant, as it does a bold field: Arial Bold
   12 at a 10.5pt em against 10.75pt upright. A letter written as html drew its bold words at the

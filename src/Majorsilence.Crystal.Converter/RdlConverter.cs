@@ -5250,7 +5250,7 @@ public sealed class RdlConverter
     }
 
     // upem / (usWinAscent + usWinDescent): the em as a fraction of the cell. Every family
-    // here has a 2048-unit em.
+    // here has a 2048-unit em but Gabriola, whose 4096-unit metrics are held halved.
     private static double CellHeightRatio((int WinAscent, int WinDescent) m) =>
         2048.0 / (m.WinAscent + m.WinDescent);
 
@@ -5268,6 +5268,17 @@ public sealed class RdlConverter
             ["Impact"] = (2066, 432),           // 0.81986
             ["Cambria"] = (1946, 455),          // 0.85298
             ["Malgun Gothic"] = (2229, 495),    // 0.75184
+            ["Gabriola"] = (2440, 1330),        // 0.54324
+        };
+
+    // The hhea ascender and descender, where they are not usWinAscent and usWinDescent: the
+    // engine sets a line's letters by them. Calibri's ascent is three quarters of its em, and
+    // Gabriola's two thirds of it against a usWinAscent of more than an em.
+    private static readonly Dictionary<string, (int Ascender, int Descender)> HheaMetrics =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Calibri"] = (1536, 512),
+            ["Gabriola"] = (1400, 648),
         };
 
     /// <summary>
@@ -5304,9 +5315,9 @@ public sealed class RdlConverter
     }
 
     // The hhea ascender, in a 2048-unit em, that the engine places a first baseline by: the
-    // usWinAscent of every family here but Calibri, whose hhea ascender is 1536.
+    // usWinAscent of every family here but those in HheaMetrics.
     private static int HheaAscender(string family) =>
-        family.Equals("Calibri", StringComparison.OrdinalIgnoreCase) ? 1536
+        HheaMetrics.TryGetValue(family, out var h) ? h.Ascender
         : WinMetrics.TryGetValue(family, out var m) ? m.WinAscent : 2048;
 
     // How many lines of the given pitch Crystal prints in a box of the given height that may
@@ -5323,12 +5334,12 @@ public sealed class RdlConverter
     }
 
     // The height the engine gives a line's letters, its hhea ascent and descent, at the em
-    // this converter emits, in twips: usWinAscent and usWinDescent but for Calibri's 1536 and
-    // 512. A family not held is taken at Arial's.
+    // this converter emits, in twips: usWinAscent and usWinDescent but for the families in
+    // HheaMetrics. A family not held is taken at Arial's.
     private static double EngineLineTwips(ObjectFormat fmt, double points)
     {
         string family = fmt.FontName ?? "";
-        int units = family.Equals("Calibri", StringComparison.OrdinalIgnoreCase) ? 1536 + 512
+        int units = HheaMetrics.TryGetValue(family, out var h) ? h.Ascender + h.Descender
             : WinMetrics.TryGetValue(family, out var m) ? m.WinAscent + m.WinDescent : 1854 + 434;
         return EmPointsFor(fmt.FontName, points, fmt.Bold, fmt.Italic) * 20 * units / 2048.0;
     }

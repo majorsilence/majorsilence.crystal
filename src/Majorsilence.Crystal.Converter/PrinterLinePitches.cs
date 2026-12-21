@@ -100,6 +100,7 @@ internal static class PrinterLinePitches
             ["Impact"] = (2066, 432, 0),
             ["Cambria"] = (1946, 455, 0),
             ["Malgun Gothic"] = (2229, 495, 0),
+            ["Gabriola"] = (2440, 1330, 0),
         };
 
     private static (string, string)[] AllStyles(string ascent, string descent) =>
