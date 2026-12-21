@@ -6243,9 +6243,7 @@ public sealed class RdlConverter
             string? family = run.FontName ?? baseFormat.FontName;
             if (family is null || (run.FontSize ?? baseFormat.FontSize) is not double points)
                 return null;
-            // Html is drawn at the upright em, whatever the run's style (see RunFontStyle).
-            var font = new CrystalLines.Font(family, points, run.Bold, run.Italic,
-                asHtml ? EmPointsFor(family, points) : EmPointsFor(family, points, run.Bold, run.Italic));
+            var font = new CrystalLines.Font(family, points, run.Bold, run.Italic, EmPointsFor(family, points, run.Bold, run.Italic));
             int index = fonts.IndexOf(font);
             if (index < 0)
             {
@@ -6547,6 +6545,7 @@ public sealed class RdlConverter
         {
             string? font = RunFontStyle(run, fmt);
             double? styledPitch = font is null ? TallerStyledPitch(run, fmt) : null;
+            string? styledEm = font is null ? StyledEm(run, fmt) : null;
             // A run measured in another font than most of the text says which (HtmlLineBreaksOf). One
             // whose widths are not held names a font the report does not have.
             string? breakFont = breaks is null ? null : LineBreakFontOf(run, fmt)?.Name ?? "none";
@@ -6555,10 +6554,11 @@ public sealed class RdlConverter
             string Open() => (breakFont is null ? "" : $"<span style=\"line-break-font:{breakFont}\">") + (font is null ? "" : $"<span style=\"{RunFontStyle(run, fmt, spacing)}\">")
                 + (styledPitch is double pitch
                     ? $"<span style=\"line-height:{(pitch * spacing).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}pt\">" : "")
+                + (styledEm is null ? "" : $"<span style=\"{styledEm}\">")
                 + stepped
                 + (run.Underline ? "<span style=\"text-decoration:underline\">" : "") + (run.Bold ? "<b>" : "") + (run.Italic ? "<i>" : "");
             string Close() => (run.Italic ? "</i>" : "") + (run.Bold ? "</b>" : "") + (run.Underline ? "</span>" : "")
-                + (stepped.Length == 0 ? "" : "</span>") + (styledPitch is null ? "" : "</span>") + (font is null ? "" : "</span>")
+                + (stepped.Length == 0 ? "" : "</span>") + (styledEm is null ? "" : "</span>") + (styledPitch is null ? "" : "</span>") + (font is null ? "" : "</span>")
                 + (breakFont is null ? "" : "</span>");
             bool opened = false;
             bool inReference = false;
@@ -6726,6 +6726,16 @@ public sealed class RdlConverter
             ? $";line-height:{(pitch * paragraph.LineSpacing).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}pt"
             : "";
 
+    // The em of a run in the text's own font and size, as an html style, where its weight or
+    // slant gives it another em than the text is set at; null otherwise. Crystal draws each run at the em GDI
+    // gives its own weight and slant, as it does a field in that style: a notice's bold line in
+    // Arial 12, whose bold em is 10.5pt against 10.75pt upright, printed 2.4% narrower than the
+    // same line drawn at the upright em, and a bold date beside it the same.
+    private static string? StyledEm(TextRun run, ObjectFormat fmt) =>
+        fmt.FontSize is double size && EmPointsFor(fmt.FontName, size, run.Bold, run.Italic) is var own
+        && Math.Abs(own - EmPointsFor(fmt.FontName, size, fmt.Bold, fmt.Italic)) > 0.0005
+            ? $"font-size:{WrittenPoints(own).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}pt" : null;
+
     // The pitch of a bold or italic run in the text's own font and size, where its style sets
     // lines further apart than the upright one the box's lines are set at; null otherwise.
     // Crystal sets each line at the pitch of the tallest style on it: an 11pt Arial tender
@@ -6748,9 +6758,9 @@ public sealed class RdlConverter
             : fmt;
 
     // The html style of a run in another font or size than the text it is in: its family, its
-    // em (EmPointsFor) and Crystal's pitch for its lines (LinePitchPoints); null for a run in
-    // the text's own font. The pitch is at the spacing of the paragraph the run is in, the
-    // text's by default.
+    // em in its own weight and slant (EmPointsFor) and Crystal's pitch for its lines
+    // (LinePitchPoints); null for a run in the text's own font. The pitch is at the spacing of
+    // the paragraph the run is in, the text's by default.
     private string? RunFontStyle(TextRun run, ObjectFormat fmt, double? spacing = null)
     {
         string? family = run.FontName ?? fmt.FontName;
@@ -6758,7 +6768,7 @@ public sealed class RdlConverter
         if (size is not double points || string.Equals(family, fmt.FontName, StringComparison.OrdinalIgnoreCase) && points == fmt.FontSize)
             return null;
         var runFormat = fmt with { FontName = family, FontSize = points, Bold = false, Italic = false };
-        string style = $"font-family:{family};font-size:{EmPointsFor(family, points):0.###}pt";
+        string style = $"font-family:{family};font-size:{EmPointsFor(family, points, run.Bold, run.Italic):0.###}pt";
         if (LinePitchPoints(runFormat, points) is double pitch)
             style += $";line-height:{pitch * (spacing ?? fmt.LineSpacing):0.###}pt";
         return style;

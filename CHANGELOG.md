@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Bold and italic words in a letter print as wide as Crystal prints them.** Crystal draws
+  each run at the size GDI gives its own weight and slant, as it does a bold field: Arial Bold
+  12 at a 10.5pt em against 10.75pt upright. A letter written as html drew its bold words at the
+  upright size, 2.4% wider, so a notice's bold line ran an eighth of an inch past Crystal's, and
+  its lines were measured so too.
+
 - **A grown subreport's bottom border is drawn where Crystal draws it.** Crystal draws a 1pt
   border from 1pt to 2pt below what the subreport prints, and ends the section 2pt below it.
   The border printed half a point lower, centred where the section ends, which on a nearly

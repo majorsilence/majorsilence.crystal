@@ -2273,8 +2273,8 @@ public class ConverterTests
     // 8pt bold ends the line, and the room is midway between that and the line with "Owing",
     // wider in 11pt than in 8pt. Text in more than one size was left the whole box, and broke
     // lines later than Crystal once each piece printed in its own size.
-    [TestCase(8.0, "5.25pt")]
-    [TestCase(11.0, "1.45pt")]
+    [TestCase(8.0, "6.5pt")]
+    [TestCase(11.0, "2.65pt")]
     public void RdlConverter_TextInSeveralSizes_IsMeasuredEachPieceInItsOwn(double secondSize, string? paddingRight)
     {
         var report = new ReportDefinition
