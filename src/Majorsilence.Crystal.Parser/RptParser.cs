@@ -3634,11 +3634,26 @@ public sealed partial class RptParser
         Model.Objects.ObjectFormat? font = pieces.Select(p => p.Font).FirstOrDefault(f => f is not null);
         if (font is null) return runs;
         int at = 0;
+        // An empty first paragraph is a line in its own font, as an empty paragraph further down
+        // is in the font of the line break that opens it: Crystal sets an invoice's closing
+        // message, typed after an empty paragraph in Verdana 7.5 above its text in Verdana 10,
+        // a 7.5pt line lower in its box, where the empty line taken in 10pt set it 3.5pt lower
+        // still. It has no line break of its own, so the one that ends it carries its font.
+        Model.Objects.ObjectFormat? emptyFirst = null;
         foreach (var (pieceText, pieceFont) in pieces)
         {
             font = pieceFont ?? font;
             string t = pieceText.ToString();
             if (at + t.Length > length) t = t[..Math.Max(0, length - at)];
+            if (at == 0 && t.Length == 0 && emptyFirst is null && pieceFont is not null)
+                emptyFirst = pieceFont;
+            if (at == 0 && emptyFirst is not null && t.StartsWith('\n'))
+            {
+                runs.Add(new Model.Objects.TextRun("\n", emptyFirst.FontName, emptyFirst.FontSize,
+                    emptyFirst.Bold, emptyFirst.Italic, emptyFirst.Underline));
+                at++;
+                t = t[1..];
+            }
             at += t.Length;
             if (t.Length == 0) continue;
             var run = new Model.Objects.TextRun(t, font.FontName, font.FontSize, font.Bold, font.Italic, font.Underline);

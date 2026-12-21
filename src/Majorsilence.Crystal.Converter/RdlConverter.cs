@@ -6449,6 +6449,10 @@ public sealed class RdlConverter
                     with { FontName = font.FontName, FontSize = font.FontSize })
                 .ToList();
             string lines = string.Concat(runs.Select(r => r.Text));
+            // The line break that ends an empty first paragraph is in its font (see the parser's
+            // TextRuns), and opens the next piece, which starts without one of its own.
+            if (b == 0 && runs is [{ Text: "\n" }] && end < text.Runs.Count && !text.Runs[end].Text.StartsWith('\n'))
+                lines = "";
             int length = text.Runs.Skip(first).Take(end - first).Sum(r => r.Text.Length);
             // Each piece keeps its own paragraphs' alignments: a form's centred title in 12pt
             // over its lines at the left in 10pt printed with the lines centred.
@@ -6608,8 +6612,11 @@ public sealed class RdlConverter
                 // by a bold line break is a bold line, which an 11pt tender form for the screen sets
                 // 14.85pt tall against 14.03pt upright; its empty lines under bold headings were
                 // set upright, and each pulled the rest of the form 0.8pt higher than Crystal's.
+                // An empty first paragraph has no line break before it: the one that ends it
+                // carries its font (see the parser's TextRuns).
                 if (c == '\n' && starts.ContainsKey(at + 1))
                 {
+                    previousRun ??= run;
                     if (starts.ContainsKey(at))
                         html.Append(previousRun is { } opener && RunFontStyle(opener, fmt, spacing) is { } blankFont
                             ? $"<span style=\"{blankFont}\">{stepped}&nbsp;{(stepped.Length == 0 ? "" : "</span>")}</span>"

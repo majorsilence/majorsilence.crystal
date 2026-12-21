@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Text under an empty first line prints where Crystal prints it.** Crystal sets an empty
+  first paragraph in its own font, as it does an empty paragraph further down. Its run holds
+  no text, so it was dropped, and the empty line took the font of the text below it: an
+  invoice's closing message, typed in 10pt under an empty line in 7.5pt, printed 3.5 points
+  lower than Crystal's.
+
 - **A bar chart set for a printer prints its frame and group axis title where Crystal prints
   them.** Crystal lays such a chart out again from its text rather than keeping the frame its
   template saved for the screen: the frame starts just below the title, the group axis title

@@ -295,6 +295,52 @@ public class LetterLayoutTests
     }
 
     [Test]
+    public void AnEmptyFirstParagraph_IsALineInItsOwnFont()
+    {
+        // A closing message typed after an empty paragraph in 8pt: Crystal sets the empty line
+        // in 8pt. The line break that ends it carries its font; it was dropped, and the empty
+        // line taken in the text's 12pt set the message lower in its box.
+        var text = RptParser.TextObjectFrom(Paragraphs(("", 8), ("Please read the back.", 12)))!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(text.Text, Is.EqualTo("\nPlease read the back."));
+            Assert.That(text.Runs.Select(r => (r.Text, r.FontSize)),
+                Is.EqualTo(new[] { ("\n", (double?)8), ("Please read the back.", 12) }));
+        });
+    }
+
+    [Test]
+    public void AnEmptyFirstLineInItsOwnSize_IsOneLineOfThatSize()
+    {
+        // A signature block after an empty paragraph in 12pt, its lines in 10pt: the empty line
+        // is one 12pt line above them, where it was counted as two.
+        var signature = new TextObject
+        {
+            Name = "Signature", Text = "\nYours truly,\nThe Clerk", Bounds = new(0, 0, 7200, 1300),
+            Format = new ObjectFormat { FontName = "Arial", FontSize = 10, IsTextObject = true },
+            Runs = [new TextRun("\n", "Arial", 12, false, false, false),
+                    new TextRun("Yours truly,\nThe Clerk", "Arial", 10, false, false, false)],
+        };
+        var report = new ReportDefinition
+        {
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 1300, Objects = [signature] }],
+        };
+
+        var rdl = Converted(report);
+        var empty = Textbox(rdl, "Signature");
+        var lines = Textbox(rdl, "Signature_Line1");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(empty.Element(Rdl + "Value")!.Value, Is.Empty);
+            Assert.That(Points(empty, "Height"), Is.GreaterThan(12).And.LessThan(16), "one 12pt line");
+            Assert.That(lines.Element(Rdl + "Value")!.Value, Does.StartWith("=\"Yours truly,\""));
+            Assert.That(Points(lines, "Top"), Is.EqualTo(Points(empty, "Top") + Points(empty, "Height")).Within(0.01));
+        });
+    }
+
+    [Test]
     public void AHeadingOverParagraphsWithBoldWords_PrintsEachInItsOwnSizeAndStyles()
     {
         // A notice's 12pt underlined heading over 11pt paragraphs with bold words in them.
