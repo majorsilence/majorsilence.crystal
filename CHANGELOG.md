@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A bar chart's group labels print half way between the chart's frame and the group axis
+  title, as in Crystal.** They printed hard under the frame, about 3 points higher. Needs
+  Majorsilence.Reporting 27.0.0-alpha.21, which sets category labels in the room above a
+  placed axis title.
+
 - **Words in Gabriola print at the size Crystal prints them.** Crystal draws a font at the em
   that fills its cell, which for Gabriola, whose letters reach far above and below its em, is
   little more than half the point size: a letterhead's motto in Gabriola 36 printed nearly

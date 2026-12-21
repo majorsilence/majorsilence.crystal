@@ -8097,8 +8097,11 @@ public sealed class RdlConverter
 
         if (chart.Kind is not (ChartKind.Pie or ChartKind.Doughnut))
         {
+            // Crystal centres the group labels between the plot area's frame and the group axis
+            // title; with the title placed, the engine gives them that room and centres them in it.
             WriteChartAxis(w, "CategoryAxis", chart.CategoryAxisTitle, chart.CategoryAxisTitleFont,
-                chart.CategoryLabelFont, chart.CategoryAxisGridLines, verticalTitle: false, chart.CategoryAxisTitleArea);
+                chart.CategoryLabelFont, chart.CategoryAxisGridLines, verticalTitle: false, chart.CategoryAxisTitleArea,
+                labelVerticalAlign: "Middle");
             // Crystal sets the value axis's labels flush right against the axis, every one ending
             // where the widest does; the engine centres each in the room the widest takes. The
             // engine draws a second value axis's labels in the same style, where right would set
@@ -8312,12 +8315,12 @@ public sealed class RdlConverter
     private void WriteChartAxis(XmlWriter w, string element, string title, ChartFont titleFont,
         ChartFont labelFont, bool gridLines, bool verticalTitle,
         (double Left, double Top, double Right, double Bottom)? titleArea, bool crystalScale = false,
-        string? labelAlign = null)
+        string? labelAlign = null, string? labelVerticalAlign = null)
     {
         w.WriteStartElement(element, RdlNs);
         w.WriteStartElement("Axis", RdlNs);
         w.WriteElementString("Visible", RdlNs, "true");
-        WriteChartFontStyle(w, labelFont, textAlign: labelAlign);
+        WriteChartFontStyle(w, labelFont, textAlign: labelAlign, verticalAlign: labelVerticalAlign);
         if (title.Length > 0)
         {
             w.WriteStartElement("Title", RdlNs);
@@ -8356,7 +8359,8 @@ public sealed class RdlConverter
     }
 
     private void WriteChartFontStyle(XmlWriter w, ChartFont font, bool border = false,
-        string? writingMode = null, (string Across, string Down)? padding = null, string? textAlign = null)
+        string? writingMode = null, (string Across, string Down)? padding = null, string? textAlign = null,
+        string? verticalAlign = null)
     {
         w.WriteStartElement("Style", RdlNs);
         if (border)
@@ -8374,6 +8378,8 @@ public sealed class RdlConverter
             w.WriteElementString("WritingMode", RdlNs, writingMode);
         if (textAlign is not null)
             w.WriteElementString("TextAlign", RdlNs, textAlign);
+        if (verticalAlign is not null)
+            w.WriteElementString("VerticalAlign", RdlNs, verticalAlign);
         if (padding is { } pad)
         {
             w.WriteElementString("PaddingLeft", RdlNs, pad.Across);

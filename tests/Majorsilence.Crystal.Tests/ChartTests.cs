@@ -795,6 +795,21 @@ public class ChartTests
         });
     }
 
+    // Crystal centres the group labels between the plot area's frame and the group axis title.
+    [Test]
+    public void AGroupAxissLabels_AreCentredAboveItsTitle()
+    {
+        var chart = Converted(new ChartObject { Name = "Bars", Bounds = new(0, 0, 7200, 4320), Kind = ChartKind.Column,
+            CategoryFields = ["Region"], SeriesField = "Amount", CategoryAxisTitle = "Region" });
+        Assert.Multiple(() =>
+        {
+            Assert.That(chart.Element(Rdl + "CategoryAxis")!.Element(Rdl + "Axis")!.Element(Rdl + "Style")!
+                .Element(Rdl + "VerticalAlign")?.Value, Is.EqualTo("Middle"));
+            Assert.That(chart.Element(Rdl + "ValueAxis")!.Element(Rdl + "Axis")!.Element(Rdl + "Style")!
+                .Element(Rdl + "VerticalAlign"), Is.Null);
+        });
+    }
+
     [TestCase(0, 0, false)]
     [TestCase(0, 1000, true)]
     [TestCase(1, 1000, false)]
