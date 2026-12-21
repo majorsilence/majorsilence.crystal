@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A formula reading a variable nothing fills prints the rest of its text, as in Crystal.**
+  A string variable that no formula Crystal evaluates writes is empty wherever it is read, as
+  when the formulas that fill it are placed nowhere. Taken as reading an earlier evaluation's
+  value, such a formula printed nothing: a final bill's total lines and their amounts were
+  missing.
+
 - **Text under an empty first line prints where Crystal prints it.** Crystal sets an empty
   first paragraph in its own font, as it does an empty paragraph further down. Its run holds
   no text, so it was dropped, and the empty line took the font of the text below it: an

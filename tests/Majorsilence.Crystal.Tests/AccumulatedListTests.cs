@@ -100,4 +100,33 @@ public class AccumulatedListTests
 
         Assert.That(shown, Is.EqualTo("=Fields!display_code.Value"));
     }
+
+    // The formulas that fill the variable are placed nowhere (their sections' objects deleted),
+    // so nothing Crystal evaluates writes it, and a formula reading it reads "": a line joining
+    // it to a label prints with it empty and the rest as written. Read as an earlier
+    // evaluation's value, the formula printed nothing.
+    [Test]
+    public void AVariableNothingThatRunsWrites_IsReadAsEmpty()
+    {
+        var bill = Bill("whileprintingrecords; stringvar c; c := c + {Lines.Code}+chr(10);");
+        var report = new ReportDefinition
+        {
+            Groups = bill.Groups,
+            Fields = [.. bill.Fields, new FormulaField { Name = "final_line", Syntax = FormulaSyntax.Crystal, ResultType = "String",
+                FormulaText = "whileprintingrecords;\r\nstringvar c;\r\ntrim(c)+'    = '+{Lines.Kind}+' TOTAL';" }],
+            Sections =
+            [
+                new Section { Type = SectionType.GroupHeader, GroupLevel = 0, HeightTwips = 240, Suppress = true },
+                new Section { Type = SectionType.Details, HeightTwips = 240, Suppress = true },
+                new Section { Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 2400, Objects = [
+                    new FieldObject { Name = "Final", FieldName = "@final_line", Bounds = new(0, 0, 1440, 240) }] },
+            ],
+        };
+        var doc = XDocument.Parse(new RdlConverter().Convert(report));
+        var ns = doc.Root!.Name.Namespace;
+        string? value = doc.Descendants(ns + "Field").Where(f => (string?)f.Attribute("Name") == "final_line")
+            .Select(f => (string?)f.Element(ns + "Value")).Single();
+
+        Assert.That(value, Is.EqualTo("=(((Trim(\"\") + \"    = \") + Fields!Kind.Value) + \" TOTAL\")"));
+    }
 }

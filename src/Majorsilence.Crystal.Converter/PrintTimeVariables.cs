@@ -280,7 +280,50 @@ internal static class PrintTimeVariables
                 result[Name(others[0])] = starts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             starts[v] = resets[0].Value!;
         }
+
+        // A string variable that nothing Crystal evaluates writes holds "" wherever it is read:
+        // the formulas that would fill it are placed nowhere and used by nothing that runs, as
+        // when a section's objects were deleted and its formulas left behind. A line that joins
+        // such a variable to a label and an amount Crystal prints with the variable empty and
+        // the rest as written; read as an earlier evaluation's value, the formula gave up and
+        // printed nothing.
+        placements ??= Placements(report);
+        var elsewhere = FormulaTextsOutsideFormulas(report);
+        bool NeverRuns(FormulaField f) => formulas.Contains(f) && elsewhere is not null
+            && EvaluatedIn(Name(f), report, formulas, placements, []) is { Count: 0 }
+            && !elsewhere.Any(t => t.Contains("@" + Name(f), StringComparison.OrdinalIgnoreCase));
+        foreach (var f in formulas)
+        {
+            if (Parse(f) is not Formula parsed) continue;
+            foreach (var (v, numeric) in parsed.Declared)
+            {
+                if (numeric || writers.TryGetValue(v, out var all) && !all.All(NeverRuns)) continue;
+                if (!result.TryGetValue(Name(f), out var starts))
+                    result[Name(f)] = starts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                starts.TryAdd(v, "\"\"");
+            }
+        }
         return result;
+    }
+
+    // The formula texts of a report's sections, objects, groups, running totals, subreport
+    // links and selection, which name the formulas they run; null where a chart or cross-tab
+    // names its fields in ways not read here.
+    private static List<string>? FormulaTextsOutsideFormulas(ReportDefinition report)
+    {
+        var objects = report.Sections.SelectMany(s => s.Objects).ToList();
+        if (objects.Any(o => o is ChartObject or CrossTabObject))
+            return null;
+        return report.Sections.SelectMany(s => new[] { s.SuppressFormula, s.NewPageBeforeFormula,
+                s.NewPageAfterFormula, s.NewPageAfterRecordsFormula, s.BackColorFormula })
+            .Concat(objects.SelectMany(o => new[] { o.SuppressFormula, o.Format?.DateOrderFormula,
+                o.Format?.CurrencySymbolFormula, o.Format?.CurrencySymbolTypeFormula, o.Format?.FontSizeFormula,
+                o.Format?.FontStyleFormula, o.Format?.BorderTopFormula, o.Format?.BorderBottomFormula }))
+            .Concat(objects.OfType<SubreportObject>().SelectMany(s => s.Links.Keys.Concat(s.Links.Values).Append(s.OnDemandCaptionFormula)))
+            .Concat(report.Groups.SelectMany(g => new[] { g.SortOrderFormula, g.FieldName }))
+            .Concat(report.Fields.OfType<RunningTotalField>().SelectMany(r => new[] { r.SummarizedFieldName, r.EvaluateCondition, r.ResetCondition }))
+            .Append(report.RecordSelectionFormula).Append(report.GroupSelectionFormula)
+            .OfType<string>().ToList();
     }
 
     /// <summary>
@@ -1213,20 +1256,9 @@ internal static class PrintTimeVariables
     private static HashSet<string> UsedSomewhere(ReportDefinition report)
     {
         var formulas = report.Fields.OfType<FormulaField>().ToList();
-        var objects = report.Sections.SelectMany(s => s.Objects).ToList();
-        if (objects.Any(o => o is ChartObject or CrossTabObject))
+        if (FormulaTextsOutsideFormulas(report) is not { } elsewhere)
             return formulas.Select(Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var placed = Placements(report);
-        var elsewhere = report.Sections.SelectMany(s => new[] { s.SuppressFormula, s.NewPageBeforeFormula,
-                s.NewPageAfterFormula, s.NewPageAfterRecordsFormula, s.BackColorFormula })
-            .Concat(objects.SelectMany(o => new[] { o.SuppressFormula, o.Format.DateOrderFormula,
-                o.Format.CurrencySymbolFormula, o.Format.CurrencySymbolTypeFormula, o.Format.FontSizeFormula,
-                o.Format.FontStyleFormula, o.Format.BorderTopFormula, o.Format.BorderBottomFormula }))
-            .Concat(objects.OfType<SubreportObject>().SelectMany(s => s.Links.Keys.Concat(s.Links.Values).Append(s.OnDemandCaptionFormula)))
-            .Concat(report.Groups.SelectMany(g => new[] { g.SortOrderFormula, g.FieldName }))
-            .Concat(report.Fields.OfType<RunningTotalField>().SelectMany(r => new[] { r.SummarizedFieldName, r.EvaluateCondition, r.ResetCondition }))
-            .Append(report.RecordSelectionFormula).Append(report.GroupSelectionFormula)
-            .OfType<string>().ToList();
         // A mention of "@Name" anywhere counts, even inside a longer name: wrongly taking a
         // formula as used only leaves the variable as it was.
         bool Mentions(string? text, string name) => text?.Contains("@" + name, StringComparison.OrdinalIgnoreCase) == true;
