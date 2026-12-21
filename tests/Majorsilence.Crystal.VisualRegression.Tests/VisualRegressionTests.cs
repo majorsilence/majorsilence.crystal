@@ -534,7 +534,7 @@ public class VisualRegressionTests
         ["benbrahim777__CustomerList/1"] = 99.7,
         ["benbrahim777__SalesByCustomer-Grouped/1"] = 99.7,
         ["benbrahim777__Top5USAsubCanada/1"] = 51.1,
-        ["benbrahim777__Canada-CrossTab/1"] = 60.8,
+        ["benbrahim777__Canada-CrossTab/1"] = 65.3,
         ["benbrahim777__Top5USA-piechart/1"] = 79.5,
         ["benbrahim777__Top5USAsubCanada/2"] = 97.2,
         ["benbrahim777__Country-Region-Sort/1"] = 99.5,

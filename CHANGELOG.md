@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A bar chart set for a printer prints its frame and group axis title where Crystal prints
+  them.** Crystal lays such a chart out again from its text rather than keeping the frame its
+  template saved for the screen: the frame starts just below the title, the group axis title
+  sits at the chart's foot and the frame ends above the group labels. The frame stood where the
+  template put it, up to 14 points low at the top and 3 points high at the bottom, so every grid
+  line was out of place.
+
 - **A box with rounded corners drawn from a subreport's header into its records ends where
   Crystal ends it.** Drawn whole to keep its corners, it was given the height it was designed
   with, which is not where it ends: a work order's contact list's frame closed 3 points below

@@ -77,6 +77,7 @@ internal static class ChartTemplateReader
     private const double PositionHalfRange = 16383.5;
     private const int ObjectSeriesFill = 0x0854;
     private const int HeightScale = 32767;
+    private const int TextTurned = 0x40;
 
     internal const int TitleText = 0x07DF;
     internal const int GroupLabelText = 0x07E2;
@@ -105,6 +106,9 @@ internal static class ChartTemplateReader
 
         /// <summary>The positions in the palette of the fills drawn with a pattern.</summary>
         public IReadOnlySet<int> PatternedFills { get; init; } = new HashSet<int>();
+
+        /// <summary>Whether the group labels are set turned rather than level.</summary>
+        public bool GroupLabelsTurned { get; init; }
     }
 
     /// <summary>
@@ -147,6 +151,7 @@ internal static class ChartTemplateReader
         chart.CategoryAxisTitleArea = Place(ObjectGroupTitleArea);
         chart.ValueAxisTitleArea = Place(ObjectDataTitleArea);
         chart.ColorsByGroup = t.ColoursAreGroups;
+        chart.CategoryLabelsTurned = t.GroupLabelsTurned;
         double heightPt = chart.Bounds.Height / 20.0;
         void Size(ChartFont font, int id)
         {
@@ -216,7 +221,7 @@ internal static class ChartTemplateReader
         var fills = new SortedDictionary<int, string>();
         (double Left, double Top, double Right, double Bottom)? plotFrame = null, legendArea = null;
         (int Tilt, int Rotation, int Depth)? pieView = null;
-        bool flagged = false, coloursAreGroups = false;
+        bool flagged = false, coloursAreGroups = false, groupLabelsTurned = false;
         var titleAreas = new Dictionary<int, (double, double, double, double)>();
         var patterned = new HashSet<int>();
         int off = 0x100;
@@ -231,6 +236,8 @@ internal static class ChartTemplateReader
             {
                 int obj = BinaryPrimitives.ReadUInt16LittleEndian(p[2..]);
                 heights.TryAdd(obj, BinaryPrimitives.ReadUInt16LittleEndian(p[8..]));
+                if (obj == GroupLabelText && len >= 26 && (p[24] & TextTurned) != 0)
+                    groupLabelsTurned = true;
             }
             else if (id == RecordFill && len == 16 && BinaryPrimitives.ReadUInt16LittleEndian(p[2..]) == ObjectSeriesFill)
             {
@@ -268,6 +275,6 @@ internal static class ChartTemplateReader
             }
             off += 4 + len;
         }
-        return new Template(heights, fills.Values.ToList(), PaletteDescribesFills: !flagged) { PlotFrame = plotFrame, LegendArea = legendArea, PieView = pieView, PatternedFills = patterned, ColoursAreGroups = coloursAreGroups, TitleAreas = titleAreas };
+        return new Template(heights, fills.Values.ToList(), PaletteDescribesFills: !flagged) { PlotFrame = plotFrame, LegendArea = legendArea, PieView = pieView, PatternedFills = patterned, ColoursAreGroups = coloursAreGroups, TitleAreas = titleAreas, GroupLabelsTurned = groupLabelsTurned };
     }
 }

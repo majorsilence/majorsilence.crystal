@@ -8100,7 +8100,7 @@ public sealed class RdlConverter
             // Crystal centres the group labels between the plot area's frame and the group axis
             // title; with the title placed, the engine gives them that room and centres them in it.
             WriteChartAxis(w, "CategoryAxis", chart.CategoryAxisTitle, chart.CategoryAxisTitleFont,
-                chart.CategoryLabelFont, chart.CategoryAxisGridLines, verticalTitle: false, chart.CategoryAxisTitleArea,
+                chart.CategoryLabelFont, chart.CategoryAxisGridLines, verticalTitle: false, GroupTitleAreaAsPrinted(chart),
                 labelVerticalAlign: "Middle");
             // Crystal sets the value axis's labels flush right against the axis, every one ending
             // where the widest does; the engine centres each in the room the widest takes. The
@@ -8115,9 +8115,10 @@ public sealed class RdlConverter
             w.WriteStartElement("Style", RdlNs);
             WriteThinBorder(w);
             w.WriteEndElement(); // Style
-            // Crystal draws the frame where the chart's template places it, whatever room the
-            // title, labels and legend take; the engine otherwise gives it all they leave.
-            if (chart.PlotFrame is { } f)
+            // Crystal draws the frame where the chart's template places it, or on a printer where
+            // it lays the chart out again, whatever room the title, labels and legend take; the
+            // engine otherwise gives it all they leave.
+            if (PlotFrameAsPrinted(chart) is { } f)
                 w.WriteElementString("Bounds", RdlNs, string.Create(System.Globalization.CultureInfo.InvariantCulture,
                     $"{f.Left * 100:0.##}% {f.Top * 100:0.##}% {f.Right * 100:0.##}% {f.Bottom * 100:0.##}%"));
             w.WriteEndElement(); // PlotArea
@@ -8241,6 +8242,72 @@ public sealed class RdlConverter
 
         return (levels, null, stacking);
     }
+
+    /// <summary>
+    /// The plot area's frame as Crystal prints a bar chart on a printer. A chart's template keeps
+    /// the frame as Crystal laid it out on the screen; set for a printer, Crystal lays the chart
+    /// out again from its text, and the frame's top and bottom no longer stand where the template
+    /// put them. In the runtime's renders of the four bar charts set for a printer whose frames
+    /// the corpora's references show (six drawn, from templates whose frames start 12% to 19% of
+    /// the way down):
+    /// <list type="bullet">
+    /// <item>the frame starts 6.1 points below the title's place, to within half a point, even
+    /// where the template's frame starts 14 points lower;</item>
+    /// <item>the group axis title is set at the foot of the chart, its text ending 3.04% of the
+    /// chart's height above the bottom, or, with the legend below the chart, 3.4 points above the
+    /// legend's place;</item>
+    /// <item>the group labels end 2.8 points above the title's text, and the frame 0.91% of the
+    /// chart's width above the labels' text (the room between the value labels and the frame
+    /// grows with the width too: 16 pixels at 300 dpi on a 360 point chart, 25 on a 618 point one).</item>
+    /// </list>
+    /// Turned group labels take more room, by how much is not known, so their frame keeps the
+    /// template's bottom. A chart for No Printer is printed as its template lays it out.
+    /// </summary>
+    private (double Left, double Top, double Right, double Bottom)? PlotFrameAsPrinted(ChartObject chart)
+    {
+        if (chart.PlotFrame is not { } f)
+            return null;
+        double heightPt = chart.Bounds.Height / 20.0, widthPt = chart.Bounds.Width / 20.0;
+        if (!_printerBound || chart.Kind != ChartKind.Column || heightPt <= 0 || widthPt <= 0)
+            return f;
+        if (chart.Title.Length > 0 && chart.TitleArea is { } title)
+            f.Top = title.Bottom + 6.1 / heightPt;
+        if (!chart.CategoryLabelsTurned && GroupTitleBottomAsPrinted(chart) is double titleBottom
+            && CellPoints(chart.CategoryAxisTitleFont) is double titleCell && CellPoints(chart.CategoryLabelFont) is double labelCell)
+            f.Bottom = (titleBottom - titleCell - 2.8 - labelCell - 0.0091 * widthPt) / heightPt;
+        return f.Top < f.Bottom ? f : chart.PlotFrame;
+    }
+
+    // Where the text of a bar chart's group axis title ends, in points from the chart's top, as
+    // Crystal prints the chart on a printer (see PlotFrameAsPrinted); null where it is printed
+    // where the template places it.
+    private double? GroupTitleBottomAsPrinted(ChartObject chart)
+    {
+        double heightPt = chart.Bounds.Height / 20.0;
+        if (!_printerBound || chart.Kind != ChartKind.Column || heightPt <= 0
+            || chart.CategoryAxisTitle.Length == 0 || chart.CategoryAxisTitleArea is null)
+            return null;
+        if (chart.ShowLegend && chart.LegendPosition == ChartLegendPosition.Bottom)
+            return chart.LegendArea is { } legend ? legend.Top * heightPt - 3.4 : null;
+        return (1 - 0.0304) * heightPt;
+    }
+
+    // The group axis title's place: the template's, or, on a printer, a place as tall as its
+    // text that ends where Crystal ends it; the engine centres the title on it.
+    private (double Left, double Top, double Right, double Bottom)? GroupTitleAreaAsPrinted(ChartObject chart)
+    {
+        double heightPt = chart.Bounds.Height / 20.0;
+        if (chart.CategoryAxisTitleArea is { } a && GroupTitleBottomAsPrinted(chart) is double bottom
+            && CellPoints(chart.CategoryAxisTitleFont) is double cell)
+            return (a.Left, (bottom - cell) / heightPt, a.Right, bottom / heightPt);
+        return chart.CategoryAxisTitleArea;
+    }
+
+    // A chart text's line, ascent and descent, in points: the font's em times its cell's share.
+    private static double? CellPoints(ChartFont font) =>
+        font.Name is string family && WinMetrics.TryGetValue(family, out var m) && font.SizePt is double size && size > 0
+            ? size * (m.WinAscent + m.WinDescent) / 2048.0
+            : null;
 
     // The thickness of a tilted pie's side, in points per template unit and point of the
     // chart's size (the square root of its width times its height). The runtime drew the

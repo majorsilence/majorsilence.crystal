@@ -97,6 +97,9 @@ public sealed class ChartObject : ReportObject
     public (double Left, double Top, double Right, double Bottom)? LegendArea { get; set; }
 
     /// <summary>Major gridlines across the category axis.</summary>
+    /// <summary>Whether the chart's template sets the group labels turned, as Crystal does where they do not fit level.</summary>
+    public bool CategoryLabelsTurned { get; set; }
+
     public bool CategoryAxisGridLines { get; init; }
 
     public ChartFont TitleFont { get; init; } = new();

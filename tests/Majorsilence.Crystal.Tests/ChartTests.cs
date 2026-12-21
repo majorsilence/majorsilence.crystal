@@ -355,7 +355,9 @@ public class ChartTests
         });
     }
 
-    // The cross-tab chart's template places its frame at -12777, 10097, 9090, -9386.
+    // The cross-tab chart's template places its frame at -12777, 10097, 9090, -9386. The chart
+    // is set for a printer, so its frame starts below its title; its group labels are turned,
+    // so the frame keeps the template's bottom.
     [Test]
     public void AChartsPlotFrame_IsRead_AndWrittenAsThePlotAreasBounds()
     {
@@ -370,7 +372,11 @@ public class ChartTests
         });
 
         var rdl = RdlChart(Convert(Corpus("benbrahim777__Canada-CrossTab.rpt")), "Graph1");
-        Assert.That(rdl.Element(Rdl + "PlotArea")!.Element(Rdl + "Bounds")?.Value, Is.EqualTo("11.01% 19.19% 77.74% 78.64%"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(chart.CategoryLabelsTurned, Is.True);
+            Assert.That(rdl.Element(Rdl + "PlotArea")!.Element(Rdl + "Bounds")?.Value, Is.EqualTo("11.01% 12.81% 77.74% 78.64%"));
+        });
     }
 
     // A template's record 0x17AE for object 0x0816 says how a pie's disc is seen: tilt,
@@ -674,6 +680,76 @@ public class ChartTests
         return RdlChart(XDocument.Parse(new RdlConverter().Convert(report)), chart.Name);
     }
 
+    // A 360 by 216 point bar chart with a title, Arial 7.5pt bold group axis title and 6.8pt
+    // group labels, whose template places its frame 13.5% to 86.14% of the way down.
+    private static ChartObject TitledBars(bool turned = false, ChartLegendPosition legend = ChartLegendPosition.Right) => new()
+    {
+        Name = "Bars", Bounds = new(0, 0, 7200, 4320), Kind = ChartKind.Column, CategoryFields = ["Region"], SeriesField = "Amount",
+        Title = "Amount by region", CategoryAxisTitle = "Region", ShowLegend = true, LegendPosition = legend,
+        TitleFont = new ChartFont { Name = "Arial", SizePt = 13.5, Bold = true },
+        CategoryAxisTitleFont = new ChartFont { Name = "Arial", SizePt = 7.5, Bold = true },
+        CategoryLabelFont = new ChartFont { Name = "Arial", SizePt = 6.8 },
+        PlotFrame = (0.06, 0.135, 0.8175, 0.8614), TitleArea = (0.3, 0.027, 0.7, 0.0999),
+        CategoryAxisTitleArea = (0.4, 0.9314, 0.47, 0.9731),
+        LegendArea = legend == ChartLegendPosition.Bottom ? (0.37, 0.9064, 0.72, 0.9883) : (0.87, 0.41, 0.9883, 0.58),
+        CategoryLabelsTurned = turned
+    };
+
+    // Set for a printer, Crystal lays a bar chart out again from its text: the frame starts 6.1pt
+    // below the title's place; the group axis title's text ends 3.04% of the chart's height above
+    // its foot, the labels 2.8pt above that, and the frame 0.91% of the chart's width above the
+    // labels. With No Printer the template's frame stands.
+    [TestCase("Some Printer", "6% 12.81% 81.75% 86.75%")]
+    [TestCase(null, "6% 13.5% 81.75% 86.14%")]
+    public void ABarChartsFrame_IsLaidOutAgainForAPrinter(string? printer, string bounds)
+    {
+        var chart = Converted(TitledBars(), printer);
+        Assert.That(chart.Element(Rdl + "PlotArea")?.Element(Rdl + "Bounds")?.Value, Is.EqualTo(bounds));
+    }
+
+    // The group axis title is set at the chart's foot on a printer, in a place as tall as its text.
+    [TestCase("Some Printer", "40% 93.08% 47% 96.96%")]
+    [TestCase(null, "40% 93.14% 47% 97.31%")]
+    public void ABarChartsGroupTitle_IsSetAtTheFootForAPrinter(string? printer, string bounds)
+    {
+        var chart = Converted(TitledBars(), printer);
+        Assert.That(chart.Element(Rdl + "CategoryAxis")?.Descendants(Rdl + "Title").Single().Element(Rdl + "Bounds")?.Value,
+            Is.EqualTo(bounds));
+    }
+
+    // With the legend below the chart, the group axis title ends 3.4pt above the legend's place;
+    // with turned group labels the frame keeps the template's bottom.
+    [Test]
+    public void ABarChartsFrame_FollowsALegendBelow_AndTurnedLabelsKeepTheTemplatesBottom()
+    {
+        var below = Converted(TitledBars(legend: ChartLegendPosition.Bottom), "Some Printer");
+        var turned = Converted(TitledBars(turned: true), "Some Printer");
+        Assert.Multiple(() =>
+        {
+            Assert.That(below.Element(Rdl + "PlotArea")?.Element(Rdl + "Bounds")?.Value, Is.EqualTo("6% 12.81% 81.75% 78.86%"));
+            Assert.That(turned.Element(Rdl + "PlotArea")?.Element(Rdl + "Bounds")?.Value, Is.EqualTo("6% 12.81% 81.75% 86.14%"));
+        });
+    }
+
+    // A group label text style (record 0x2339 for object 0x07E2) with 0x40 at payload byte 24
+    // is set turned: the three charts in the corpora's references whose style carries it print
+    // their group labels turned, and those without it level.
+    [TestCase(0x40, true)]
+    [TestCase(0x00, false)]
+    public void TurnedGroupLabels_AreRead(int flag, bool turned)
+    {
+        var data = new byte[0x100 + 4 + 48];
+        "TIFFGRAPH"u8.CopyTo(data);
+        var record = data.AsSpan(0x100);
+        BinaryPrimitives.WriteUInt16LittleEndian(record, 0x2339);
+        BinaryPrimitives.WriteUInt16LittleEndian(record[2..], 48);
+        BinaryPrimitives.WriteInt16LittleEndian(record[4..], -1);
+        BinaryPrimitives.WriteUInt16LittleEndian(record[6..], 0x07E2);
+        BinaryPrimitives.WriteUInt16LittleEndian(record[12..], 1031);
+        record[4 + 24] = (byte)flag;
+        Assert.That(ChartTemplateReader.Parse(data)!.GroupLabelsTurned, Is.EqualTo(turned));
+    }
+
     // The bars of a group share 88% of its width, each with a gap of 7.5% of its share, and
     // have no outline in the current template.
     [Test]
@@ -819,6 +895,8 @@ public class ChartTests
     }
 
     // The template's places for the titles: the cross-tab chart's is -15500, 15500, 15500, 13111.
+    // The chart is set for a printer, where Crystal sets the group axis title at its foot and
+    // starts the frame below the title.
     [Test]
     public void AChartsTitles_AreWrittenWithTheirPlaces()
     {
@@ -827,8 +905,8 @@ public class ChartTests
         {
             Assert.That(chart.Element(Rdl + "Title")!.Element(Rdl + "Bounds")?.Value, Is.EqualTo("2.7% 2.7% 97.3% 9.99%"));
             Assert.That(chart.Element(Rdl + "CategoryAxis")!.Descendants(Rdl + "Title").Single().Element(Rdl + "Bounds")?.Value,
-                Is.EqualTo("34.58% 89.77% 61.58% 92.89%"));
-            Assert.That(chart.Element(Rdl + "PlotArea")!.Element(Rdl + "Bounds")?.Value, Is.EqualTo("11.01% 19.19% 77.74% 78.64%"));
+                Is.EqualTo("34.58% 93.08% 61.58% 96.96%"));
+            Assert.That(chart.Element(Rdl + "PlotArea")!.Element(Rdl + "Bounds")?.Value, Is.EqualTo("11.01% 12.81% 77.74% 78.64%"));
         });
     }
 
