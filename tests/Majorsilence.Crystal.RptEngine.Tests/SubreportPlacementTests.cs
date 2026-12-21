@@ -151,6 +151,58 @@ public class SubreportPlacementTests
         }
     }
 
+    // Crystal draws a grown subreport's 1pt bottom border from 1pt to 2pt below what it prints,
+    // and ends its section 2pt below that: a receipt's cover drew the rule half a point lower
+    // than Crystal, centred 2pt below the subreport where Crystal's is centred 1.5pt below.
+    [Test]
+    public async Task AGrownSubreportsBottomBorder_IsDrawnWhereCrystalDrawsIt_AndItsSectionEndsBelowIt()
+    {
+        var child = Child();
+        child.Sections[1] = new Section { Type = SectionType.Details, HeightTwips = 240 };
+        child.Sections[0].Objects.Add(new FieldObject { Name = "ItemField", FieldName = "Item", Bounds = new(0, 300, 2880, 240) });
+        var parent = new ReportDefinition
+        {
+            ReportTitle = "Parent",
+            Fields = [new Majorsilence.Crystal.Model.Fields.DatabaseField { Name = "Name", ColumnName = "Name", DataType = "String" }],
+            Sections = [new Section { Type = SectionType.Details, HeightTwips = 460, Objects = [
+                new SubreportObject { Name = "Sub1", SubreportName = "Sub1", Bounds = new(0, 120, 4320, 300), Report = child,
+                    Format = new ObjectFormat { BorderBottom = 1, BorderWidthTwips = 20 } }] }]
+        };
+        var names = new DataTable();
+        names.Columns.Add("Name", typeof(string));
+        names.Rows.Add("First");
+        names.Rows.Add("Second");
+        var rows = new DataTable();
+        rows.Columns.Add("Item", typeof(string));
+        for (int i = 0; i < 12; i++)
+            rows.Rows.Add($"Item{i}");
+        var overrides = new RuntimeOverrides { Data = names };
+        overrides.SubreportData["Sub1"] = rows;
+
+        string dir = Path.Combine(Path.GetTempPath(), "subroom-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var report = await ReportEngine.LoadAsync(parent, overrides, dir, []);
+            using var pages = await report.BuildPages();
+            var items = pages.Cast<Page>().First().Cast<PageItem>().ToList();
+            var titles = items.OfType<PageText>().Where(t => t.Text == "CHILD-TITLE").OrderBy(t => t.Y).ToList();
+            var border = items.OfType<PageRectangle>().Where(r => r.SI.BStyleBottom == BorderStyleEnum.Solid).MinBy(r => r.Y)!;
+            // The subreport's header, its 30pt, and twelve records of 12pt.
+            float printed = titles[0].Y + 30f + 12f * 12;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(border.Y + border.H - printed, Is.EqualTo(1.5f).Within(0.05f), "the border's centre");
+                Assert.That(titles[1].Y - 6f - printed, Is.EqualTo(2f).Within(0.05f), "where the next record starts");
+            });
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     // Crystal prints a subreport's report header and footer when it has no rows, and its
     // details once, their fields blank. The engine drew nothing in its place until each
     // companion carried a dataset with one row that no data region reads (#38). The report
@@ -365,7 +417,8 @@ public class SubreportPlacementTests
     // Crystal holds 2pt under a subreport object that has a bottom border: once the subreport
     // outgrows its section, the section ends that far below it. A budget list's funding
     // subreport left the next project's heading 2pt lower for each project above it than ours
-    // printed it. The subreport ends with that room, as a last row of its table's footer.
+    // printed it. The subreport ends with the part of that room above the centre of its
+    // border, 1.5pt for a 1pt line, as a last row of its table's footer.
     [TestCase(1, true)]
     [TestCase(0, false)]
     public void RdlConverter_SubreportWithABottomBorder_EndsWithTheRoomCrystalHoldsUnderIt(int bottomBorder, bool room)
@@ -389,7 +442,7 @@ public class SubreportPlacementTests
         var ns = doc.Root!.Name.Namespace;
         var last = doc.Descendants(ns + "Table").Last().Element(ns + "Footer")?
             .Element(ns + "TableRows")!.Elements(ns + "TableRow").Last();
-        bool endsWithRoom = last is not null && last.Element(ns + "Height")!.Value == "2pt"
+        bool endsWithRoom = last is not null && last.Element(ns + "Height")!.Value == "1.5pt"
             && last.Element(ns + "Visibility") is null
             && last.Descendants(ns + "Value").Select(v => v.Value).SequenceEqual([""]);
 

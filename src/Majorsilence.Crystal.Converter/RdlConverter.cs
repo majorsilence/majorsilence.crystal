@@ -201,7 +201,8 @@ public sealed class RdlConverter
     /// there: a section ends that far below such a subreport once it has outgrown the section,
     /// and Crystal accepts no section shorter than the object's bottom and that. A budget
     /// list's funding subreport, grown to 87pt, left the next heading 2pt lower for each
-    /// project on the page than ours printed it. For subreport companions.
+    /// project on the page than ours printed it. For subreport companions: the part of that room
+    /// above the border's centre (SubreportTrailingRoomTwips).
     /// </summary>
     public int TrailingRoomTwips { get; init; }
 
@@ -4588,12 +4589,35 @@ public sealed class RdlConverter
     /// its one, the outer beyond it. RDL's Double is as wide as the two and the gap between
     /// them, so the edge it is centred on is a line's width further out.
     /// </summary>
+    private static int EdgeOutset(ObjectFormat fmt, byte code)
+    {
+        int line = fmt.BorderWidthTwips > 0 ? fmt.BorderWidthTwips : 20;
+        return code == 0 ? 0 : Math.Max(0, BorderOutsetTwips - line / 2) + (code == DoubleLine ? line : 0);
+    }
+
+    /// <summary>
+    /// The room Crystal holds under a subreport object that has a bottom border, in twips: its
+    /// section ends that far below what the subreport prints, once the subreport has outgrown
+    /// the section (see TrailingRoomTwips).
+    /// </summary>
+    private const int SubreportRoomBelowTwips = 40;
+
+    /// <summary>
+    /// The room a subreport's companion ends with, below everything it prints, in twips, for
+    /// the subreport object's format: the part of the room Crystal holds under it
+    /// (SubreportRoomBelowTwips) that lies above the centre of its bottom border, where the
+    /// engine draws the frame's bottom edge (BorderFrame); the rest is held below the frame
+    /// (WriteSubreportRoomBelowFrame). The frame grows to the companion's bottom, so a grown
+    /// subreport's border is drawn where Crystal draws it: a 1pt line spanning 1pt to 2pt below
+    /// its last section, not 1.5pt to 2.5pt.
+    /// </summary>
+    public static int SubreportTrailingRoomTwips(ObjectFormat? fmt) =>
+        fmt is { BorderBottom: not 0 } ? Math.Min(SubreportRoomBelowTwips, EdgeOutset(fmt, fmt.BorderBottom)) : 0;
+
     private static (ObjectBounds Frame, CellInset Padding) BorderFrame(ObjectFormat? fmt, ObjectBounds b)
     {
         if (fmt is null) return (b, default);
-        int line = fmt.BorderWidthTwips > 0 ? fmt.BorderWidthTwips : 20;
-        int Outset(byte code) => code == 0 ? 0
-            : Math.Max(0, BorderOutsetTwips - line / 2) + (code == DoubleLine ? line : 0);
+        int Outset(byte code) => EdgeOutset(fmt, code);
         int left = Math.Min(Outset(fmt.BorderLeft), Math.Max(0, b.Left));
         int top = Math.Min(Outset(fmt.BorderTop), Math.Max(0, b.Top));
         int right = Outset(fmt.BorderRight);
@@ -5818,6 +5842,8 @@ public sealed class RdlConverter
                     w.WriteEndElement(); // Subreport
                     w.WriteEndElement(); // ReportItems
                     w.WriteEndElement(); // Rectangle
+                    if (subHeld)
+                        WriteSubreportRoomBelowFrame(w, sub.Format, subFrame);
                     WriteGrowthHolderEnd(w, subHeld);
                     break;
                 }
@@ -5960,6 +5986,23 @@ public sealed class RdlConverter
         WriteItemVisibility(w, hidden);
         w.WriteStartElement("ReportItems", RdlNs);
         return true;
+    }
+
+    // The rest of the room Crystal holds under a subreport with a bottom border, below the
+    // centre of the border its frame draws (SubreportTrailingRoomTwips): an empty box under the
+    // frame, in the Rectangle that holds it, which the engine moves down as the frame grows. Its
+    // section so ends as far below the subreport as Crystal's, 2pt, while the border is drawn
+    // where Crystal draws it.
+    private void WriteSubreportRoomBelowFrame(XmlWriter w, ObjectFormat? fmt, ObjectBounds frame)
+    {
+        int below = SubreportRoomBelowTwips - SubreportTrailingRoomTwips(fmt);
+        if (fmt is not { BorderBottom: not 0 } || below <= 0)
+            return;
+        w.WriteStartElement("Textbox", RdlNs);
+        w.WriteAttributeString("Name", $"Textbox_{++_textboxCounter}_RoomBelow");
+        WriteObjectPosition(w, new ObjectBounds(0, frame.Height, frame.Width, below));
+        w.WriteElementString("Value", RdlNs, "");
+        w.WriteEndElement();
     }
 
     private static void WriteGrowthHolderEnd(XmlWriter w, bool held)

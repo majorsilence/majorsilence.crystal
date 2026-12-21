@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A grown subreport's bottom border is drawn where Crystal draws it.** Crystal draws a 1pt
+  border from 1pt to 2pt below what the subreport prints, and ends the section 2pt below it.
+  The border printed half a point lower, centred where the section ends, which on a nearly
+  empty cover page was most of what differed from Crystal's. The section still ends where
+  Crystal's does.
+
 - **A text object set to Suppress If Duplicated in the details prints on the first record
   only.** Crystal keeps the flag for a text object in the object's own header record, not in
   the format record a field keeps it in, so it was not read, and a heading set beside the first
