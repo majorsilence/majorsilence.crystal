@@ -13,9 +13,8 @@ Reporting, and can render a report with data you push to PDF, CSV, Excel or RTF.
 
 ## Status
 
-The current release is **v0.7.0**, on Majorsilence.Reporting 27.0.0-alpha.18. `main` has
-moved on to 27.0.0-alpha.20; what has changed since the release is under Unreleased in
-[CHANGELOG.md](CHANGELOG.md), with every earlier release.
+The current release is **v0.8.0**, on Majorsilence.Reporting 27.0.0-alpha.21. Releases
+and what changed in each are in [CHANGELOG.md](CHANGELOG.md).
 
 Fidelity is measured, not judged by eye: a report is rendered by Crystal and by this
 library from the same data, and the score is the share of inked pixels on page 1 that line
@@ -24,11 +23,11 @@ up between the two ("ink agreement", 0 to 100).
 - **The public visual suite** (`tests/Majorsilence.Crystal.VisualRegression.Tests`) checks
   14 pages of public reports against real Crystal renders, and is run on every change. Ten
   score 96 or more (CustomerList and SalesByCustomer-Grouped 99.7, Country-Region-Sort 99.5,
-  SampleReport 99.4). The lowest are a pie chart (79.5), a cross-tab (60.8) and the first
-  page of a top-5 report with a subreport (51.1); charts and cross-tabs are under Known
+  SampleReport 99.5). The lowest are a pie chart (79.6), a cross-tab (60.5) and the first
+  page of a top-5 report with a subreport (51.3); charts and cross-tabs are under Known
   Limitations.
 - **A private corpus of about 2,300 real-world reports**, each rendered by Crystal from
-  made-up rows: of 2,054 that both render, the mean is 96.9 and 1,756 score 95 or more;
+  made-up rows: of 2,054 that both render, the mean is 97.0 and 1,775 score 95 or more;
   one scores under 70, a chart. [BACKLOG.md](BACKLOG.md) records what each change measured.
 
 [ROADMAP.md](ROADMAP.md) has what comes next; open work is in the

@@ -3,7 +3,12 @@
 Release notes, newest first. [BACKLOG.md](BACKLOG.md) has the measurements behind each
 line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
-## Unreleased
+## v0.8.0
+
+**Changed**
+
+- **Majorsilence.Reporting 27.0.0-alpha.21**, which the fixes below that name an engine
+  release need.
 
 **Fixed**
 
