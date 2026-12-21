@@ -9725,12 +9725,28 @@ public sealed class RdlConverter
             foreach (var shape in start.Objects.OfType<ShapeObject>())
             {
                 if (shape.EndSection is not { } end || !headers.Contains(end) || endsIn?.Invoke(end) == false
-                    || shape is LineObject && shape.Bounds.Width > 0
-                    || throughDetails && shape is BoxObject { CornerEllipseWidthTwips: > 0 })
+                    || shape is LineObject && shape.Bounds.Width > 0)
                     continue;
                 int from = headers.IndexOf(start), to = headers.IndexOf(end);
                 if (to <= from)
                     continue;
+                // A box with rounded corners, from a report or page header down into the records
+                // below, is drawn whole, its corners kept, as tall as the sections it crosses
+                // make it for one record: its top's distance down them to where it ends. Its
+                // stored height is the one it was designed with: a work order's contact list's
+                // frame was 865 twips there, where Crystal closes it 801 twips down, at the
+                // bottom of the list's one record, and ours ran 3pt past the subreport's end.
+                if (throughDetails && shape is BoxObject { CornerEllipseWidthTwips: > 0 })
+                {
+                    int height = EndBottomTwipsBelow(headers, from, to, shape);
+                    if (height > 0)
+                    {
+                        if (!pieces.TryGetValue(start, out var whole))
+                            pieces[start] = whole = [];
+                        whole.Add((shape, shape.Bounds with { Height = height }, false, false));
+                    }
+                    continue;
+                }
                 // A rule that ends in the details runs through every record to the last one's.
                 bool runsOn = throughDetails && shape is LineObject && end.Type == SectionType.Details;
                 var drawn = new List<(Section Section, ObjectBounds Bounds)>();
@@ -9757,6 +9773,17 @@ public sealed class RdlConverter
                     list.Add((shape, drawn[p].Bounds, p > 0, openBottom));
                 }
             }
+    }
+
+    // How far down a shape reaches from its top, through the sections from its own
+    // (headers[from]) to the one it ends in (headers[to]), each printed once.
+    private static int EndBottomTwipsBelow(List<Section> headers, int from, int to, ShapeObject shape)
+    {
+        int height = shape.EndBottomTwips - shape.Bounds.Top;
+        for (int i = from; i < to; i++)
+            if (!AlwaysSuppressed(headers[i]) && !headers[i].Underlay)
+                height += headers[i].HeightTwips;
+        return height;
     }
 
     // See ShadowedColumns; empty outside a conversion.

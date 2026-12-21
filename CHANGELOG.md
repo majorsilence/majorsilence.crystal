@@ -3,6 +3,16 @@
 Release notes, newest first. [BACKLOG.md](BACKLOG.md) has the measurements behind each
 line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
+## Unreleased
+
+**Fixed**
+
+- **A box with rounded corners drawn from a subreport's header into its records ends where
+  Crystal ends it.** Drawn whole to keep its corners, it was given the height it was designed
+  with, which is not where it ends: a work order's contact list's frame closed 3 points below
+  Crystal's, past the end of the subreport, and moved the rest of the page down. It is now as
+  tall as the sections it crosses make it, down to where it ends in the first record.
+
 ## v0.8.0
 
 **Changed**

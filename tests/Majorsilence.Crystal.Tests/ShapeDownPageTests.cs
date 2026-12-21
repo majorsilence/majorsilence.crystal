@@ -162,6 +162,25 @@ public class ShapeDownPageTests
         Assert.That(details.Descendants(Rdl + "Rectangle").SelectMany(r => r.Descendants(Rdl + "BorderStyle")), Is.Empty);
     }
 
+    // Drawn whole, it is as tall as the sections it crosses make it for one record, not the
+    // height it was designed with: 280 twips of the header under its top and 200 of the record.
+    [Test]
+    public void ARoundedBoxIntoTheRecords_EndsWhereItEndsInTheFirstRecord()
+    {
+        Section header = Band(SectionType.ReportHeader, 480), records = Records();
+        Down(new BoxObject { Name = "Frame", Bounds = new(720, 200, 7200, 900), CornerEllipseWidthTwips = 200, CornerEllipseHeightTwips = 200,
+            Format = new ObjectFormat { BorderTop = 1, BorderWidthTwips = 20 } }, header, records, 200);
+
+        var frame = Named(Converted(Form(header, records)), "Frame").Single();
+
+        Assert.Multiple(() =>
+        {
+            // Inside its 1pt line: 480 twips less half the line above and below.
+            Assert.That(frame.Element(Rdl + "Height")!.Value, Is.EqualTo("23pt"));
+            Assert.That(frame.Element(Rdl + "Style")!.Element(Rdl + "CornerRadius")?.Value, Is.EqualTo("5pt"));
+        });
+    }
+
     // An empty report footer that closes a subreport's box is a row of its own: its height is
     // not added again as room under the subreport's table.
     [Test]
