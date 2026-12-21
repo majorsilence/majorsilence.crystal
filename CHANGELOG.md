@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A picture prints beneath what is listed after it in its section, as in Crystal.** Crystal
+  draws a section's objects in the order they are listed, so a watermark placed first lies under
+  a letterhead and a logo it crosses. It printed over them, and its white ground hid the
+  letterhead's last lines and most of the logo.
+
 - **Lines in Arial Black, Cambria, Impact and Gabriola in a report set for no printer are as far
   apart as Crystal sets them.** Crystal sets a text object's lines at the font's own height on
   the screen, and only some families' heights were held, so these kept the engine's: a title in

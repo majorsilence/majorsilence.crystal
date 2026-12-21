@@ -5588,6 +5588,8 @@ public sealed class RdlConverter
             }
         }
 
+        var picturesBeneath = PicturesBeneath(section);
+
         foreach (var obj in section.Objects.SelectMany(LinesByFont))
         {
             if (obj is ShapeObject inPieces && _shapesInPieces.Contains(inPieces))
@@ -5865,7 +5867,8 @@ public sealed class RdlConverter
                         break;
                     w.WriteStartElement("Image", RdlNs);
                     w.WriteAttributeString("Name", SanitizeName(image.Name.Length > 0 ? image.Name : $"image_{++_textboxCounter}"));
-                    WriteObjectPosition(w, image.Bounds, leftOffsetTwips, topOffsetTwips);
+                    WriteObjectPosition(w, image.Bounds, leftOffsetTwips, topOffsetTwips,
+                        picturesBeneath.Contains(image) ? PictureBeneathZIndex : null);
                     WriteItemVisibility(w, itemHidden);
                     WriteImageSourceElements(w, image);
                     w.WriteEndElement();
@@ -5878,6 +5881,46 @@ public sealed class RdlConverter
             w.WriteEndElement(); // ReportItems
             w.WriteEndElement(); // Rectangle
         }
+    }
+
+    // Crystal draws a section's objects in the order they are listed in it, boxes first (see
+    // BoxZIndex), so an object listed after a picture prints over it. The engine draws them by
+    // their top and then their left: a watermark listed first but placed lower than a letterhead
+    // band and a logo it crosses was drawn over them, and its white ground hid the band's last
+    // lines and the logo. A picture listed before an object it overlaps that the engine would
+    // draw first is written at a ZIndex below that object and above the boxes. Not where a
+    // section has a background colour, which the engine draws as an item at the ordinary
+    // ZIndex and would then cover the picture, nor in a section drawn beneath the others.
+    private const string PictureBeneathZIndex = "-1";
+
+    private HashSet<ReportObject> PicturesBeneath(Section section)
+    {
+        var beneath = new HashSet<ReportObject>();
+        if (!_boxesBeneath || _writingBeneath)
+            return beneath;
+        var objects = section.Objects;
+        for (int i = 0; i < objects.Count; i++)
+        {
+            if (objects[i] is not ImageObject picture || picture.SuppressOverride == true)
+                continue;
+            var p = picture.Bounds;
+            for (int j = i + 1; j < objects.Count; j++)
+            {
+                var o = objects[j];
+                if (o is ShapeObject || o.SuppressOverride == true)
+                    continue;
+                var b = o.Bounds;
+                bool overlaps = b.Left < p.Left + p.Width && p.Left < b.Left + b.Width
+                    && b.Top < p.Top + p.Height && p.Top < b.Top + b.Height;
+                bool drawnFirst = b.Top < p.Top || (b.Top == p.Top && b.Left < p.Left);
+                if (overlaps && drawnFirst)
+                {
+                    beneath.Add(picture);
+                    break;
+                }
+            }
+        }
+        return beneath;
     }
 
     // Starts the Rectangle that draws a piece of a box or upright line and holds the rest of
