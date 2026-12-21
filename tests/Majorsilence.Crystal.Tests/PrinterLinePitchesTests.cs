@@ -133,6 +133,40 @@ public class PrinterLinePitchesTests
         Assert.That(wrong, Is.Empty, $"{wrong.Count} sizes differ, among them {string.Join("; ", wrong.Take(5))}");
     }
 
+    // A report set for no printer is laid out on the screen, at 96 dpi, where every pitch
+    // measured through the runtime is GDI's for the font asked for by its point size as the em
+    // (GdiLinePitches). A family that table does not list takes this table's at 96 dpi, which
+    // must then be GDI's at every size a report uses. Arial Black 18 is 33 pixels.
+    [Test]
+    public void ScreenPitch_OfArialBlack_IsItsMetricsAtTheScreensResolution()
+    {
+        Assert.That(GdiLinePitches.PitchPoints("Arial Black", 18, false, false), Is.EqualTo(24.75).Within(1e-9));
+    }
+
+    private static IEnumerable<TestCaseData> ScreenCases() =>
+        from family in GdiLinePitches.ScreenFromMetrics
+        from style in new[] { (false, false), (true, false), (false, true), (true, true) }
+        select new TestCaseData(family, style.Item1, style.Item2)
+            .SetName($"Screen {family}{(style.Item1 ? " Bold" : "")}{(style.Item2 ? " Italic" : "")}");
+
+    [TestCaseSource(nameof(ScreenCases))]
+    public void ScreenPitch_IsGdisOwn(string family, bool bold, bool italic)
+    {
+        Assume.That(OperatingSystem.IsWindows(), Is.True, "GDI is Windows-only");
+        Assume.That(Gdi.FaceFor(family), Is.EqualTo(family).IgnoreCase, $"{family} is not installed");
+
+        var wrong = new List<string>();
+        for (int twips = 100; twips <= 720; twips += 10)
+        {
+            int ppem = (int)Math.Round(twips / 20.0 * 96 / 72, MidpointRounding.AwayFromZero);
+            var (ascent, descent, leading) = Gdi.Metrics(family, ppem, bold, italic);
+            double ours = GdiLinePitches.PitchPoints(family, twips / 20.0, bold, italic)!.Value * 96 / 72;
+            if (Math.Abs(ours - (ascent + descent + leading)) > 1e-6) wrong.Add($"{twips / 20.0}pt: {ours} against {ascent + descent + leading}");
+        }
+
+        Assert.That(wrong, Is.Empty, $"{wrong.Count} sizes differ, among them {string.Join("; ", wrong.Take(5))}");
+    }
+
     private static int Twips(int pixels, int dpi = PrinterLinePitches.Dpi) =>
         (int)Math.Round(pixels * 1440.0 / dpi, MidpointRounding.AwayFromZero);
 

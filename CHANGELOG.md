@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Lines in Arial Black, Cambria, Impact and Gabriola in a report set for no printer are as far
+  apart as Crystal sets them.** Crystal sets a text object's lines at the font's own height on
+  the screen, and only some families' heights were held, so these kept the engine's: a title in
+  Arial Black 18 over a certificate's lines in 10pt printed 10 points high and stood on the line
+  under it, and form letters in Gabriola ran their lines closer than Crystal's.
+
 - **A blank section set to Suppress Blank Section takes no room, whatever its suppress
   formula says.** Crystal never prints a section so set whose every object is suppressed
   outright; a formula can only hide it more. Sections with a suppress formula were left to the

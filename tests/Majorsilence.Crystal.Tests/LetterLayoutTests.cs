@@ -867,6 +867,43 @@ public class LetterLayoutTests
         });
     }
 
+    // A title in Arial Black over lines in Arial, for the screen. Crystal sets the title's line at
+    // Arial Black's own pitch there, 33 pixels at 18pt, and its baseline at Arial Black's ascent;
+    // with no pitch held for the family the converter set the box by the Arial lines' drop
+    // against Arial Black's ascent, and the title and every line under it printed 10pt and more
+    // too high.
+    [Test]
+    public void AnArialBlackTitleOverArialLines_StandsWhereCrystalSetsIt()
+    {
+        XElement Box(string text, TextRun[] runs, string family = "Arial", double size = 10) => Textbox(Converted(new ReportDefinition
+        {
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 4000, Objects = [new TextObject
+            {
+                Name = "Heading", Text = text, Bounds = new(0, 0, 9000, 1500),
+                Format = new ObjectFormat { FontName = family, FontSize = size, IsTextObject = true, CanGrow = true,
+                    HAlign = HorizontalAlignment.Center, MainRun = runs.MaxBy(r => r.Text.Length) },
+                Runs = [.. runs],
+            }] }],
+        }), "Heading");
+        const string under = "\nIssued by the clerk of the district\n\n\nUnder the assessment act";
+        var heading = Box("Certificate" + under,
+            [new("Certificate", "Arial Black", 18, false, false, false), new(under, "Arial", 10, false, false, false)]);
+        var title = Box("Certificate", [new("Certificate", "Arial Black", 18, false, false, false)], "Arial Black", 18)
+            .Element(Rdl + "Style")!;
+        var line = Box("Issued by the clerk of the district", [new("Issued by the clerk of the district", "Arial", 10, false, false, false)])
+            .Element(Rdl + "Style")!;
+        double titleDrop = Points(title, "PaddingTop"), lineDrop = Points(line, "PaddingTop");
+        var titleLine = System.Text.RegularExpressions.Regex.Match(heading.Element(Rdl + "Value")!.Value, "line-height:([0-9.]+)pt");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Points(heading.Element(Rdl + "Style")!, "PaddingTop"), Is.EqualTo(titleDrop).Within(0.06), "the title's own drop");
+            Assert.That(titleLine.Success, Is.True, "the title's line has its own height");
+            Assert.That(double.Parse(titleLine.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture),
+                Is.EqualTo(24.75 + lineDrop - titleDrop).Within(0.06), "Arial Black's 33 pixels, less the drop the next line makes up");
+        });
+    }
+
     // A box that may not grow is padded at the bottom to fit Crystal's count of lines. Counted at
     // a 14pt title's pitch, a box with room for the title and nine lines in 10pt lost the last.
     [Test]

@@ -18,14 +18,23 @@ namespace Majorsilence.Crystal.Converter;
 /// at each size and reading its line tops off the page: Arial from 5 to 24 points in half
 /// points, with the 5.95 and 7.95 the production reports use and 26, 28 and 36; the other
 /// families from 6 to 18 points, in Regular and Bold. A size between two measured ones takes
-/// the nearer's pitch scaled to it. A family that is not listed has none, and keeps the
-/// engine's own.
+/// the nearer's pitch scaled to it.
+///
+/// Every upright and bold pitch measured is GDI's ascent, descent and external leading for
+/// the font asked for by its point size as the em, at 96 dpi: what PrinterLinePitches gives
+/// at that resolution. So a family not listed whose GDI metrics PrinterLinePitches holds to
+/// the pixel at screen sizes (ScreenFromMetrics) takes its pitch from there: Arial Black 18
+/// is 33 pixels, 24.75pt. Without it a title in Arial Black 18 over 10pt lines was set by the
+/// lines' font and printed 10pt high, and the lines under it 14pt high. Any other family has
+/// none, and keeps the engine's own.
 /// </summary>
 internal static class GdiLinePitches
 {
     /// <summary>The line pitch in points, or null for a family the table does not hold.</summary>
     internal static double? PitchPoints(string? family, double crystalPoints, bool bold, bool italic)
     {
+        if (family is not null && !Rows.ContainsKey(family) && ScreenFromMetrics.Contains(family))
+            return PrinterLinePitches.PitchPoints(family, crystalPoints, bold, italic, ScreenDpi);
         if (family is null || !Rows.TryGetValue(family, out var styles))
             return null;
         var row = styles[(bold ? 1 : 0) + (italic ? 2 : 0)];
@@ -34,6 +43,15 @@ internal static class GdiLinePitches
         double px = cell == twips ? pixels : Math.Round(pixels * (double)twips / cell);
         return px * 72 / 96;
     }
+
+    private const int ScreenDpi = 96;
+
+    // The families whose screen pitch is PrinterLinePitches' at 96 dpi, checked against GDI at
+    // every half point from 5 to 36 points. Malgun Gothic's hinted small sizes are not held there.
+    internal static readonly HashSet<string> ScreenFromMetrics = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Arial Black", "Cambria", "Impact", "Gabriola",
+    };
 
     // Regular, Bold, Italic, Bold Italic.
     private static readonly Dictionary<string, (int CellTwips, int Pixels)[][]> Rows = new(StringComparer.OrdinalIgnoreCase)
