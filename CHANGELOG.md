@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A formula in Basic syntax that gives its value and then gives it again under a condition
+  prints the last value given, as Crystal does.** `formula = ""` followed by an `If` that assigns
+  "EXPENSES" or "INCOME" was read as one expression, its second assignment as a comparison, and
+  a budget's headings printed "False". One that added to its own value (`formula = formula + "..."`)
+  printed nothing.
+
 - **A section with Keep Together off prints what fits at the foot of the page.** Crystal cuts such
   a section at one height, above any object the foot of the page would go through, and carries
   only what is below the cut to the next page. The section was one row and moved whole: an

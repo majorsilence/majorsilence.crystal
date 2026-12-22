@@ -17,7 +17,8 @@ namespace Majorsilence.Crystal.Converter.Formula;
 /// The statements map one for one: a declaration to a Crystal declaration (Dim is Local),
 /// <c>x = value</c> at the start of a statement to <c>x := value</c>, an If block (with
 /// ElseIf and Else) to nested <c>if ... then ( ... ) else ( ... )</c>, and
-/// <c>formula = value</c> to an assignment to a result variable read at the end. Expressions
+/// <c>formula = value</c> to an assignment to a result variable read at the end, which
+/// <c>formula</c> read in a value or a condition is too. Expressions
 /// pass through: Basic's operators and functions are ones the Crystal-syntax transpiler
 /// already reads. Anything else (Select Case, loops, Exit, several declarations on a line,
 /// a variable with no type) gives up, and the formula keeps the treatment it had.
@@ -115,7 +116,7 @@ internal static class BasicStatements
         if (a.Success)
         {
             string name = a.Groups[1].Value;
-            string value = a.Groups[2].Value.Trim();
+            string value = ReadingResult(a.Groups[2].Value.Trim());
             if (name.Equals("formula", StringComparison.OrdinalIgnoreCase)) return $"{Result} := ({value});\n";
             if (declared.Contains(name)) return $"{name} := ({value});\n";
         }
@@ -127,7 +128,7 @@ internal static class BasicStatements
     {
         int then = TopLevelWord(line, "Then");
         if (then < 0) throw new GiveUp();
-        string condition = line[2..then].Trim();
+        string condition = ReadingResult(line[2..then].Trim());
         string rest = line[(then + 4)..].Trim();
         if (condition.Length == 0) throw new GiveUp();
 
@@ -171,6 +172,15 @@ internal static class BasicStatements
         pos++;   // End If
         return $"if ({condition}) then (\n{thenBlock}) else (\n{elseBlock});\n";
     }
+
+    // An expression with the formula's own value so far, which Basic reads as "formula"
+    // ("formula = formula + " - Income""), read from the result variable; quoted text and
+    // field names are left as they are.
+    private static string ReadingResult(string expression) =>
+        FormulaWord.Replace(expression, m => m.Groups[1].Success ? Result : m.Value);
+
+    private static readonly Regex FormulaWord = new(
+        @"""[^""]*""|\{[^}]*\}|\b(formula)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     // Where a keyword stands as a word outside strings and brackets, or -1.
     private static int TopLevelWord(string s, string word)

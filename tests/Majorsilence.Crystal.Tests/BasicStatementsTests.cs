@@ -150,6 +150,74 @@ public class BasicStatementsTests
         });
     }
 
+    // The value given first and then again under a condition, with no variable declared: the
+    // last assignment reached is the formula's value. The second read as a comparison, and the
+    // field printed "False".
+    [TestCase("""
+        formula = ""
+
+        if GroupName ({T.Kind}) = "E" then
+            formula = "OUTGOING"
+        else
+            formula = "INCOMING"
+        end if
+        """, "=IIf((RTrim(Fields!Kind.Value) = \"E\"), \"OUTGOING\", \"INCOMING\")")]
+    [TestCase("""
+        formula = ""
+        if {?Span} = "F" then
+            formula = "Whole Year"
+        elseif {?Span} = "Y" then
+            formula = "To Date"
+        end if
+        """, "=IIf((RTrim(Parameters!Span.Value) = \"F\"), \"Whole Year\", IIf((RTrim(Parameters!Span.Value) = \"Y\"), \"To Date\", \"\"))")]
+    public void AValueAssignedAgainUnderACondition_IsTheLastAssigned(string formula, string expected)
+    {
+        Assert.That(Rdl(formula), Is.EqualTo(expected));
+    }
+
+    // "formula" read in a value is the value so far, and an If after another If counts too.
+    [Test]
+    public void AValueAddedToInSteps_KeepsWhatItHad()
+    {
+        string rdl = Rdl("""
+            formula = "Balances"
+            if len({?Kinds}) <= 5 then
+                if "A" in {?Kinds} then
+                    formula = formula + " - formula A"
+                end if
+                if "I" in {?Kinds} then
+                    formula = formula + " - Income"
+                end if
+            end if
+            """);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rdl, Does.StartWith("=IIf((Len(Parameters!Kinds.Value) <= 5), ((\"Balances\" + "));
+            Assert.That(rdl, Does.Contain("\" - formula A\"").And.Contain("\" - Income\"").And.EndsWith("\"Balances\")"));
+            Assert.That(rdl, Does.Not.Contain("crystalFormulaResult"));
+        });
+    }
+
+    // Two Ifs one after the other: the second is not dropped.
+    [Test]
+    public void AnIfAfterAnother_IsFollowed()
+    {
+        string rdl = Rdl("""
+            if {T.A} = "1" then
+                formula = "one"
+            else
+                formula = "other"
+            end if
+            if {T.B} = "2" then
+                formula = "two"
+            end if
+            """);
+
+        Assert.That(rdl, Is.EqualTo(
+            "=IIf((RTrim(Fields!B.Value) = \"2\"), \"two\", IIf((RTrim(Fields!A.Value) = \"1\"), \"one\", \"other\"))"));
+    }
+
     [TestCase("""
         Shared total as number
         total = total + {T.Qty}

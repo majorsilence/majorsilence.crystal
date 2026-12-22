@@ -49,9 +49,10 @@ public static class FormulaTranspiler
             : NumericToText(formula.FormulaText, numericColumn, dateOnly ?? (_ => false));
         bool basic = formula.Syntax == FormulaSyntax.Basic || LooksLikeBasicSyntax(source);
         string text = basic ? NormalizeBasic(source) : source;
-        // A Basic-syntax formula declaring variables, restated in Crystal syntax so that the
-        // statement reduction below can take it (see BasicStatements).
-        if (basic && BasicVariableDeclaration.IsMatch(source)
+        // A Basic-syntax formula declaring variables, or giving its value in several steps,
+        // restated in Crystal syntax so that the statement reduction below can take it (see
+        // BasicStatements).
+        if (basic && (BasicVariableDeclaration.IsMatch(source) || AssignsInSteps(source))
             && BasicStatements.ToCrystal(source, formula.ResultType) is string asCrystal)
         {
             basic = false;
@@ -247,13 +248,26 @@ public static class FormulaTranspiler
     }
 
     /// <summary>
+    /// Whether a Basic-syntax body assigns its value more than once, other than as the one
+    /// If ... End If TranspileBasicIfChain takes: <c>formula = ""</c> and then an If that
+    /// assigns again, or an If followed by another. Each assignment replaces the value before
+    /// it, and the last one reached is what the formula prints. Read as an expression, the
+    /// second "=" was a comparison, and the field printed False.
+    /// </summary>
+    private static bool AssignsInSteps(string formula)
+    {
+        string code = StripBasicComments(Regex.Replace(formula, @"//[^\r\n]*", ""));
+        return Regex.Matches(code, @"(?i)\bformula\s*=").Count > 1 && TranspileBasicIfChain(code) is null;
+    }
+
+    /// <summary>
     /// Rewrites Basic syntax's
     /// <c>If c1 Then formula = v1 ElseIf c2 Then formula = v2 Else formula = v3 End If</c>
     /// into <c>IIf(c1, v1, IIf(c2, v2, v3))</c>. With no Else branch the innermost value is
     /// an empty string, matching Crystal's "no branch matched" result for the text formulas
     /// this shape is used for. Returns null unless the body is exactly this shape — every
-    /// branch a single assignment, no nesting — so anything more involved falls through to
-    /// the normal pipeline rather than being mistranslated.
+    /// branch a single assignment, no nesting, nothing after it — so anything more involved
+    /// falls through to the normal pipeline rather than being mistranslated.
     /// </summary>
     private static string? TranspileBasicIfChain(string formula)
     {
@@ -277,7 +291,12 @@ public static class FormulaTranspiler
         {
             string keyword = parts[i].Trim().ToLowerInvariant().Replace(" ", "");
             string segment = parts[i + 1];
-            if (keyword == "endif") break;
+            if (keyword == "endif")
+            {
+                // Statements after the If are not part of it, and can assign the value again.
+                if (i + 2 < parts.Length || parts[i + 1].Trim().Length > 0) return null;
+                break;
+            }
             if (keyword == "else")
             {
                 if (SingleFormulaAssignment(segment) is not string ev) return null;
