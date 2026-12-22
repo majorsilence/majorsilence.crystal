@@ -506,6 +506,11 @@ public sealed class RdlConverter
         // much to the left of ours, a line's drift growing with its pairs.
         w.WriteStartElement("Custom", RdlNs);
         w.WriteElementString("Kerning", RdlNs, "true");
+        // But no pair beside a full stop or a comma: Crystal closes up "Te" and "To" on a line and
+        // leaves "F." and "r," at their glyphs' own advances, and measures its lines so too
+        // (GdiKerning.MeasuredPixels). The fax number after a letterhead's "F." printed a pair's
+        // kerning left of Crystal's, and everything after it on the line.
+        w.WriteElementString("UnkernedCharacters", RdlNs, ".,");
         // Crystal prints nothing in the page's margins: a rule, fill or text that reaches past
         // them is cut at their edge, on all four sides. A title rule laid out for a wider page
         // ended at the right margin where the engine ran it on to the edge of the paper, and a

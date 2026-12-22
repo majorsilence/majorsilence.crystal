@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A pair beside a full stop or a comma prints at its letters' own widths, as in Crystal.**
+  Crystal closes up "Te" and "To" on a line but not "F." or "r,", and the engine kerned them
+  all, so the rest of a line after such a pair printed a few pixels left of Crystal's: a
+  letterhead's fax number after "F.", a phone number after "St.,". Needs
+  Majorsilence.Reporting 27.0.0-alpha.22, which reads UnkernedCharacters.
+
 - **A picture prints beneath what is listed after it in its section, as in Crystal.** Crystal
   draws a section's objects in the order they are listed, so a watermark placed first lies under
   a letterhead and a logo it crosses. It printed over them, and its white ground hid the

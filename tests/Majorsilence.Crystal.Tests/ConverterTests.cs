@@ -3095,6 +3095,23 @@ public class ConverterTests
         Assert.That((string?)doc.Root.Element(ns + "Custom")?.Element(ns + "Kerning"), Is.EqualTo("true"));
     }
 
+    // But not beside a full stop or a comma, which Crystal leaves at their advances.
+    [Test]
+    public void RdlConverter_EveryReport_LeavesPairsBesideStopsAndCommasUnkerned()
+    {
+        var report = new ReportDefinition
+        {
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 240,
+                Objects = [new TextObject { Name = "Title", Text = "P.O. Box", Bounds = new(0, 0, 1440, 240),
+                    Format = new ObjectFormat { FontName = "Arial", FontSize = 10, IsTextObject = true } }] }]
+        };
+
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report));
+        var ns = doc.Root!.Name.Namespace;
+
+        Assert.That((string?)doc.Root.Element(ns + "Custom")?.Element(ns + "UnkernedCharacters"), Is.EqualTo(".,"));
+    }
+
     // Crystal prints nothing in the page's margins, so every report asks the engine to cut what
     // reaches past them, here a rule laid out for a wider page. The rule keeps its length: it is
     // the page that ends it.
