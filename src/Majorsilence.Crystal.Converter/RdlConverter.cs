@@ -263,6 +263,9 @@ public sealed class RdlConverter
         FormulaTranspiler.GroupingOnField = field => GroupOnField(report, field) is int g ? $"Group{g}" : null;
         var outerDateReference = FormulaTranspiler.DateReference;
         FormulaTranspiler.DateReference = DateReferences(report).Contains;
+        var outerFormulaTextOf = FormulaTranspiler.FormulaTextOf;
+        FormulaTranspiler.FormulaTextOf = name => report.Fields.OfType<FormulaField>()
+            .FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase))?.FormulaText;
         try
         {
             using var writer = XmlWriter.Create(sb, settings);
@@ -281,6 +284,7 @@ public sealed class RdlConverter
             FormulaTranspiler.NullKeepingColumns = outerNullKeeping;
             FormulaTranspiler.GroupingOnField = outerGroupingOnField;
             FormulaTranspiler.DateReference = outerDateReference;
+            FormulaTranspiler.FormulaTextOf = outerFormulaTextOf;
         }
         // A subreport set to Suppress Printing If No Records makes no pass when it has none:
         // the Crystal runtime prints a register's subreport so set, under employees it has no

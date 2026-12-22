@@ -727,6 +727,24 @@ public static class FormulaTranspiler
     /// </summary>
     [ThreadStatic] internal static Func<string, bool>? DateReference;
 
+    /// <summary>
+    /// The text of the report's formula of a name, or null where it has none; set for the
+    /// length of one conversion, null outside one (see RdlEmitter.CharactersFrom).
+    /// </summary>
+    [ThreadStatic] internal static Func<string, string?>? FormulaTextOf;
+
+    /// <summary>
+    /// Whether a formula is one call of a function named in <paramref name="names"/> and
+    /// nothing else, comments aside.
+    /// </summary>
+    internal static bool IsOneCall(string formula, IReadOnlySet<string> names)
+    {
+        string body = Regex.Replace(formula, @"//[^\r\n]*", "").Trim().TrimEnd(';').TrimEnd();
+        var call = Regex.Match(body, @"^(\w+)\s*\(");
+        return call.Success && names.Contains(call.Groups[1].Value)
+            && ClosingParen(body, call.Length - 1, out _, out _) == body.Length - 1;
+    }
+
     /// <summary>The DataSet field a database column is read from.</summary>
     internal static string ColumnFieldName(string column, string? table = null)
     {

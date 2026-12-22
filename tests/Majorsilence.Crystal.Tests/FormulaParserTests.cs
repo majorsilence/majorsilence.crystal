@@ -829,7 +829,24 @@ public class FormulaParserTests
     {
         Assert.That(Parse("{Customer.Name}[1]"), Is.EqualTo("Mid(Fields!Name.Value, 1, 1)"));
         Assert.That(Parse("{Customer.Name}[1 To 3]"),
-            Is.EqualTo("Mid(Fields!Name.Value, 1, (3) - (1) + 1)"));
+            Is.EqualTo("Mid(Fields!Name.Value, 1, 3)"));
+    }
+
+    // A subscript whose ends are written out needs nothing worked out as it runs, unless one
+    // counts back from the end; one that says no character is no text.
+    [TestCase("{T.Name}[4 To 2]", "Mid(Fields!Name.Value, 2, 3)")]
+    [TestCase("{T.Name}[1 To -1]", "Mid(Fields!Name.Value, 1)")]
+    [TestCase("{T.Name}[1 To -3]", "Left(Fields!Name.Value, Math.Max(0, CInt(Len(Fields!Name.Value) - 2)))")]
+    [TestCase("{T.Name}[1 To 0]", "\"\"")]
+    [TestCase("{T.Name}[0]", "\"\"")]
+    // A place found in a text is 0 or more, so nothing past it counts from the end.
+    [TestCase("{T.Name}[1 To InStr({T.Name}, \",\")]",
+        "Mid(Fields!Name.Value, 1, (InStr(Fields!Name.Value, \",\")) - (1) + 1)")]
+    [TestCase("{T.Name}[(InStr({T.Name}, \",\") + 1) To (InStr({T.Name}, \",\") + 2)]",
+        "Mid(Fields!Name.Value, (InStr(Fields!Name.Value, \",\") + 1), ((InStr(Fields!Name.Value, \",\") + 2)) - ((InStr(Fields!Name.Value, \",\") + 1)) + 1)")]
+    public void Subscript_IsWrittenAsShortAsItsEndsAllow(string formula, string expected)
+    {
+        Assert.That(Parse(formula), Is.EqualTo(expected));
     }
 
     // "In [list]": still set membership, including the To range form that a plain

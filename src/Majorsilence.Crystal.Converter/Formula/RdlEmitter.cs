@@ -506,11 +506,9 @@ public static class RdlEmitter
                     if (baseExpr.StartsWith("Split(", StringComparison.OrdinalIgnoreCase)
                         && baseExpr.EndsWith(")", StringComparison.Ordinal))
                         return $"SplitPart({baseExpr[6..^1]}, {index})";
-                    return $"Mid({baseExpr}, {index}, 1)";
+                    return CharactersFrom(baseExpr, node.ChildNodes[1], node.ChildNodes[1]);
                 }
-                string from = EmitNode(node.ChildNodes[1]);
-                string to   = EmitNode(node.ChildNodes[2]);
-                return $"Mid({baseExpr}, {from}, ({to}) - ({from}) + 1)";
+                return CharactersFrom(baseExpr, node.ChildNodes[1], node.ChildNodes[2]);
             }
 
             // Crystal's array-literal indexing, ["Sun","Mon",...][Weekday({X.Date})] —
@@ -537,6 +535,121 @@ public static class RdlEmitter
                     return node.Token.ValueString;
                 return string.Join(" ", node.ChildNodes.Select(EmitNode));
         }
+    }
+
+    // ── String subscripts ─────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Crystal's x[from To to]: the characters from one position to another, both counted, the
+    /// first being 1. A negative position counts back from the end, -1 being the last character;
+    /// an end past the last character stops there; a start past it gives nothing; and ends the
+    /// wrong way round are taken the right way round. Of "abcde", [1 To -1] is all of it,
+    /// [-3 To -2] "cd", [3 To 9] "cde" and [4 To 2] "bcd". So a name taken up to a word it does
+    /// not hold, x[1 To InStr(x, " and ") - 1], is the whole name, where Mid was asked for a
+    /// length of -1, failed, and left the field blank.
+    ///
+    /// There is no position 0, nor one further back than the first character: Crystal stops the
+    /// report there with an error. Here the subscript gives no characters, so that the rest of
+    /// the formula and of the report still prints.
+    /// </summary>
+    private static string CharactersFrom(string x, ParseTreeNode from, ParseTreeNode to)
+    {
+        int? first = WholeNumber(from), last = WholeNumber(to);
+        if (first == 0 || last == 0) return "\"\"";
+        if (first > 0 && last > 0)
+            return $"Mid({x}, {Math.Min(first.Value, last.Value)}, {Math.Abs(last.Value - first.Value) + 1})";
+
+        string a = EmitNode(from), b = EmitNode(to);
+        // Positions counted from the start and the right way round, whatever the data holds.
+        bool single = ReferenceEquals(from, to);
+        if (single && IsPositive(from))
+            return $"Mid({x}, {a}, 1)";
+        if (!single && (first == 1 && IsNeverNegative(to) || IsPositive(from) && IsLaterThan(to, from)))
+            return $"Mid({x}, {a}, ({b}) - ({a}) + 1)";
+
+        // From the first character: up to the last, or as far as the other end says.
+        if (first == 1 && last == -1) return $"Mid({x}, 1)";
+        if (first == 1)
+            return last < 0 ? $"Left({x}, Math.Max(0, CInt(Len({x}) - {-last - 1})))"
+                : $"Left({x}, IIf({b} < 0, Math.Max(0, CInt(Len({x}) + 1 + {b})), {b}))";
+
+        string start = PositionFromStart(x, from, a), end = PositionFromStart(x, to, b);
+        var inside = new[] { (from, start), (to, end) }.Where(p => !IsPositive(p.Item1))
+            .Select(p => $"({p.Item2} < 1)").Distinct().ToList();
+        string test = inside.Count > 1 ? $"({string.Join(" Or ", inside)})" : inside[0];
+        return single ? $"IIf({test}, \"\", Mid({x}, {start}, 1))"
+            : $"IIf({test}, \"\", Mid({x}, IIf({start} < {end}, {start}, {end}), Abs({end} - {start}) + 1))";
+    }
+
+    // A subscript's position counted from the first character.
+    private static string PositionFromStart(string x, ParseTreeNode position, string emitted) =>
+        WholeNumber(position) is < 0 and var back ? $"(Len({x}) - {-back - 1})"
+        : IsNeverNegative(position) ? emitted
+        : $"IIf({emitted} < 0, CInt(Len({x}) + 1 + {emitted}), {emitted})";
+
+    private static ParseTreeNode Unwrapped(ParseTreeNode node)
+    {
+        while (node.ChildNodes.Count == 1 && node.Token is null
+               && node.Term.Name is not (CrystalFormulaGrammar.AtRefRule or CrystalFormulaGrammar.HashRefRule))
+            node = node.ChildNodes[0];
+        return node;
+    }
+
+    // A whole number written out, with a minus sign or not; null for anything else.
+    private static int? WholeNumber(ParseTreeNode node)
+    {
+        node = Unwrapped(node);
+        if (node.Term.Name == CrystalFormulaGrammar.NumberTerm)
+            return int.TryParse(node.Token.ValueString, out int n) ? n : null;
+        return node.Term.Name == CrystalFormulaGrammar.ExprRule && node.ChildNodes.Count == 2
+            && (node.ChildNodes[0].Token?.ValueString ?? node.ChildNodes[0].Term.Name) == "-"
+            ? -WholeNumber(node.ChildNodes[1]) : null;
+    }
+
+    // Whether a position is one of the text's length or a place found in it, which is 0 or
+    // more, or a formula that is no more than that, or such a value and a number added.
+    private static bool IsNeverNegative(ParseTreeNode node)
+    {
+        node = Unwrapped(node);
+        if (WholeNumber(node) is int n) return n >= 0;
+        if (Shifted(node) is var (value, by)) return by >= 0 && IsNeverNegative(value);
+        return node.Term.Name switch
+        {
+            CrystalFormulaGrammar.FuncCallRule => NeverNegativeFunctions.Contains(node.ChildNodes[0].Token?.ValueString ?? ""),
+            CrystalFormulaGrammar.FieldRefTerm => node.Token.ValueString.TrimStart('{').TrimEnd('}').Trim() is { } name
+                && name.StartsWith('@') && FormulaTranspiler.FormulaTextOf?.Invoke(name[1..]) is { } text
+                && FormulaTranspiler.IsOneCall(text, NeverNegativeFunctions),
+            _ => false,
+        };
+    }
+
+    private static readonly HashSet<string> NeverNegativeFunctions = new(StringComparer.OrdinalIgnoreCase)
+        { "InStr", "InStrRev", "Len", "Length" };
+
+    private static bool IsPositive(ParseTreeNode node) =>
+        WholeNumber(node) > 0 || Shifted(node) is var (value, by) && by > 0 && IsNeverNegative(value);
+
+    // Whether one position is another with a number added to it.
+    private static bool IsLaterThan(ParseTreeNode node, ParseTreeNode other)
+    {
+        var (value, by) = Shifted(node) ?? (node, 0);
+        var (otherValue, otherBy) = Shifted(other) ?? (other, 0);
+        return by >= otherBy && EmitNode(value) == EmitNode(otherValue);
+    }
+
+    // "v + 2" as v and 2, "v - 1" as v and -1; null for anything else.
+    private static (ParseTreeNode Value, int By)? Shifted(ParseTreeNode node)
+    {
+        node = Unwrapped(node);
+        if (node.Term.Name != CrystalFormulaGrammar.ExprRule || node.ChildNodes.Count != 3
+            || WholeNumber(node.ChildNodes[2]) is not int by)
+            return null;
+        return (node.ChildNodes[1].Token?.ValueString ?? node.ChildNodes[1].Term.Name) switch
+        {
+            "+" => (node.ChildNodes[0], by),
+            "-" => (node.ChildNodes[0], -by),
+            _ => null,
+        };
     }
 
     // ── Expression dispatch ───────────────────────────────────────────────────

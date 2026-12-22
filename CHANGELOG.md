@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A subscript that counts back from the end of a text, or whose ends are the wrong way round,
+  takes the characters Crystal takes.** Of "abcde", `[1 to -1]` is all of it, `[-3 to -2]` "cd",
+  `[-1]` "e" and `[4 to 2]` "bcd". A cheque's amount in words cut at " and ",
+  `{@Words}[1 to InStr({@Words}, " and ") - 1]`, asks for `[1 to -1]` where there is no " and " in
+  it, and the whole amount printed blank. Where Crystal stops with an error, at position 0 or
+  one before the first character, the subscript gives no text and the rest prints.
+
 - **A text column cut at a place the formula works out keeps its text.**
   `Left({T.Name}, Len({T.Name}) - 1)` printed "0", or nothing: the subtraction made the column
   read as a number. Only a column the arithmetic is done on is now read as one.
