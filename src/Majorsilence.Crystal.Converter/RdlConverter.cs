@@ -6640,7 +6640,8 @@ public sealed class RdlConverter
             {
                 Name = b == 0 ? text.Name : $"{text.Name}_Line{first}", Text = lines,
                 Bounds = text.Bounds with { Top = top, Height = height }, Format = runFormat,
-                FieldFormats = text.FieldFormats, FieldNumberFormats = text.FieldNumberFormats,
+                FieldFormats = FormatsFrom(text.FieldFormats, text.Text, runStart - lines.Length),
+                FieldNumberFormats = FormatsFrom(text.FieldNumberFormats, text.Text, runStart - lines.Length),
                 SuppressOverride = text.SuppressOverride, SuppressFormula = text.SuppressFormula,
                 Paragraphs = paragraphs,
                 Runs = runs.Count > 1 ? runs : [], TypedBraces = text.TypedBraces,
@@ -6648,6 +6649,21 @@ public sealed class RdlConverter
             top += height;
         }
         return pieces;
+    }
+
+    // The formats of the fields in a text object's text from start on, where a field already in
+    // the text before that is counted afresh (see TextObject.FormatKey).
+    private static Dictionary<string, T> FormatsFrom<T>(Dictionary<string, T> formats, string text, int start)
+    {
+        var from = new Dictionary<string, T>(formats, StringComparer.OrdinalIgnoreCase);
+        foreach (string reference in formats.Keys.Where(k => !k.Contains('\n')))
+        {
+            int before = text[..Math.Clamp(start, 0, text.Length)].Split($"{{{reference}}}").Length - 1;
+            for (int nth = 1; before > 0 && nth <= formats.Count; nth++)
+                if (formats.TryGetValue(TextObject.FormatKey(reference, nth + before), out var format))
+                    from[TextObject.FormatKey(reference, nth)] = format;
+        }
+        return from;
     }
 
     // The paragraphs of a text object's text from start, length long, from where that piece
@@ -9567,7 +9583,7 @@ public sealed class RdlConverter
     /// A special date - Print Date, Data Date - is a date too: a letter's "{Print Date}" set
     /// to "October 23, 2026" printed the machine's short date.
     /// </summary>
-    private static Func<string, string?> EmbeddedDateFormats(TextObject text, ReportDefinition? report) => reference =>
+    private static Func<string, int, string?> EmbeddedDateFormats(TextObject text, ReportDefinition? report) => (reference, nth) =>
     {
         if (report is null) return null;
         string bare = reference.Trim().TrimStart('?', '@');
@@ -9576,10 +9592,11 @@ public sealed class RdlConverter
         // A number prints in its own number format, two decimals and grouped thousands unless
         // it sets others; joined as it was, "${@total}" printed "$5096" for Crystal's
         // "$5,096.00". A Currency value takes the first of its two.
-        if (text.FieldNumberFormats.TryGetValue(reference, out var numberFormats)
+        string key = TextObject.FormatKey(reference, nth);
+        if ((text.FieldNumberFormats.TryGetValue(key, out var numberFormats) || text.FieldNumberFormats.TryGetValue(reference, out numberFormats))
             && EmbeddedNumberType(report, reference, bare, column) is { } numberType)
             return numberType == "Currency" ? numberFormats.Currency : numberFormats.Number;
-        if (!text.FieldFormats.TryGetValue(reference, out var format))
+        if (!text.FieldFormats.TryGetValue(key, out var format) && !text.FieldFormats.TryGetValue(reference, out format))
         {
             char kind = reference.Trim().FirstOrDefault();
             return report.Fields.Any(f => f switch
@@ -9631,7 +9648,7 @@ public sealed class RdlConverter
 
     private static string ResolveTextWithFieldRefs(string text, Dictionary<string, string> knownFields,
         Dictionary<string, string>? groupNameMap = null, string? reportComments = null, string? reportTitle = null,
-        Dictionary<string, string>? parameterMap = null, Func<string, string?>? formatFor = null,
+        Dictionary<string, string>? parameterMap = null, Func<string, int, string?>? formatFor = null,
         Func<string, string>? valueAs = null, IReadOnlyCollection<string>? typed = null)
     {
         // RDL reads a leading "=" as "an expression follows", so literal text that starts
@@ -9688,6 +9705,7 @@ public sealed class RdlConverter
                 values.Add((" ", true));
         }
 
+        var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         int pos = 0;
         while (pos < text.Length)
         {
@@ -9713,6 +9731,7 @@ public sealed class RdlConverter
                 pos = close + 1;
                 continue;
             }
+            int nth = seen[refName] = seen.GetValueOrDefault(refName) + 1;
             string refNorm = NormalizeFieldName(refName);
             // Also try stripping "Table." prefix if present (e.g. {Customer.Customer Name})
             string refBare = NormalizeFieldName(FieldNaming.WithoutTable(refName));
@@ -9725,9 +9744,9 @@ public sealed class RdlConverter
                 : knownFields.TryGetValue(refBare, out var byBare) ? byBare
                 : null;
             if (summary is not null)
-                Value(Formatted(summary, formatFor?.Invoke(refName)));
+                Value(Formatted(summary, formatFor?.Invoke(refName, nth)));
             else if (resolvedRealName is not null)
-                Value(BlankWhenNull($"Fields!{SanitizeName(ColumnRead(refName, resolvedRealName))}.Value", formatFor?.Invoke(refName), joined));
+                Value(BlankWhenNull($"Fields!{SanitizeName(ColumnRead(refName, resolvedRealName))}.Value", formatFor?.Invoke(refName, nth), joined));
             else if (groupNameMap is not null && groupNameMap.TryGetValue(GroupNameFieldKey(refName), out string? groupExpr))
                 Value(groupExpr);
             // Crystal writes parameter references as {?Name}; the leading "?" is part of
@@ -9739,10 +9758,10 @@ public sealed class RdlConverter
             // key it needs to hit.
             else if (parameterMap is not null
                      && parameterMap.TryGetValue(refBare.TrimStart('?'), out string? paramExpr))
-                Value(BlankWhenNull(paramExpr, formatFor?.Invoke(refName), joined));
+                Value(BlankWhenNull(paramExpr, formatFor?.Invoke(refName, nth), joined));
             // A special date in a format of its own is the date, in that format, as a placed
             // one is (see PlacedFieldValue); without one it is the machine's short date.
-            else if (IsSpecialDate(refName) && formatFor?.Invoke(refName) is { } specialDateFormat)
+            else if (IsSpecialDate(refName) && formatFor?.Invoke(refName, nth) is { } specialDateFormat)
                 Value(Formatted("Globals!ExecutionTime", specialDateFormat));
             else if (SpecialFieldExpression(refName, reportComments, reportTitle) is string sfe)
                 Value(sfe.TrimStart('='));

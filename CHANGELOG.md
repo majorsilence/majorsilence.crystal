@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A field that is in a text twice prints each time in the format it has there, as in Crystal.**
+  A letter "for the year 2024" that ends "by June 30, 2,024.00" has one parameter set two ways;
+  both printed in the last one's format.
+
 - **A field's name typed into a text in braces prints as it was typed, as in Crystal.** A letter
   with "{@Pay By}" typed into its text, rather than the field put there, printed the formula's
   value; Crystal prints the braces and the name.

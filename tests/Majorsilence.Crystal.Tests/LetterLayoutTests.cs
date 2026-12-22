@@ -203,6 +203,40 @@ public class LetterLayoutTests
         Assert.That(rdl, Does.Contain("=\"Pay by \" &amp; \"{@Pay By}\" &amp; \", not later than \" &amp; IIf("));
     }
 
+    // The same field twice in a text, "for the year 0" and "by June 30, 0.00": each prints in
+    // the format it was given there. Both printed in the last one's.
+    [Test]
+    public void AFieldTwiceInAText_PrintsInEachPlacesFormat()
+    {
+        var records = new List<TslvRecord> { Record(165), Record(192, new byte[23]),
+            Record(196, Mutf8("?Year")), Font("Arial", 10), NumberFormat(), NumberFormat(), Record(197),
+            Record(194, Mutf8(" and ")), Font("Arial", 10),
+            Record(196, Mutf8("?Year")), Font("Arial", 10), Record(197),
+            Record(195), Record(193), Record(166) };
+        Assert.That(RptParser.TextObjectFrom(records)!.FieldNumberFormats.Keys, Is.EqualTo(new[] { "?Year" }));
+        records.InsertRange(11, [NumberFormat(), NumberFormat()]);
+        Assert.That(RptParser.TextObjectFrom(records)!.FieldNumberFormats.Keys,
+            Is.EqualTo(new[] { "?Year", TextObject.FormatKey("?Year", 2) }));
+
+        var report = new ReportDefinition
+        {
+            Fields = [new ParameterField { Name = "Year", DataType = "Float64" }],
+            Sections = [new Section { Type = SectionType.Details, HeightTwips = 240, Objects = [new TextObject
+            {
+                Name = "Letter", Text = "For {?Year}, by {?Year}, {?Year}", Bounds = new(0, 0, 8640, 240),
+                FieldNumberFormats = new()
+                {
+                    ["?Year"] = ("0", "0"), [TextObject.FormatKey("?Year", 2)] = ("#,##0.00", "#,##0.00"),
+                },
+            }] }]
+        };
+
+        string rdl = new RdlConverter().Convert(report);
+
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(rdl, @"Format\(Parameters!Year\.Value, ""([^""]+)""\)").Take(3).Select(m => m.Groups[1].Value),
+            Is.EqualTo(new[] { "0", "#,##0.00", "0" }));
+    }
+
     [Test]
     public void ANumberInsideText_PrintsInItsNumberFormat()
     {

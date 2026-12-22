@@ -6,7 +6,8 @@ public sealed class TextObject : ReportObject
 
     /// <summary>
     /// The date format of each field embedded in the text that sets one, by the reference as
-    /// it is written in <see cref="Text"/> without its braces ("?Sale Date").
+    /// it is written in <see cref="Text"/> without its braces ("?Sale Date"). A field put in the
+    /// text more than once has each one's own format, by <see cref="FormatKey"/>.
     /// </summary>
     public Dictionary<string, string> FieldFormats { get; init; } = [];
 
@@ -16,6 +17,12 @@ public sealed class TextObject : ReportObject
     /// other number takes, each null where it cannot be expressed.
     /// </summary>
     public Dictionary<string, (string? Currency, string? Number)> FieldNumberFormats { get; init; } = [];
+
+    /// <summary>
+    /// The key of a field's format where it is in the text the <paramref name="nth"/> time,
+    /// counted from 1: the reference itself for the first.
+    /// </summary>
+    public static string FormatKey(string reference, int nth) => nth <= 1 ? reference : $"{reference}\n{nth}";
 
     /// <summary>
     /// What stands in braces in <see cref="Text"/> as typed text rather than as an embedded

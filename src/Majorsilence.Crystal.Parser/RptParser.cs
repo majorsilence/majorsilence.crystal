@@ -3414,7 +3414,7 @@ public sealed partial class RptParser
         // What is in braces in the typed text itself is no field: a letter with "{@Pay By}" typed
         // into it prints that, though the report has a formula of the name.
         var typedText = new System.Text.StringBuilder();
-        var embeddedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var embeddedNames = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         NumericFormatRecord? embeddedCurrency = null, embeddedNumber = null;
         // Each static or field section carries its own font after its text, so the pieces
         // are kept with theirs; a paragraph's break goes at the start of the piece after it.
@@ -3436,10 +3436,13 @@ public sealed partial class RptParser
                 }
                 else if (records[nextIndex].Tag == TagTextFieldSectionEnd)
                 {
+                    // Each time a field is in the text it has its own: a letter "for the year 0" and
+                    // "not later than June 30, 0.00" holds the one parameter twice.
+                    string key = Model.Objects.TextObject.FormatKey(embedded, embeddedNames.GetValueOrDefault(embedded));
                     if (embeddedDate is not null && !embeddedMachine)
-                        fieldFormats[embedded] = embeddedDate;
+                        fieldFormats[key] = embeddedDate;
                     if (embeddedNumber is { } number)
-                        numberFormats[embedded] = (BuildNumericFormat(embeddedCurrency!.Value, embeddedMachine),
+                        numberFormats[key] = (BuildNumericFormat(embeddedCurrency!.Value, embeddedMachine),
                             BuildNumericFormat(number, embeddedMachine));
                     (embedded, embeddedCurrency, embeddedNumber) = (null, null, null);
                 }
@@ -3507,7 +3510,7 @@ public sealed partial class RptParser
                 {
                     text.Append($"{{{s}}}");
                     typedText.Append('\n');
-                    embeddedNames.Add(s);
+                    embeddedNames[s] = embeddedNames.GetValueOrDefault(s) + 1;
                     paragraphAlign ??= currentAlign;
                 }
                 pieces.Add((new System.Text.StringBuilder(breaks + (string.IsNullOrEmpty(s) ? string.Empty : $"{{{s}}}")), null));
@@ -3590,7 +3593,7 @@ public sealed partial class RptParser
             FieldFormats = fieldFormats, FieldNumberFormats = numberFormats, Runs = runs,
             Paragraphs = paragraphs,
             TypedBraces = [.. Regex.Matches(typedText.ToString(), @"\{([^{}\n]+)\}").Select(m => m.Groups[1].Value)
-                .Where(typed => !embeddedNames.Contains(typed)).Distinct(StringComparer.OrdinalIgnoreCase)],
+                .Where(typed => !embeddedNames.ContainsKey(typed)).Distinct(StringComparer.OrdinalIgnoreCase)],
         };
     }
 
