@@ -6799,6 +6799,37 @@ public class ConverterTests
         });
     }
 
+    // So is arithmetic that reads a formula, a parameter or a summary of numbers: a letter's
+    // "$ " + ToText({T.Balance} + Sum({T.Interest}, {T.Id}) + {@Later}) prints "-1,234,567.25".
+    [TestCase("{T.Balance} + Sum({T.Interest}, {T.Id}) + {@Later}", true)]
+    [TestCase("{T.Balance} - {?Fee}", true)]
+    [TestCase("Sum({T.Interest}) * 2", true)]
+    [TestCase("{T.Balance} + {@Words}", false)]
+    [TestCase("Sum({T.Note}) + 1", false)]
+    public void ToTextOfArithmeticOnFormulasParametersAndSummaries_PrintsTwoDecimals(string amount, bool number)
+    {
+        var report = new ReportDefinition
+        {
+            Fields = [
+                new DatabaseField { Name = "Id", ColumnName = "Id", TableName = "T", DataType = "Int32" },
+                new DatabaseField { Name = "Balance", ColumnName = "Balance", TableName = "T", DataType = "Float64" },
+                new DatabaseField { Name = "Interest", ColumnName = "Interest", TableName = "T", DataType = "Float64" },
+                new DatabaseField { Name = "Note", ColumnName = "Note", TableName = "T", DataType = "String" },
+                new ParameterField { Name = "Fee", DataType = "Float64" },
+                new FormulaField { Name = "Later", ResultType = "Float64", FormulaText = "{T.Interest} * 3" },
+                new FormulaField { Name = "Words", ResultType = "String", FormulaText = "{T.Note}" },
+                new FormulaField { Name = "Line", ResultType = "String", FormulaText = $"\"$ \" + ToText({amount})" }],
+            Groups = [new GroupDefinition { Level = 0, FieldName = "Id", TableName = "T" }],
+            Sections = [new Section { Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 240, Objects = [
+                new FieldObject { Name = "LineField", FieldName = "@Line", Bounds = new(0, 0, 4320, 240) }] }]
+        };
+
+        string rdl = new RdlConverter().Convert(report);
+
+        Assert.That(FieldValue(System.Xml.Linq.XDocument.Parse(rdl), "Line"),
+            number ? Does.Contain(", 2, \",\")") : Does.Not.Contain(", 2, \",\")"));
+    }
+
     // DateValue gives a Date whatever it is given, so ToText of it prints the short date
     // alone, as of a date-only column: a reading's "Previous reading - " line printed a
     // midnight after the date.

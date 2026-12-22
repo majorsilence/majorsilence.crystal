@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **An amount worked out inside ToText prints with two decimals and its thousands grouped, as in
+  Crystal.** `ToText({T.Balance} + Sum({T.Interest}, {T.Id}) + {@Later})` printed "-1234567.25",
+  and a round amount "-98760", where Crystal prints "-1,234,567.25" and "-98,760.00". Sums of
+  columns alone were already right; formulas, parameters and summaries in them now count too.
+
 - **A subscript that counts back from the end of a text, or whose ends are the wrong way round,
   takes the characters Crystal takes.** Of "abcde", `[1 to -1]` is all of it, `[-3 to -2]` "cd",
   `[-1]` "e" and `[4 to 2]` "bcd". A cheque's amount in words cut at " and ",

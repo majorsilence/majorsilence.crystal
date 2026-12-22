@@ -516,8 +516,9 @@ public static class FormulaTranspiler
                 formula = formula[..close] + ", \"d\"" + formula[close..];
                 continue;
             }
-            // A number written out, or sums and products of numbers and numeric columns, is a
-            // number as surely: ToText(0) prints "0.00" and ToText({T.Amount} * -1) "-790.00".
+            // A number written out, or sums and products of numbers and what the report types
+            // as numbers, is a number as surely: ToText(0) prints "0.00", ToText({T.Amount} * -1)
+            // "-790.00" and ToText({T.Balance} + Sum({T.Interest}, {T.Id}) + {@Later}) "1,234.50".
             if (IsArithmetic(formula[(open + 1)..close], numericColumn))
             {
                 formula = formula[..close] + ", 2, \",\"" + formula[close..];
@@ -555,14 +556,17 @@ public static class FormulaTranspiler
                + $"Left(\"{pad}\", {picture.Length} - Len({digits})) + {digits}))";
     }
 
-    private static readonly Regex ColumnReference = new(@"\{([^{}@?#%]+)\}");
+    private static readonly Regex NumberReference = new(@"\{([^{}#%]+)\}");
+    private static readonly Regex SummaryCall = new(
+        @"\b(?:Sum|Average|Maximum|Minimum)\s*\(\s*(\{[^{}#%]+\})\s*(?:,\s*\{[^{}]*\}\s*(?:,\s*""[^""]*""\s*)?)?\)", RegexOptions.IgnoreCase);
     private static readonly Regex NumbersAndOperators = new(@"^[\d\s.+\-*/()]*\d[\d\s.+\-*/()]*$");
 
-    // Numbers, columns the report types as numbers, and + - * / between them, with brackets.
+    // Numbers, the columns, formulas and parameters the report types as numbers, summaries of
+    // them, and + - * / between them, with brackets.
     private static bool IsArithmetic(string arg, Func<string, bool> numericColumn)
     {
         bool allNumeric = true;
-        string bare = ColumnReference.Replace(arg, m =>
+        string bare = NumberReference.Replace(SummaryCall.Replace(arg, "$1"), m =>
         {
             allNumeric &= numericColumn(m.Groups[1].Value.Trim());
             return "0";
