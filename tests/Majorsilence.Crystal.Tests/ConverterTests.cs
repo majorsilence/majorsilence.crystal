@@ -7857,6 +7857,38 @@ public class ConverterTests
             .Element(ns + "Style")?.Element(ns + "Format")?.Value == "html";
     }
 
+    // A field Crystal interprets as html drops a paragraph holding only a space and sets the
+    // others as divisions, on lines of their own with no blank line between: its value is
+    // handed to the engine that way. A field shown as plain text keeps its value as it is, and
+    // so does a number or a date, which holds no tag and keeps its type and format.
+    [TestCase(true, "String", true)]
+    [TestCase(false, "String", false)]
+    [TestCase(true, "Float64", false)]
+    [TestCase(true, "Date", false)]
+    public void RdlConverter_FieldInterpretedAsHtml_SetsParagraphsAsCrystalDoes(bool html, string type, bool rewritten)
+    {
+        var report = new ReportDefinition
+        {
+            Fields = [new DatabaseField { Name = "Label", ColumnName = "Label", DataType = type }],
+            Sections = [new Section { Type = SectionType.Details, HeightTwips = 240, Objects = [new FieldObject
+            {
+                Name = "LabelField", FieldName = "Label", Bounds = new(0, 0, 2880, 240),
+                Format = new ObjectFormat { FontName = "Arial", FontSize = 10, InterpretsHtml = html },
+            }] }],
+        };
+
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report));
+        var ns = doc.Root!.Name.Namespace;
+        string value = (string)doc.Descendants(ns + "Textbox").Single(t => ((string?)t.Element(ns + "Value"))?.Contains("Fields!Label") == true)
+            .Element(ns + "Value")!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(value.Contains("Replace(Fields!Label.Value, \"<p> </p>\", \"\")"), Is.EqualTo(rewritten));
+            Assert.That(value.Contains("\"</p>\", \"</div>\")"), Is.EqualTo(rewritten));
+        });
+    }
+
     private static ReportDefinition StyledDetail(string family, double points,
         bool bold = false, bool italic = false) => new()
     {

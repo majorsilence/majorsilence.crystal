@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Paragraphs in a field interpreted as html print as Crystal prints them.** Crystal drops a
+  paragraph that holds only a space and sets one with text on lines of its own, with no blank
+  line before or after it. A statement's address joined with empty paragraphs printed down the
+  page with a blank line under each part, where Crystal prints it on one line.
+
 - **A time whose format holds its own AM and PM, such as " am" and " pm", prints them as Crystal
   does.** Crystal prints the designators a time's format holds, case and spaces kept:
   "11:00 am". A format with any but "AM" and "PM" was dropped, so a timesheet's dates and

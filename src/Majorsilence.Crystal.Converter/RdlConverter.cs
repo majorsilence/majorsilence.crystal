@@ -2562,7 +2562,8 @@ public sealed class RdlConverter
                             WriteTableCell(w, cellValue, fo?.Format,
                                 frame: gfFrame,
                                 lineBreak: TableCellLineBreak(fo, report, gfFrame is null ? colWidths[ci] : null),
-                                oneLine: PrintsOnOneLine(fo, report), hidden: CellSuppressed(fo, report));
+                                oneLine: PrintsOnOneLine(fo, report), hidden: CellSuppressed(fo, report),
+                                holdsText: fo is not null && IsStringField(fo, report));
                         }
                         for (int ci = columns.Count; ci < totalCols; ci++)
                             WriteTableCell(w, string.Empty);
@@ -2700,14 +2701,16 @@ public sealed class RdlConverter
                 {
                     WriteTableCell(w, cellVal, fo.Format, frame: CellFrameTwips(fo, columnStarts[ci]),
                         lineBreak: TableCellLineBreak(fo, report), oneLine: PrintsOnOneLine(fo, report),
-                        hidden: EitherHidden(DetailDuplicateHidden(fo, cellVal, report), CellSuppressed(fo, report)));
+                        hidden: EitherHidden(DetailDuplicateHidden(fo, cellVal, report), CellSuppressed(fo, report)),
+                        holdsText: IsStringField(fo, report));
                     continue;
                 }
                 WriteTableCell(w, cellVal, fo?.Format,
                     inset: new CellInset(0, padRight, padTop, padBottom), boxHeightTwips: fo?.Bounds.Height,
                     lineBreak: ci < colWidths.Count ? TableCellLineBreak(fo, report, colWidths[ci] - padRight) : default,
                     oneLine: PrintsOnOneLine(fo, report),
-                    hidden: EitherHidden(DetailDuplicateHidden(fo, cellVal, report), CellSuppressed(fo, report)));
+                    hidden: EitherHidden(DetailDuplicateHidden(fo, cellVal, report), CellSuppressed(fo, report)),
+                    holdsText: fo is not null && IsStringField(fo, report));
             }
             foreach (var img in detailImageObjects)
                 WriteImageTableCell(w, img);
@@ -2923,7 +2926,8 @@ public sealed class RdlConverter
                     boxHeightTwips: fo.Bounds.Height,
                     lineBreak: TableCellLineBreak(fo, report, spanWidth - padRight),
                     oneLine: PrintsOnOneLine(fo, report),
-                    hidden: EitherHidden(DetailDuplicateHidden(fo, value, report), CellSuppressed(fo, report)));
+                    hidden: EitherHidden(DetailDuplicateHidden(fo, value, report), CellSuppressed(fo, report)),
+                    holdsText: IsStringField(fo, report));
                 col = end;
             }
             int dataCols = tableCols - leadCols;
@@ -4171,9 +4175,10 @@ public sealed class RdlConverter
     // grow; see PrintsOnOneLine.
     private void WriteTableCell(XmlWriter w, string value, ObjectFormat? format = null, bool isBold = false,
         int colSpan = 1, CellInset inset = default, ObjectBounds? frame = null, int? boxHeightTwips = null,
-        CellInset lineBreak = default, bool oneLine = false, string? hidden = null)
+        CellInset lineBreak = default, bool oneLine = false, string? hidden = null, bool holdsText = false)
     {
         boxHeightTwips ??= frame?.Height;
+        value = HtmlParagraphsAsCrystal(value, format, holdsText);
         if (oneLine && format is { CanGrow: true })
             format = format with { CanGrow = false };
         w.WriteStartElement("TableCell", RdlNs);
@@ -5753,7 +5758,8 @@ public sealed class RdlConverter
                     var fieldRoom = fieldOneLine ? field.Bounds : GrowingRoom(section, field);
                     bool fieldGrows = !fieldOneLine && GrowsPastLineLimit(field, ref fieldRoom);
                     var (fieldFrame, fieldPadding) = BorderFrame(field.Format, fieldRoom);
-                    string fieldValue = PlacedFieldValue(field, report, knownFields, groupNameMap, parameterMap);
+                    string fieldValue = HtmlParagraphsAsCrystal(PlacedFieldValue(field, report, knownFields, groupNameMap, parameterMap), field.Format,
+                        IsStringField(field, report));
                     string? fieldHidden = SuppressedIfDuplicated(field, section)
                         ? EitherHidden(itemHidden, DuplicateHiddenExpression(fieldValue, report))
                         : itemHidden;
@@ -6920,6 +6926,30 @@ public sealed class RdlConverter
     // address's parts to one.
     private static string HtmlValue(string expr) =>
         $"Replace(Replace(Replace(Replace(Replace(Replace(Replace(CStr({expr}), \"&\", \"&amp;\"), \"<\", \"&lt;\"), \">\", \"&gt;\"), Chr(13) & Chr(10), \"<br>\"), Chr(13), \"<br>\"), Chr(10), \"<br>\"), \"  \", \" &nbsp;\")";
+
+    // A field Crystal interprets as html drops a paragraph that holds nothing but a space, and
+    // sets one that holds text on lines of its own, with no blank line before or after it, as it
+    // sets a division: "Name<p> </p>Street" prints "NameStreet" on one line, and "a<p>b</p>c"
+    // prints a, b and c on three. The engine set each paragraph a blank line below what came
+    // before it, so a statement's address ran down the page with a gap under every line where
+    // Crystal prints it on one. The value is handed to the engine with the empty paragraphs
+    // taken out and the others as divisions. "<p>&nbsp;</p>" holds text, and stays a line. Only
+    // a value that is text can hold a tag: a number or date keeps its type and its format, and
+    // a null string is still nothing (Replace gives "" for it).
+    private static readonly (string Find, string With)[] HtmlParagraphsAsCrystalSetsThem =
+    [
+        ("<p> </p>", ""), ("<P> </P>", ""), ("<p></p>", ""), ("<P></P>", ""),
+        ("<p>", "<div>"), ("<P>", "<div>"), ("<p ", "<div "), ("<P ", "<div "), ("</p>", "</div>"), ("</P>", "</div>"),
+    ];
+
+    private static string HtmlParagraphsAsCrystal(string value, ObjectFormat? format, bool holdsText)
+    {
+        if (!holdsText || format is not { InterpretsHtml: true, IsTextObject: false, FormatString: null } || value is not ['=', .. var expr])
+            return value;
+        foreach (var (find, with) in HtmlParagraphsAsCrystalSetsThem)
+            expr = $"Replace({expr}, \"{find}\", \"{with}\")";
+        return "=" + expr;
+    }
 
     // Whether a line of text in this font fits across a box without breaking. Each piece
     // LinesByFont makes is as tall as its lines, so a paragraph that wraps must stay whole:
