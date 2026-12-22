@@ -57,6 +57,20 @@ public class ClockRenderTests
         Assert.That(printed, Is.EqualTo(new[] { " 3:00:00PM", "10:30:00AM", "12:05:00AM" }));
     }
 
+    // A time record's own designators print as they are stored, spaces and case kept, and a
+    // short hour still has its space.
+    [Test]
+    public async Task ATimeWithItsOwnDesignators_PrintsThem()
+    {
+        var own = new ObjectFormat
+        {
+            FormatString = "MMM' 'd', 'yy'  'h':'mmtt", AmDesignator = " am", PmDesignator = " pm", HAlign = HorizontalAlignment.Left,
+        };
+        var printed = await Printed(own, new(2024, 11, 5, 11, 0, 0), new(2024, 8, 28, 16, 0, 0), new(2024, 3, 5, 0, 30, 0));
+
+        Assert.That(printed, Is.EqualTo(new[] { "Nov 5, 24  11:00 am", "Aug 28, 24   4:00 pm", "Mar 5, 24  12:30 am" }));
+    }
+
     [Test]
     public async Task ADateAndTimeOnTheMachinesFormats_PrintsTheShortDateThenTheClock()
     {

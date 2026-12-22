@@ -4766,6 +4766,29 @@ public sealed class RdlConverter
     }
 
     /// <summary>
+    /// The format of a time whose record holds its own AM and PM designators, as an expression
+    /// choosing by the hour: Crystal prints a timesheet's " am" and " pm" as they are stored,
+    /// "11:00 am" and "4:00 pm", where .NET's "tt" has only "AM" and "PM". Each side is quoted
+    /// in place of the "tt" and keeps the space ClockFormat gives a short hour. Null for a format
+    /// without them, and for a value that is not an expression.
+    /// </summary>
+    private static string? DesignatorFormat(ObjectFormat fmt, string? valueExpr)
+    {
+        if (fmt.AmDesignator is not { } am || fmt.PmDesignator is not { } pm || fmt.FormatString is not { } format
+            || ComparableValue(valueExpr) is not { } value) return null;
+        // The "tt" outside quoted text.
+        var tt = System.Text.RegularExpressions.Regex.Match(format, "^(?:'[^']*'|[^'t]|t(?!t))*(?=tt)");
+        if (!tt.Success) return null;
+        static string Literal(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
+        string Side(string designator)
+        {
+            string f = format[..tt.Length] + "'" + designator + "'" + format[(tt.Length + 2)..];
+            return ClockFormat(fmt with { FormatString = f }, valueExpr)?[1..] ?? Literal(f);
+        }
+        return $"=IIf(Format({value}, \"HH\") < \"12\", {Side(am)}, {Side(pm)})";
+    }
+
+    /// <summary>
     /// The format of a date and time on the machine's formats, as an expression: the short date
     /// of the machine that renders it, quoted, then the separator and Crystal's clock. Null for
     /// any other field, and for a value that is not an expression.
@@ -5180,7 +5203,7 @@ public sealed class RdlConverter
         if (fmt.Underline)
             w.WriteElementString("TextDecoration", RdlNs, "Underline");
         if (fmt.FormatString is not null)
-            w.WriteElementString("Format", RdlNs, DateOrderFormat(fmt) ?? CurrencySymbolFormat(fmt)
+            w.WriteElementString("Format", RdlNs, DateOrderFormat(fmt) ?? DesignatorFormat(fmt, valueExpr) ?? CurrencySymbolFormat(fmt)
                 ?? PlainNumberFormat(fmt) ?? ClockFormat(fmt, valueExpr)
                 ?? OneSymbolPerPage(fmt, FixedSymbolFormat(fmt, valueExpr) ?? fmt.FormatString, section));
         else if (MachineDateTimeFormat(fmt, valueExpr) is { } machineFormat)

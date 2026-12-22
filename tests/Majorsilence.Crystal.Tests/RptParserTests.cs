@@ -1108,7 +1108,9 @@ public class RptParserTests
     [TestCase(new byte[] { 0, 1, 0, 0, 2 }, "AM", "PM", "hh':'mmtt")]
     [TestCase(new byte[] { 0, 1, 1, 0, 0 }, " AM", " PM", "h':'mm':'ss' 'tt")]
     [TestCase(new byte[] { 1, 1, 0, 0, 0 }, "AM", "PM", "HH':'mm':'ss")]
-    [TestCase(new byte[] { 0, 1, 1, 0, 2 }, "a.m.", "p.m.", null)]
+    [TestCase(new byte[] { 0, 1, 1, 0, 2 }, "a.m.", "p.m.", "h':'mmtt")]
+    [TestCase(new byte[] { 0, 1, 1, 0, 2 }, " am", " pm", "h':'mmtt")]
+    [TestCase(new byte[] { 0, 0, 1, 0, 2 }, "", "", null)]
     public void RptParser_ATimeFormat_IsReadFromItsRecord(byte[] head, string am, string pm, string? expected)
     {
         static byte[] Mutf8(string s)
@@ -1119,8 +1121,10 @@ public class RptParserTests
         }
         var data = head.Concat(Mutf8(am)).Concat(Mutf8(pm)).Concat(Mutf8(":")).Concat(Mutf8(":")).ToArray();
 
-        Assert.That(RptParser.BuildTimeFormat(new Majorsilence.Crystal.Parser.Chunks.TslvRecord { Tag = 246, Data = data }),
-            Is.EqualTo(expected));
+        Assert.That(RptParser.BuildTimeFormat(new Majorsilence.Crystal.Parser.Chunks.TslvRecord { Tag = 246, Data = data },
+            out var designators), Is.EqualTo(expected));
+        // Designators other than AM and PM are kept, as stored, for the converter to print.
+        Assert.That(designators, Is.EqualTo(expected is null || am.Trim() == "AM" ? null : ((string, string)?)(am, pm)));
     }
 
     // A Print Time on the machine's formats prints the machine's 12-hour clock with AM or PM

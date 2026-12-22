@@ -87,6 +87,16 @@ public sealed record ObjectFormat
     public string? FormatAfterMachineDate { get; init; }
 
     /// <summary>
+    /// What a time's "tt" in <see cref="FormatString"/> prints before noon and after it, with
+    /// any spaces around it, where its record holds designators other than "AM" and "PM": " am"
+    /// and " pm". Null when the format has no such designators, and "tt" prints "AM" or "PM".
+    /// </summary>
+    public string? AmDesignator { get; init; }
+
+    /// <inheritdoc cref="AmDesignator"/>
+    public string? PmDesignator { get; init; }
+
+    /// <summary>
     /// A date field's Date Order formula, in Crystal syntax, returning one of Crystal's date
     /// order constants: 0 year-month-day, 1 day-month-year, 2 month-day-year. Null when the
     /// field has none and its order is the one in <see cref="FormatString"/>.

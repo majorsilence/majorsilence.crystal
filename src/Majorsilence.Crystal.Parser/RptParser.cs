@@ -2398,6 +2398,7 @@ public sealed partial class RptParser
         Model.Objects.ObjectFormat format = new();
         string? foreColor = null;
         string? dateFormat = null, timeFormat = null;
+        (string Am, string Pm)? designators = null;
         (FormulaHook Hook, string[] Formats)? dateOrder = null;
         (int Order, string Separator)? dateTimeJoin = null;
         bool usesMachineFormats = false, suppressIfDuplicated = false;
@@ -2440,8 +2441,8 @@ public sealed partial class RptParser
                 if (dateFormat is null) dateOrder = ExtractDateOrderFormula(records[nextIndex]);
                 dateFormat ??= ExtractDateFormat(records[nextIndex]);
             }
-            else if (records[nextIndex].Tag == TagTimeFormat)
-                timeFormat ??= ExtractTimeFormat(records[nextIndex]);
+            else if (records[nextIndex].Tag == TagTimeFormat && timeFormat is null)
+                timeFormat = ExtractTimeFormat(records[nextIndex], out designators);
             else if (records[nextIndex].Tag == TagDateTimeFormat)
                 dateTimeJoin ??= ExtractDateTimeJoin(records[nextIndex]);
             else if (records[nextIndex].Tag == TagNumericFormat)
@@ -2563,6 +2564,8 @@ public sealed partial class RptParser
         // known here, so that clock, the one Windows' English settings give, is written.
         if (dateFormat is null && SpecialTimeFormat(name, usesMachineFormats, timeFormat) is { } clock)
             dateFormat = clock;
+        var ownDesignators = !usesMachineFormats && timeFormat is not null && dateFormat?.Contains(timeFormat) == true
+            ? designators : null;
 
         // The numeric record is carried by every field object, string ones included, where
         // it holds whatever the object was last defaulted to - Customer Name's says two
@@ -2628,6 +2631,9 @@ public sealed partial class RptParser
                 Italic = format.Italic, Underline = format.Underline, ForeColor = foreColor,
                 HAlign = hAlign, FormatString = dateFormat,
                 FormatAfterMachineDate = machineJoin,
+                // The time record's own designators, where the format prints its time.
+                AmDesignator = ownDesignators?.Am,
+                PmDesignator = ownDesignators?.Pm,
                 SuppressIfDuplicated = suppressIfDuplicated,
                 BorderLeft = borders?.L ?? 0, BorderRight = borders?.R ?? 0,
                 BorderTop = borders?.T ?? 0, BorderBottom = borders?.B ?? 0,
@@ -4341,11 +4347,12 @@ public sealed partial class RptParser
     /// each through the Crystal runtime on a report, saving it, and reading the saved file's
     /// export back: 18 settings, each rendering exactly as this format string does.
     /// </summary>
-    private static string? ExtractTimeFormat(TslvRecord timeFormat)
+    private static string? ExtractTimeFormat(TslvRecord timeFormat, out (string Am, string Pm)? designators)
     {
+        designators = null;
         var ch = timeFormat.ParseChildren()
             .FirstOrDefault(c => c.Tag == TagTimeFormatInner && c.Data.Length >= 5);
-        return ch is null ? null : BuildTimeFormat(ch);
+        return ch is null ? null : BuildTimeFormat(ch, out designators);
     }
 
     private static (int Order, string Separator)? ExtractDateTimeJoin(TslvRecord join)
@@ -4365,10 +4372,17 @@ public sealed partial class RptParser
     /// none; [3] and [4] the minute and second the same way; then the AM and PM strings and
     /// the hour-minute and minute-second separators. Read against the runtime's TimeFormat
     /// for the fields of a report that sets them. AM and PM print as .NET's "tt", which the
-    /// converter gives the English designators; a clock with any others gets no format.
+    /// converter gives the English designators. Crystal prints the record's own designators,
+    /// so a clock with any others, a timesheet's " am" and " pm", has its "tt" stand for those
+    /// in <paramref name="designators"/>, spaces included, for the converter to choose between
+    /// by the hour. Without that its time had no format, and a date and time printed the date
+    /// alone.
     /// </summary>
-    internal static string? BuildTimeFormat(TslvRecord ch)
+    internal static string? BuildTimeFormat(TslvRecord ch) => BuildTimeFormat(ch, out _);
+
+    internal static string? BuildTimeFormat(TslvRecord ch, out (string Am, string Pm)? designators)
     {
+        designators = null;
         var d = ch.Data;
         if (d.Length < 5 || d[0] > 1 || d[1] > 1 || d[2] > 2 || d[3] > 2 || d[4] > 2) return null;
         var strings = new List<string>();
@@ -4403,10 +4417,16 @@ public sealed partial class RptParser
         // The designator with whatever spaces Crystal stored around it: " AM" after the time
         // prints "4:00 PM", "AM" prints "4:00PM".
         string lead = am[..(am.Length - am.TrimStart().Length)], trail = am[am.TrimEnd().Length..];
+        string tt;
         if (am.Trim() != "AM" || pm.Trim() != "PM"
             || pm[..(pm.Length - pm.TrimStart().Length)] != lead || pm[pm.TrimEnd().Length..] != trail)
-            return null;
-        string tt = FormatLiteral(lead) + "tt" + FormatLiteral(trail);
+        {
+            if (am.Trim().Length == 0 || pm.Trim().Length == 0) return null;
+            designators = (am, pm);
+            tt = "tt";
+        }
+        else
+            tt = FormatLiteral(lead) + "tt" + FormatLiteral(trail);
         return d[1] == 1 ? time + tt : tt + time;
     }
 

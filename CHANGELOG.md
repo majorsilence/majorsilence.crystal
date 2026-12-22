@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A time whose format holds its own AM and PM, such as " am" and " pm", prints them as Crystal
+  does.** Crystal prints the designators a time's format holds, case and spaces kept:
+  "11:00 am". A format with any but "AM" and "PM" was dropped, so a timesheet's dates and
+  times printed their dates alone.
+
 - **Text in a half-point size of Verdana, Tahoma, Calibri, Times New Roman or Courier New in a
   report set for no printer is as far apart as Crystal sets it.** Crystal sets each line at the
   font's own height on the screen at that size, as at every size measured. A size between two
