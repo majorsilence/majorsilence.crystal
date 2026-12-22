@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A field's name typed into a text in braces prints as it was typed, as in Crystal.** A letter
+  with "{@Pay By}" typed into its text, rather than the field put there, printed the formula's
+  value; Crystal prints the braces and the name.
+
 - **An amount worked out inside ToText prints with two decimals and its thousands grouped, as in
   Crystal.** `ToText({T.Balance} + Sum({T.Interest}, {T.Id}) + {@Later})` printed "-1234567.25",
   and a round amount "-98760", where Crystal prints "-1,234,567.25" and "-98,760.00". Sums of

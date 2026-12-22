@@ -178,6 +178,31 @@ public class LetterLayoutTests
         Assert.That(text.FieldNumberFormats["@Total"], Is.EqualTo(("#,##0.00", "#,##0.00")));
     }
 
+    // "{@Pay By}" typed into a letter is those characters, and Crystal prints them, though the
+    // report has a formula of that name; only a field put into the text prints its value.
+    [Test]
+    public void BracesTypedIntoText_PrintAsTyped()
+    {
+        var records = new List<TslvRecord> { Record(165), Record(192, new byte[23]),
+            Record(194, Mutf8("Pay by {@Pay By}, not later than ")), Font("Arial", 10),
+            Record(196, Mutf8("@Last Day")), Font("Arial", 10), Record(197),
+            Record(195), Record(193), Record(166) };
+        var text = RptParser.TextObjectFrom(records)!;
+        text.Bounds = new(0, 0, 8640, 240);
+        var report = new ReportDefinition
+        {
+            Fields = [
+                new FormulaField { Name = "Pay By", ResultType = "String", FormulaText = "\"May\"" },
+                new FormulaField { Name = "Last Day", ResultType = "String", FormulaText = "\"June\"" }],
+            Sections = [new Section { Type = SectionType.Details, HeightTwips = 240, Objects = [text] }]
+        };
+
+        string rdl = new RdlConverter().Convert(report);
+
+        Assert.That(text.TypedBraces, Is.EqualTo(new[] { "@Pay By" }));
+        Assert.That(rdl, Does.Contain("=\"Pay by \" &amp; \"{@Pay By}\" &amp; \", not later than \" &amp; IIf("));
+    }
+
     [Test]
     public void ANumberInsideText_PrintsInItsNumberFormat()
     {

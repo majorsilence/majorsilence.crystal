@@ -2295,7 +2295,7 @@ public sealed class RdlConverter
                     // column labels above the details, say: the group's name prints only where
                     // a field object puts it.
                     string ghCellValue = ghTextObj is not null
-                        ? ResolveTextWithFieldRefs(PrintedText(ghTextObj), knownFieldsForGroups, groupNameMapForTable, report.ReportComments, report.ReportTitle, BuildParameterMap(report))
+                        ? ResolveTextWithFieldRefs(PrintedText(ghTextObj), knownFieldsForGroups, groupNameMapForTable, report.ReportComments, report.ReportTitle, BuildParameterMap(report), typed: ghTextObj.TypedBraces)
                         : !hasCaptionObject || ghFieldObj is null ? string.Empty
                         : captionIsGroupName ? "=" + GroupNameExpression(grp)
                         : captionFieldValue is not null && !captionFieldValue.StartsWith('[') ? captionFieldValue
@@ -2457,7 +2457,7 @@ public sealed class RdlConverter
                                 var ghLabelFrame = BandCellFrame(ghLabel, ci, columnStarts);
                                 WriteTableCell(w, ResolveTextWithFieldRefs(PrintedText(ghLabel), knownFieldsForGroups,
                                     groupNameMapForTable, report.ReportComments, report.ReportTitle,
-                                    BuildParameterMap(report)), ghLabel.Format,
+                                    BuildParameterMap(report), typed: ghLabel.TypedBraces), ghLabel.Format,
                                     frame: ghLabelFrame,
                                     lineBreak: TableCellLineBreak(ghLabel, report, ghLabelFrame is null ? colWidths[ci] : null),
                                     oneLine: PrintsOnOneLine(ghLabel, report), hidden: CellSuppressed(ghLabel, report));
@@ -5804,7 +5804,7 @@ public sealed class RdlConverter
                         runsHtml = runsHtml is null ? null : RunsAsHtml(text, htmlBreaks is null ? lines : null, htmlBreaks, justified: true);
                     var htmlFormat = runsHtml is null ? text.Format : HtmlBaseFormat(text);
                     string textValue = ResolveTextWithFieldRefs(runsHtml ?? WithLineEnds(PrintedText(text), lines), knownFields, groupNameMap, report?.ReportComments ?? string.Empty, report?.ReportTitle ?? string.Empty, parameterMap,
-                        EmbeddedDateFormats(text, report), runsHtml is null ? null : HtmlValue);
+                        EmbeddedDateFormats(text, report), runsHtml is null ? null : HtmlValue, text.TypedBraces);
                     w.WriteElementString("Value", RdlNs, textValue);
                     w.WriteElementString("CanGrow", RdlNs, textGrows && !_detailCellsFixed ? "true" : "false");
                     var (textBreak, textWrapInset) = JustifiedLineBreak(text.Format,
@@ -5825,7 +5825,7 @@ public sealed class RdlConverter
                             : htmlFormat! with { Bold = false, Italic = false, Underline = false, InterpretsHtml = true },
                         ResolveTextWithFieldRefs(text.Text, knownFields, groupNameMap,
                             report?.ReportComments ?? string.Empty,
-                            report?.ReportTitle ?? string.Empty, parameterMap),
+                            report?.ReportTitle ?? string.Empty, parameterMap, typed: text.TypedBraces),
                         inset: textPadding + textBreak,
                         boxHeightTwips: textRoom.Height,
                         tallestRunPitch: runsHtml is null ? null
@@ -6643,7 +6643,7 @@ public sealed class RdlConverter
                 FieldFormats = text.FieldFormats, FieldNumberFormats = text.FieldNumberFormats,
                 SuppressOverride = text.SuppressOverride, SuppressFormula = text.SuppressFormula,
                 Paragraphs = paragraphs,
-                Runs = runs.Count > 1 ? runs : [],
+                Runs = runs.Count > 1 ? runs : [], TypedBraces = text.TypedBraces,
             });
             top += height;
         }
@@ -9632,7 +9632,7 @@ public sealed class RdlConverter
     private static string ResolveTextWithFieldRefs(string text, Dictionary<string, string> knownFields,
         Dictionary<string, string>? groupNameMap = null, string? reportComments = null, string? reportTitle = null,
         Dictionary<string, string>? parameterMap = null, Func<string, string?>? formatFor = null,
-        Func<string, string>? valueAs = null)
+        Func<string, string>? valueAs = null, IReadOnlyCollection<string>? typed = null)
     {
         // RDL reads a leading "=" as "an expression follows", so literal text that starts
         // with one (a bare "=" used as a separator label, "=== Total ===", ...) becomes a
@@ -9706,6 +9706,13 @@ public sealed class RdlConverter
                 break;
             }
             string refName = text[(open + 1)..close];
+            // Typed in braces, not embedded: it prints as typed, whatever it names.
+            if (typed?.Contains(refName, StringComparer.OrdinalIgnoreCase) == true)
+            {
+                Literal($"{{{refName}}}", beforeField: false);
+                pos = close + 1;
+                continue;
+            }
             string refNorm = NormalizeFieldName(refName);
             // Also try stripping "Table." prefix if present (e.g. {Customer.Customer Name})
             string refBare = NormalizeFieldName(FieldNaming.WithoutTable(refName));

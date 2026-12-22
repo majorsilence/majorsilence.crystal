@@ -3411,6 +3411,10 @@ public sealed partial class RptParser
         // number, as a placed field's: a certificate's "owing in the amount of ${@total}"
         // prints "$5,096.00".
         var numberFormats = new Dictionary<string, (string?, string?)>(StringComparer.OrdinalIgnoreCase);
+        // What is in braces in the typed text itself is no field: a letter with "{@Pay By}" typed
+        // into it prints that, though the report has a formula of the name.
+        var typedText = new System.Text.StringBuilder();
+        var embeddedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         NumericFormatRecord? embeddedCurrency = null, embeddedNumber = null;
         // Each static or field section carries its own font after its text, so the pieces
         // are kept with theirs; a paragraph's break goes at the start of the piece after it.
@@ -3487,7 +3491,10 @@ public sealed partial class RptParser
                 // does. A run can be nothing else - the wizard header's "\t\t" between
                 // "{Print Date}" and "Last modified:" - and dropping them ran the two together.
                 if (!string.IsNullOrEmpty(s))
+                {
                     text.Append(s.TrimEnd('\n', '\r'));
+                    typedText.Append(s);
+                }
                 if (!string.IsNullOrWhiteSpace(s))
                     paragraphAlign ??= currentAlign;
                 pieces.Add((new System.Text.StringBuilder(breaks + (s ?? string.Empty).TrimEnd('\n', '\r')), null));
@@ -3499,6 +3506,8 @@ public sealed partial class RptParser
                 if (!string.IsNullOrEmpty(s))
                 {
                     text.Append($"{{{s}}}");
+                    typedText.Append('\n');
+                    embeddedNames.Add(s);
                     paragraphAlign ??= currentAlign;
                 }
                 pieces.Add((new System.Text.StringBuilder(breaks + (string.IsNullOrEmpty(s) ? string.Empty : $"{{{s}}}")), null));
@@ -3580,6 +3589,8 @@ public sealed partial class RptParser
             },
             FieldFormats = fieldFormats, FieldNumberFormats = numberFormats, Runs = runs,
             Paragraphs = paragraphs,
+            TypedBraces = [.. Regex.Matches(typedText.ToString(), @"\{([^{}\n]+)\}").Select(m => m.Groups[1].Value)
+                .Where(typed => !embeddedNames.Contains(typed)).Distinct(StringComparer.OrdinalIgnoreCase)],
         };
     }
 

@@ -18,6 +18,12 @@ public sealed class TextObject : ReportObject
     public Dictionary<string, (string? Currency, string? Number)> FieldNumberFormats { get; init; } = [];
 
     /// <summary>
+    /// What stands in braces in <see cref="Text"/> as typed text rather than as an embedded
+    /// field, without its braces: "@Pay By" typed as {@Pay By} prints as it is typed.
+    /// </summary>
+    public IReadOnlyCollection<string> TypedBraces { get; init; } = [];
+
+    /// <summary>
     /// The text in pieces, each in its own font, when they are not all in one: a letterhead's
     /// bold first line over a plain address, an italic word inside a sentence. Joined, the
     /// pieces' text is <see cref="Text"/>; empty when one font covers it all.
