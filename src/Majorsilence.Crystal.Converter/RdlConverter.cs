@@ -2723,9 +2723,10 @@ public sealed class RdlConverter
 
         int pageFooterRows = WriteTableReportFooter(w, report, tableCols, fieldBoundPageFooters ?? new List<Section>(),
             tableLeftTwips);
-        WriteTableCustom(w, pageFooterRows, footersOnTheirOwn: report.Groups.Count > 0,
-            detailRowsTogether: report.Sections.Where(s => s.Type == SectionType.Details).ToList() is { Count: > 1 } details
-                ? details.Any(s => s.AreaKeepTogether) : null);
+        var details = report.Sections.Where(s => s.Type == SectionType.Details).ToList();
+        bool? detailRowsTogether = details.Count > 1 ? details.Any(s => s.AreaKeepTogether)
+            : bandGrid is not null && details.Any(s => SectionPieces(s, report).Count > 1) ? false : null;
+        WriteTableCustom(w, pageFooterRows, footersOnTheirOwn: report.Groups.Count > 0, detailRowsTogether);
 
         w.WriteEndElement(); // Table
     }
@@ -4001,16 +4002,27 @@ public sealed class RdlConverter
     // A page footer that keeps its room though suppressed (SuppressedPageFooterKeepsItsRoom):
     // the records stop above that room either way. So the formula hides what the row holds
     // and not the row, which stays at the section's height.
+    //
+    // One without Keep Together is a row for each piece it can be cut into (SectionPieces). A
+    // piece is a section of its own that ends where the piece does, topTwips being where it
+    // starts: its objects keep their places in the section, and the row is what lies between.
     private void WriteTableFreeFormRow(XmlWriter w, Section section, ReportDefinition report, int tableCols,
-        int leftOffsetTwips = 0)
+        int leftOffsetTwips = 0, int topTwips = 0)
     {
+        if (topTwips == 0 && SectionPieces(section, report) is { Count: > 1 } cut)
+        {
+            foreach (var (piece, top) in cut)
+                WriteTableFreeFormRow(w, piece, report, tableCols, leftOffsetTwips, top);
+            return;
+        }
+
         string? hiddenExpr = TranspileSuppressFormula(section.SuppressFormula, report)
                              ?? (section.Suppress ? "true" : null)
                              ?? BlankSectionHidden(section, report);
         bool beneath = DrawnBeneath(section);
         bool keepsRoom = !beneath && SuppressedPageFooterKeepsItsRoom(section);
 
-        StartTableRow(w, beneath ? TwipsToRdl(0) : TwipsToRdl(section.HeightTwips > 0 ? section.HeightTwips : 240), section);
+        StartTableRow(w, beneath ? TwipsToRdl(0) : TwipsToRdl(section.HeightTwips > 0 ? section.HeightTwips - topTwips : 240), section);
         if (hiddenExpr is not null && !keepsRoom)
         {
             w.WriteStartElement("Visibility", RdlNs);
@@ -4092,7 +4104,7 @@ public sealed class RdlConverter
             w.WriteElementString("KeepTogether", RdlNs, "true");
         w.WriteStartElement("ReportItems", RdlNs);
         _writingBeneath = beneath;
-        WriteFreeFormObjects(w, section, report, leftOffsetTwips);
+        WriteFreeFormObjects(w, section, report, leftOffsetTwips, -topTwips);
         _writingBeneath = false;
         w.WriteEndElement(); // ReportItems
         w.WriteEndElement(); // Rectangle
@@ -4120,14 +4132,86 @@ public sealed class RdlConverter
     // where it is and moves whatever its own setting: a copy of such a report with Keep Together
     // off on that section prints as the report does.
     //
-    // Without Keep Together it splits only above an object that does not fit, and no row here
-    // can: a record drawing its part of a form's rules, free-form for them, moves whole, as it
-    // did in cells.
+    // Without Keep Together it splits (SectionPieces), but not with a piece of a form's rules
+    // drawn through it: such a record moves whole, as it did in cells.
     private bool KeepsBandTogether(Section section) =>
         (section.KeepTogether || section.Type == SectionType.Details && _shapePieces.ContainsKey(section)
             || section.Objects.Any(o => o is SubreportObject { Report: { } sub, OnDemand: false } && StartsPageAtBlankFooter(sub)))
         && section.Type is not (SectionType.PageHeader or SectionType.PageFooter)
         && section.Objects.Any(o => o is SubreportObject { Report: not null } || o.Format.CanGrow);
+
+    /// <summary>
+    /// A section with Keep Together off, cut at every height Crystal can cut it at, each piece
+    /// with the height it starts at; one piece where it is not cut.
+    ///
+    /// Crystal cuts such a section at the foot of the page, at one height across its whole
+    /// width, and moves the cut up past any object it would go through. What ends above the
+    /// cut prints there and the rest starts the next page: an invoice's charges and the note
+    /// under them print at the foot of its page, and the total line below, which the next page
+    /// takes, does not bring them along. An object suppressed outright holds its place in this
+    /// too, and so does an object that would have fitted beside one that did not. The heights no object
+    /// crosses are known here, so each piece between two of them is a row, and the engine moves
+    /// a row that does not fit.
+    ///
+    /// A piece ends where its last object does, so the blank space under it does not count
+    /// against it. Crystal prints a growing object over what is below it in its section, where
+    /// a row would push the rows after it down; so a section is not cut below one, unless a box
+    /// drawn around it closes the piece. A subreport, chart or cross-tab, whose height is not
+    /// known, a rule drawn on into another section or to the section's bottom, and a header
+    /// that repeats leave the section whole.
+    /// </summary>
+    private List<(Section Piece, int TopTwips)> SectionPieces(Section section, ReportDefinition report)
+    {
+        List<(Section, int)> whole = [(section, 0)];
+        var objects = section.Objects;
+        if (section.KeepTogether || section.AreaKeepTogether || section.PrintAtBottomOfPage || section.SuppressBlank
+            || AlwaysSuppressed(section) || section.RepeatGroupHeader || DrawnBeneath(section) || _shapePieces.ContainsKey(section)
+            || section.Type is not (SectionType.GroupHeader or SectionType.GroupFooter or SectionType.Details)
+            || StartsAtBottomOfPage(report, section)
+            || section.Type == SectionType.Details && report.DetailColumns is not null
+            || !HasRenderableContent(section)
+            || objects.Any(o => o is SubreportObject or ChartObject or CrossTabObject
+                or ShapeObject { EndSection: not null } or ShapeObject { ExtendToBottomOfSection: true }))
+            return whole;
+
+        static int Bottom(ReportObject o) => o.Bounds.Top + o.Bounds.Height;
+        static bool Holds(ObjectBounds box, ObjectBounds held) =>
+            box.Top <= held.Top && box.Left <= held.Left && box.Left + box.Width >= held.Left + held.Width
+            && box.Top + box.Height > held.Top + held.Height;
+        // How far down the section a growing object keeps it whole: to the bottom of the box
+        // around it, or to the section's.
+        int ClosedAt(ReportObject grower) => objects.OfType<BoxObject>()
+            .Where(b => b.SuppressOverride is null && b.SuppressFormula is null && Holds(b.Bounds, grower.Bounds))
+            .Select(Bottom).DefaultIfEmpty(int.MaxValue).Min();
+        var spans = objects.Select(o => (o.Bounds.Top, Bottom: o.Format.CanGrow && o.SuppressOverride != true ? ClosedAt(o) : Bottom(o))).ToList();
+        int height = Math.Max(section.HeightTwips, objects.Max(Bottom));
+        var cuts = objects.Select(Bottom).Distinct().Order()
+            .Where(y => y > 0 && y < height && !spans.Any(s => s.Top < y && y < s.Bottom))
+            .Append(height).ToList();
+        if (cuts.Count < 2)
+            return whole;
+
+        var pieces = new List<(Section, int)>();
+        int top = 0;
+        foreach (int cut in cuts)
+        {
+            var held = objects.Where(o => Bottom(o) <= cut && (Bottom(o) > top || top == 0)).ToList();
+            pieces.Add((new Section
+            {
+                Type = section.Type,
+                GroupLevel = section.GroupLevel,
+                HeightTwips = cut,
+                Suppress = section.Suppress,
+                SuppressFormula = section.SuppressFormula,
+                BackColor = section.BackColor,
+                BackColorFormula = section.BackColorFormula,
+                KeepTogether = false,
+                Objects = held
+            }, top));
+            top = cut;
+        }
+        return pieces;
+    }
 
     // Detail-row sort order, distinct from group-level sorting (GroupDefinition.SortOrder,
     // emitted per-TableGroup elsewhere) — this is Crystal's plain "sort the detail records

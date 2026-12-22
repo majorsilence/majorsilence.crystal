@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A section with Keep Together off prints what fits at the foot of the page.** Crystal cuts such
+  a section at one height, above any object the foot of the page would go through, and carries
+  only what is below the cut to the next page. The section was one row and moved whole: an
+  invoice printed its headings on page 1 and all of its charges on page 2. A group or details
+  section placed object by object is now a row for each piece it can be cut into.
+
 - **Paragraphs in a field interpreted as html print as Crystal prints them.** Crystal drops a
   paragraph that holds only a space and sets one with text on lines of its own, with no blank
   line before or after it. A statement's address joined with empty paragraphs printed down the

@@ -82,4 +82,49 @@ public class KeepTogetherRenderTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    // A group footer with Keep Together off is cut at the foot of the page: the 41 lines and the
+    // footer's note fit, its total does not and starts the next page. Kept together, the footer
+    // moves whole.
+    [TestCase(true, 2)]
+    [TestCase(false, 1)]
+    public async Task AGroupFooterThatDoesNotFit_PrintsWhatEndsAboveTheFootOfThePage(bool keepTogether, int notePage)
+    {
+        var lines = new DataTable();
+        lines.Columns.Add("Line", typeof(string));
+        for (int i = 0; i < 41; i++)
+            lines.Rows.Add("Same");
+        var definition = new ReportDefinition
+        {
+            ReportTitle = "Cut",
+            Fields = [new Majorsilence.Crystal.Model.Fields.DatabaseField { Name = "Line", ColumnName = "Line", TableName = "T", DataType = "String" }],
+            Groups = [new GroupDefinition { Level = 0, FieldName = "Line" }],
+            Sections = [
+                new Section { Type = SectionType.Details, HeightTwips = 240, Objects = [
+                    new FieldObject { Name = "LineField", FieldName = "Line", Bounds = new(0, 0, 2880, 240) }] },
+                new Section { Type = SectionType.GroupFooter, HeightTwips = 6000, KeepTogether = keepTogether, Objects = [
+                    new TextObject { Name = "Note", Text = "NOTE", Bounds = new(0, 0, 1440, 240) },
+                    new TextObject { Name = "Total", Text = "TOTAL", Bounds = new(0, 5400, 1440, 240) }] }]
+        };
+
+        string dir = Path.Combine(Path.GetTempPath(), "sectioncut-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var report = await ReportEngine.LoadAsync(definition, new RuntimeOverrides { Data = lines }, dir, []);
+            using var pages = await report.BuildPages();
+            int PageOf(string text) => 1 + pages.Cast<Page>().ToList()
+                .FindIndex(p => p.Cast<PageItem>().OfType<PageText>().Any(t => t.Text == text));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(PageOf("NOTE"), Is.EqualTo(notePage));
+                Assert.That(PageOf("TOTAL"), Is.EqualTo(2));
+            });
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }
