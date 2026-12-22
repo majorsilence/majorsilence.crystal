@@ -167,6 +167,21 @@ public class PrinterLinePitchesTests
         Assert.That(wrong, Is.Empty, $"{wrong.Count} sizes differ, among them {string.Join("; ", wrong.Take(5))}");
     }
 
+    // A size between the screen table's measured ones takes GDI's metrics at that size, as every
+    // measured size does. Crystal sets an empty Verdana Bold line at 7.5, 8, 10 and 14 points 12,
+    // 13, 16 and 23 pixels high; scaling Verdana 7's 12 pixels to 7.5 gave 13.
+    [TestCase("Verdana", 7.5, true, false, 12)]
+    [TestCase("Verdana", 8.0, true, false, 13)]
+    [TestCase("Verdana", 10.0, true, false, 16)]
+    [TestCase("Verdana", 14.0, true, false, 23)]
+    [TestCase("Tahoma", 8.5, false, false, 13)]
+    [TestCase("Calibri", 11.5, false, false, 18)]
+    [TestCase("Times New Roman", 9.5, false, false, 16)]
+    public void ScreenPitch_BetweenMeasuredSizes_IsTheFontsMetrics(string family, double points, bool bold, bool italic, int pixels)
+    {
+        Assert.That(GdiLinePitches.PitchPoints(family, points, bold, italic)!.Value * 96 / 72, Is.EqualTo(pixels).Within(1e-9));
+    }
+
     private static int Twips(int pixels, int dpi = PrinterLinePitches.Dpi) =>
         (int)Math.Round(pixels * 1440.0 / dpi, MidpointRounding.AwayFromZero);
 

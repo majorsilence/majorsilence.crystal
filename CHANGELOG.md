@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Text in a half-point size of Verdana, Tahoma, Calibri, Times New Roman or Courier New in a
+  report set for no printer is as far apart as Crystal sets it.** Crystal sets each line at the
+  font's own height on the screen at that size, as at every size measured. A size between two
+  measured ones took the nearer one's height scaled, up to a pixel off: an empty 7.5pt Verdana
+  line above a closing message set every line under it nearly a point low.
+
 - **A pair beside a full stop or a comma prints at its letters' own widths, as in Crystal.**
   Crystal closes up "Te" and "To" on a line but not "F." or "r,", and the engine kerned them
   all, so the rest of a line after such a pair printed a few pixels left of Crystal's: a

@@ -18,7 +18,10 @@ namespace Majorsilence.Crystal.Converter;
 /// at each size and reading its line tops off the page: Arial from 5 to 24 points in half
 /// points, with the 5.95 and 7.95 the production reports use and 26, 28 and 36; the other
 /// families from 6 to 18 points, in Regular and Bold. A size between two measured ones takes
-/// the nearer's pitch scaled to it.
+/// GDI's metrics at that size where PrinterLinePitches holds the family (below), as every
+/// measured size does: Verdana Bold 7.5 is 12 pixels, as Crystal prints it, where scaling
+/// Verdana 7's 12 pixels to it gave 13 and set the lines under an empty 7.5pt first line
+/// nearly a point low. Only a family it does not hold takes the nearer's pitch scaled.
 ///
 /// Every upright and bold pitch measured is GDI's ascent, descent and external leading for
 /// the font asked for by its point size as the em, at 96 dpi: what PrinterLinePitches gives
@@ -40,6 +43,8 @@ internal static class GdiLinePitches
         var row = styles[(bold ? 1 : 0) + (italic ? 2 : 0)];
         int twips = (int)Math.Round(crystalPoints * 20, MidpointRounding.AwayFromZero);
         var (cell, pixels) = row.MinBy(e => Math.Abs(e.CellTwips - twips));
+        if (cell != twips && PrinterLinePitches.PitchPoints(family, crystalPoints, bold, italic, ScreenDpi) is double metrics)
+            return metrics;
         double px = cell == twips ? pixels : Math.Round(pixels * (double)twips / cell);
         return px * 72 / 96;
     }
