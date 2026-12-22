@@ -102,7 +102,7 @@ public sealed partial class RptParser
                 case TagGroupCondition when inColumnLevel || inRowLevel:
                     string? tableField = rec.ReadMutf8String(0, out _);
                     if (!string.IsNullOrEmpty(tableField))
-                        levelField = tableField.Contains('.') ? tableField[(tableField.IndexOf('.') + 1)..] : tableField;
+                        levelField = FieldNaming.WithoutTable(tableField);
                     break;
 
                 case TagCrossTabGridCellStart:

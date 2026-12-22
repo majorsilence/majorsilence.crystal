@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A formula, parameter or running total whose name holds a full stop prints, as in Crystal.**
+  Only a column is named with its table, "Orders.Amount"; the stop in a formula named "No. of
+  Units" is part of its name. Placed on a report, it was read as the column " of Units" of a table
+  "@No" and left out, so a code listing's column printed blank. The same went for one grouped on,
+  summed, charted, passed to a subreport or, for a parameter, printed in a text. A column whose own
+  name holds a stop is now found by a formula too.
+
 - **A formula in Basic syntax that gives its value and then gives it again under a condition
   prints the last value given, as Crystal does.** `formula = ""` followed by an `If` that assigns
   "EXPENSES" or "INCOME" was read as one expression, its second assignment as a comparison, and

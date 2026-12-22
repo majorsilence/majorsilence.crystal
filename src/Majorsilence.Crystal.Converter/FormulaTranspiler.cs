@@ -373,7 +373,7 @@ public static class FormulaTranspiler
         if (CrystalVarDecl.IsMatch(formula))
             return "\"\""; // emit empty string so the RDL field remains valid
         // {TableName.FieldName} → Fields!SanitizedFieldName.Value
-        formula = Regex.Replace(formula, @"\{([^.?@}]+)\.([^}]+)\}",
+        formula = Regex.Replace(formula, @"\{([^.?@#%}]+)\.([^}]+)\}",
             m => $"Fields!{ColumnFieldName(m.Groups[2].Value, m.Groups[1].Value)}.Value");
 
         // {?ParameterName} → Parameters!ParameterName.Value ("$[Id]"-wrapped SAP Business

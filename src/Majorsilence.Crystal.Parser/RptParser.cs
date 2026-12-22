@@ -1153,9 +1153,8 @@ public sealed partial class RptParser
                     string? summarizedFull = ch126.ReadMutf8String(afterTag113 + 4, out _);
                     if (!string.IsNullOrEmpty(summarizedFull))
                     {
-                        int dot = summarizedFull.IndexOf('.');
-                        summarizedField = dot >= 0 ? summarizedFull[(dot + 1)..] : summarizedFull;
-                        summarizedTable = dot > 0 && summarizedFull[0] != '@' ? summarizedFull[..dot] : string.Empty;
+                        summarizedField = FieldNaming.WithoutTable(summarizedFull);
+                        summarizedTable = FieldNaming.Table(summarizedFull);
                     }
                 }
 
@@ -1213,6 +1212,10 @@ public sealed partial class RptParser
         new(@"\{([A-Za-z_][A-Za-z0-9_ ]*(?:;\d+)?)\.([A-Za-z_][A-Za-z0-9_ ]*)\}", RegexOptions.Compiled);
     private static readonly Regex BareTableColumn =
         new(@"(?<![{@#?.\w])([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)(?!\w)", RegexOptions.Compiled);
+    // {@Formula}, {#Running Total}, {?Parameter} or {%SQL Expression}: a full stop in its name
+    // is the name's own, not one between a table and a column (see FieldNaming).
+    private static readonly Regex MarkedReference =
+        new(@"\{[@#?%][^}]*\}", RegexOptions.Compiled);
     private static readonly Regex BracedParameterRef =
         new(@"\{\?([^}\r\n]+)\}", RegexOptions.Compiled);
 
@@ -1455,7 +1458,7 @@ public sealed partial class RptParser
 
             foreach (Match m in BracedTableColumn.Matches(text))
                 Backfill(m.Groups[1].Value, m.Groups[2].Value, canSynthesize: true);
-            foreach (Match m in BareTableColumn.Matches(text))
+            foreach (Match m in BareTableColumn.Matches(MarkedReference.Replace(text, " ")))
                 Backfill(m.Groups[1].Value, m.Groups[2].Value, canSynthesize: false);
         }
 
@@ -1622,7 +1625,7 @@ public sealed partial class RptParser
             {
                 if (awaitingSummary.Count == 0) continue;
                 var group = awaitingSummary.Dequeue();
-                int dot = name.IndexOf('.');
+                int dot = FieldNaming.TableStop(name);
                 var (fn, summaryTable) = dot > 0 ? ParseSummaryPrefix(name[..dot]) : (null, string.Empty);
                 if (fn is null || dot <= 0) { group.TopN = null; continue; }
                 group.TopN!.Function = fn.Value;
@@ -1687,9 +1690,8 @@ public sealed partial class RptParser
             // A group whose field is empty is no group: the runtime lists neither it nor its
             // areas, and does not print their sections. Its area pair is skipped (ParseAreaPair).
             string? tableField = rec.ReadMutf8String(0, out int nc);
-            int dot = tableField?.IndexOf('.') ?? -1;
-            string fieldName = tableField is null ? string.Empty : dot >= 0 ? tableField[(dot + 1)..] : tableField;
-            string groupTable = dot > 0 ? tableField![..dot] : string.Empty;
+            string fieldName = tableField is null ? string.Empty : FieldNaming.WithoutTable(tableField);
+            string groupTable = tableField is null ? string.Empty : FieldNaming.Table(tableField);
             if (string.IsNullOrEmpty(fieldName))
             {
                 report.GroupAreasWithoutGroup.Add(areaLevel);
@@ -2997,9 +2999,8 @@ public sealed partial class RptParser
                 if (qualified is not null && ParseSummaryPrefix(qualified) is var (fn, remainder) && fn is not null)
                 {
                     seriesFunction = fn.Value;
-                    int dot = remainder.IndexOf('.');
-                    seriesField = dot > 0 ? remainder[(dot + 1)..] : remainder;
-                    seriesTable = dot > 0 ? remainder[..dot] : string.Empty;
+                    seriesField = FieldNaming.WithoutTable(remainder);
+                    seriesTable = FieldNaming.Table(remainder);
                     haveQualifiedSeries = true;
                 }
             }
@@ -3029,9 +3030,8 @@ public sealed partial class RptParser
             {
                 string? tableField = rec.ReadMutf8String(0, out int nc);
                 bool isChartAxis = ScanStrings(rec).Any(s => s.Contains("Detail Value Grid"));
-                if (isChartAxis && !string.IsNullOrEmpty(tableField) && tableField.Contains('.'))
+                if (isChartAxis && !string.IsNullOrEmpty(tableField) && FieldNaming.TableStop(tableField) is >= 0 and var dot)
                 {
-                    int dot = tableField.IndexOf('.');
                     string field = tableField[(dot + 1)..];
                     groupCategoryFields.Add(field);
                     groupCategoryTables.Add(tableField[..dot]);
@@ -3176,9 +3176,7 @@ public sealed partial class RptParser
 
         // The parser stores field names as the file spells them, so normalise only the two
         // decorations a reference can carry: a formula's "@" and a "Table." qualifier.
-        string n = name.TrimStart('@');
-        int dot = n.IndexOf('.');
-        if (dot > 0) n = n[(dot + 1)..];
+        string n = FieldNaming.WithoutTable(name).TrimStart('@');
 
         foreach (var f in report.Fields.OfType<DatabaseField>())
         {
@@ -3351,7 +3349,7 @@ public sealed partial class RptParser
     // Scan the tag-159 wrapper's decoded payload for a "Table.FieldName" MUTF-8 string.
     // Returns (tableName, columnName) — tableName may be null for special/formula fields.
     // Falls back to (null, displayName) for the first meaningful non-dot string.
-    private static (string? Table, string? Column) ExtractFieldRefFull(TslvRecord wrapper)
+    internal static (string? Table, string? Column) ExtractFieldRefFull(TslvRecord wrapper)
     {
         var data = wrapper.Data;
         string? fallback = null;
@@ -3359,9 +3357,9 @@ public sealed partial class RptParser
         {
             string? s = wrapper.ReadMutf8String(offset, out int nc);
             if (nc <= 0 || string.IsNullOrEmpty(s)) continue;
-            int dot = s.IndexOf('.');
-            if (dot > 0 && dot < s.Length - 1 && s.Length >= 5)
-                return (s[..dot], s[(dot + 1)..]);
+            int stop = s.IndexOf('.');
+            if (stop > 0 && stop < s.Length - 1 && s.Length >= 5)
+                return FieldNaming.TableStop(s) < 0 ? (null, s) : (s[..stop], s[(stop + 1)..]);
             // A reference to a formula, parameter, running total or SQL expression carries its
             // prefix, so it is taken however short: boyum__BOM's "@Qty" and "@UoM" printed
             // "[Qty1]" and "[UoM1]", their objects' names, when only five characters and up were.

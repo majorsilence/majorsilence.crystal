@@ -1391,7 +1391,8 @@ public static class RdlEmitter
         if (inner.StartsWith('#'))
             return $"Fields!{FormulaTranspiler.MarkedFieldName(inner[0], inner[1..])}.Value";
 
-        int dot = inner.LastIndexOf('.');
+        // The table ends at the first full stop; a column's own name can hold more.
+        int dot = inner.IndexOf('.');
         string fieldName = dot >= 0 ? inner[(dot + 1)..] : inner;
         return $"Fields!{FormulaTranspiler.ColumnFieldName(fieldName, dot >= 0 ? inner[..dot] : null)}.Value";
     }

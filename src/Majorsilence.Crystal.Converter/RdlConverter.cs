@@ -1608,9 +1608,8 @@ public sealed class RdlConverter
                 && IsDataFreeFormula(SanitizeName(NormalizeFieldName(fieldName.Trim().Trim('{', '}'))), []))
                 return true;
             string norm = NormalizeFieldName(fieldName);
-            int dot = norm.IndexOf('.');
             if (dataBoundNames.Contains(norm)
-                || (dot >= 0 && dataBoundNames.Contains(norm[(dot + 1)..])))
+                || dataBoundNames.Contains(NormalizeFieldName(FieldNaming.WithoutTable(fieldName))))
                 return false;
 
             string? expr = SpecialFieldExpression(fieldName, report.ReportComments, report.ReportTitle);
@@ -7175,7 +7174,7 @@ public sealed class RdlConverter
         if (report is null || field.SummaryFunction is not null)
             return null;
         string bare = NormalizeFieldName(field.FieldName).TrimStart('?');
-        string column = bare.Contains('.') ? bare[(bare.IndexOf('.') + 1)..] : bare;
+        string column = NormalizeFieldName(FieldNaming.WithoutTable(field.FieldName)).TrimStart('?');
         bool own = OwnColumn(field.TableName, field.FieldName) is not null;
         return report.Fields.FirstOrDefault(f => f switch
         {
@@ -7538,11 +7537,8 @@ public sealed class RdlConverter
             return source.StartsWith('@') ? formula ?? column : column ?? formula;
         }
         // "Table.Column" → "Column", and a formula's or parameter's name without its marker.
-        static string BareLinkName(string source)
-        {
-            int dot = source.IndexOf('.');
-            return (dot >= 0 ? source[(dot + 1)..] : source).Trim('@', '?', '$', '[', ']');
-        }
+        static string BareLinkName(string source) =>
+            FieldNaming.WithoutTable(source).Trim('@', '?', '$', '[', ']');
 
         var bindings = new List<(string ChildParam, string ParentExpr)>();
         foreach (var childParam in sub.Report!.Fields.OfType<ParameterField>())
@@ -9708,8 +9704,7 @@ public sealed class RdlConverter
             string refName = text[(open + 1)..close];
             string refNorm = NormalizeFieldName(refName);
             // Also try stripping "Table." prefix if present (e.g. {Customer.Customer Name})
-            int dotIdx = refNorm.IndexOf('.');
-            string refBare = dotIdx >= 0 ? refNorm[(dotIdx + 1)..] : refNorm;
+            string refBare = NormalizeFieldName(FieldNaming.WithoutTable(refName));
             // Resolve to the DataSet's own declared casing, not the reference's own — this
             // engine's Fields lookup is case-sensitive (see the FieldObject case above).
             // A summary first: "Count of T.Owing" would otherwise be taken for the column.
@@ -10256,8 +10251,7 @@ public sealed class RdlConverter
         static string LastPart(string reference)
         {
             string s = reference.Trim().Trim('{', '}');
-            int dot = s.LastIndexOf('.');
-            return SanitizeName(dot >= 0 ? s[(dot + 1)..] : s);
+            return SanitizeName(FieldNaming.WithoutTable(s));
         }
         static bool IsOtherKind(string reference) => reference.Trim().TrimStart('{') is { Length: > 0 } s && s[0] is '@' or '?' or '#' or '%';
 
@@ -10603,7 +10597,7 @@ public sealed class RdlConverter
     {
         string name = (reference ?? "").Trim().Trim('{', '}').Trim();
         if (name.Length == 0) return null;
-        int dot = name[0] == '@' ? -1 : name.LastIndexOf('.');
+        int dot = FieldNaming.TableStop(name);
         string table = dot >= 0 ? name[..dot] : "";
         string column = dot >= 0 ? name[(dot + 1)..] : name;
         for (int gi = 0; gi < report.Groups.Count; gi++)
