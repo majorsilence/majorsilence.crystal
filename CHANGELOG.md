@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A text column cut at a place the formula works out keeps its text.**
+  `Left({T.Name}, Len({T.Name}) - 1)` printed "0", or nothing: the subtraction made the column
+  read as a number. Only a column the arithmetic is done on is now read as one.
+
 - **A formula, parameter or running total whose name holds a full stop prints, as in Crystal.**
   Only a column is named with its table, "Orders.Amount"; the stop in a formula named "No. of
   Units" is part of its name. Placed on a report, it was read as the column " of Units" of a table

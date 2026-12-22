@@ -10422,6 +10422,9 @@ public sealed class RdlConverter
     /// columns" from "joining them". Same rule the parser's numeric inference already uses.
     /// <c>Val</c> rather than <c>CDbl</c> because it is total: a blank or non-numeric value
     /// yields 0 instead of throwing mid-render.
+    ///
+    /// A column whose text is cut, measured or trimmed is read as text whatever arithmetic
+    /// says where to cut it: Left({T.Name}, Len({T.Name}) - 1) gave "0" for a name.
     /// </summary>
     private static string CoerceStringFieldsForArithmetic(string expr, HashSet<string> stringFieldNames)
     {
@@ -10430,8 +10433,13 @@ public sealed class RdlConverter
         if (expr.IndexOfAny(['-', '*', '/']) < 0) return expr;
 
         return FieldReference.Replace(expr, m =>
-            stringFieldNames.Contains(m.Groups[1].Value) ? $"Val({m.Value})" : m.Value);
+            stringFieldNames.Contains(m.Groups[1].Value) && !TextArgument.IsMatch(expr[..m.Index]) ? $"Val({m.Value})" : m.Value);
     }
+
+    // What stands before a field given to a function as its text.
+    private static readonly System.Text.RegularExpressions.Regex TextArgument =
+        new(@"\b(?:Left|Right|Mid|Len|Trim|LTrim|RTrim|UCase|LCase)\($",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     /// <summary>
     /// Same use-site coercion as <see cref="CoerceStringFieldsForArithmetic"/>, for the
