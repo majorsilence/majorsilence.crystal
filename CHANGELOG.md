@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A field's lines are as far apart as its own line spacing sets them, as in Crystal.** Only a
+  text object's spacing was read: a letter's address set at one and a quarter printed at
+  single spacing, each line higher than Crystal's than the one before it.
+
 - **Text turned on its side prints up or down the page, as in Crystal.** An object's text
   rotation, 90 or 270 degrees, was not read: a table's title set up its left side was broken
   across the narrow width of its box, a letter to a line, its last letters cut off. The lines of

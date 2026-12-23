@@ -2355,6 +2355,9 @@ public sealed partial class RptParser
             name => IsNumericFormula(report, name, visiting));
     }
 
+    internal static Model.Objects.FieldObject? FieldObjectFrom(List<TslvRecord> records) =>
+        ParseFieldObject(records, 0, out _) as Model.Objects.FieldObject;
+
     private static Model.Objects.ReportObject? ParseFieldObject(List<TslvRecord> records, int start,
         out int nextIndex, ReportBuilder? report = null, SectionBuilder? section = null)
     {
@@ -2412,6 +2415,7 @@ public sealed partial class RptParser
         int rotation = 0;
         bool canGrow = false;
         int maxLines = 0;
+        double lineSpacing = 1.0;
         bool interpretsHtml = false;
         var conditions = new List<ConditionalFormat>();
         FormulaHook? sizeHook = null, styleHook = null, topHook = null, bottomHook = null;
@@ -2443,6 +2447,8 @@ public sealed partial class RptParser
             {
                 maxLines = ExtractMaxLines(records[nextIndex]);
                 interpretsHtml |= ExtractInterpretsHtml(records[nextIndex]);
+                lineSpacing = records[nextIndex].ParseChildren().FirstOrDefault(c => c.Tag == TagStringFormatInner) is { } ch
+                    ? StringLineSpacing(ch) : lineSpacing;
             }
             else if (records[nextIndex].Tag == TagDateFormat)
             {
@@ -2631,7 +2637,10 @@ public sealed partial class RptParser
         if (dateFormat is null && summaryFunction == AggregateFunction.Percentage)
             dateFormat = "0.00'%'";
 
-        if (foreColor != null || hAlign != HorizontalAlignment.Default || vAlign != VerticalAlignment.Top || rotation != 0 || dateFormat != null
+        // The spacing is of the lines of text; a number or a date prints one.
+        if (isNumericField || isDateField)
+            lineSpacing = 1.0;
+        if (foreColor != null || hAlign != HorizontalAlignment.Default || vAlign != VerticalAlignment.Top || rotation != 0 || lineSpacing != 1.0 || dateFormat != null
             || borders is not null || conditions.Count > 0 || canGrow || suppressIfDuplicated || interpretsHtml)
             format = new ObjectFormat
             {
@@ -2649,6 +2658,7 @@ public sealed partial class RptParser
                 BorderWidthTwips = borders?.WidthTwips ?? 0, BorderColor = borders?.Color,
                 CanGrow = canGrow,
                 MaxLines = maxLines,
+                LineSpacing = lineSpacing,
                 InterpretsHtml = interpretsHtml,
                 Conditions = conditions,
                 DateFormatsByOrder = dateFormatsByOrder,
@@ -4300,6 +4310,15 @@ public sealed partial class RptParser
     /// </summary>
     private static bool ExtractInterpretsHtml(TslvRecord stringFormat) =>
         stringFormat.ParseChildren().FirstOrDefault(c => c.Tag == TagStringFormatInner) is { } ch && InterpretsHtml(ch);
+
+    /// <summary>
+    /// A field's line spacing as a multiple of the font's own: tag-250 data[18..21] inside its
+    /// string format record, big-endian with 24 bits of fraction, as a text object's paragraph
+    /// keeps its own (see ExtractParagraphLineSpacing). A letter's address in Arial 10 that
+    /// holds 01 40 00 00 prints its lines 1.25 times as far apart as one that holds 01 00 00 00.
+    /// </summary>
+    internal static double StringLineSpacing(TslvRecord ch) =>
+        ch.Data.Length >= 22 && ch.ReadInt32BE(18) / 16777216.0 is > 0 and < 10 and var multiple ? multiple : 1.0;
 
     /// <summary>The flag itself, over the tag-250 payload. See ExtractInterpretsHtml.</summary>
     internal static bool InterpretsHtml(TslvRecord ch) => ch.Data.Length > 15 && ch.Data[15] == 2;

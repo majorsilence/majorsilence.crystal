@@ -66,7 +66,7 @@ public sealed record ObjectFormat
     /// </summary>
     public bool SuppressIfDuplicated { get; init; }
 
-    /// <summary>A text object's line spacing, as a multiple of its font's own: 1 for single.</summary>
+    /// <summary>The spacing of the object's lines, as a multiple of its font's own: 1 for single.</summary>
     public double LineSpacing { get; init; } = 1.0;
 
     /// <summary>
