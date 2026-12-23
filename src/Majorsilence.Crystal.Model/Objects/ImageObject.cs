@@ -24,4 +24,10 @@ public sealed class ImageObject : ReportObject
 
     /// <summary>MIME type sniffed from <see cref="ImageData"/> (e.g. "image/bmp").</summary>
     public string? MimeType { get; set; }
+
+    /// <summary>
+    /// The picture was a metafile whose records leave some of its ground unpainted, where what
+    /// lies beneath it shows. <see cref="ImageData"/> is its raster on a white ground.
+    /// </summary>
+    public bool HasClearGround { get; set; }
 }

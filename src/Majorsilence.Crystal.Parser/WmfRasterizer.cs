@@ -45,12 +45,23 @@ public static class WmfRasterizer
     /// <paramref name="presentation"/> is true for an OLE object's cached presentation
     /// (its \x02OlePres000 stream) rather than a picture's own CONTENTS.
     /// </summary>
-    public static byte[]? TryRasterizeToPng(byte[] data, int offset = 0, bool presentation = false)
+    public static byte[]? TryRasterizeToPng(byte[] data, int offset = 0, bool presentation = false) =>
+        TryRasterizeToPng(data, offset, presentation, out _);
+
+    /// <summary>
+    /// As above; <paramref name="clearGround"/> is true when the picture leaves some of its
+    /// ground unpainted, where Crystal shows what lies beneath it.
+    /// </summary>
+    public static byte[]? TryRasterizeToPng(byte[] data, int offset, bool presentation, out bool clearGround)
     {
+        clearGround = false;
         if (!OperatingSystem.IsWindows()) return null;
         try
         {
-            return RasterizeWindows(data, offset, presentation);
+            using var onWhite = RasterizeWindows(data, offset, presentation, System.Drawing.Color.White);
+            using var onBlack = RasterizeWindows(data, offset, presentation, System.Drawing.Color.Black);
+            clearGround = ShowsGround(onWhite, onBlack);
+            return EncodePng(onWhite);
         }
         catch
         {
@@ -59,7 +70,7 @@ public static class WmfRasterizer
     }
 
     [SupportedOSPlatform("windows")]
-    private static byte[] RasterizeWindows(byte[] data, int offset, bool presentation)
+    private static System.Drawing.Bitmap RasterizeWindows(byte[] data, int offset, bool presentation, System.Drawing.Color ground)
     {
         // A WMF may carry an enhanced-metafile copy of the same picture in comment records.
         // GDI+ draws that copy in its own way, leaving out the raster operations a picture
@@ -68,21 +79,51 @@ public static class WmfRasterizer
         // WMF records, which GDI plays and the copy's comments do not reach.
         var wmf = WmfRecords.Read(data, offset);
         if (presentation && wmf is { WindowWidth: > 0, WindowHeight: > 0 })
-            return PlayPresentation(data, offset, wmf);
+            return PlayPresentation(data, offset, wmf, ground);
         if (!presentation && wmf?.EnhancedCopy is { } copy)
-            return PlayEnhancedCopy(copy);
+            return PlayEnhancedCopy(copy, ground);
 
         using var input = new MemoryStream(data, offset, data.Length - offset);
         using var metafile = new System.Drawing.Imaging.Metafile(input);
         var (width, height) = RasterSize(metafile);
 
-        using var bitmap = new System.Drawing.Bitmap(width, height);
+        var bitmap = new System.Drawing.Bitmap(width, height);
         using (var g = System.Drawing.Graphics.FromImage(bitmap))
         {
-            g.Clear(System.Drawing.Color.White);
+            g.Clear(ground);
             g.DrawImage(metafile, 0, 0, width, height);
         }
-        return EncodePng(bitmap);
+        return bitmap;
+    }
+
+    // Where the same picture played on two grounds differs, its records leave the ground clear.
+    // A picture that is one bitmap may miss its last row or column by rounding, so a fiftieth
+    // of the area is let go.
+    [SupportedOSPlatform("windows")]
+    private static bool ShowsGround(System.Drawing.Bitmap onWhite, System.Drawing.Bitmap onBlack)
+    {
+        int[] white = Pixels(onWhite), black = Pixels(onBlack);
+        int clear = 0;
+        for (int i = 0; i < white.Length; i++)
+            if (white[i] != black[i]) clear++;
+        return clear > white.Length / 50;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static int[] Pixels(System.Drawing.Bitmap bitmap)
+    {
+        var bits = bitmap.LockBits(new System.Drawing.Rectangle(0, 0, bitmap.Width, bitmap.Height),
+            System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        try
+        {
+            var pixels = new int[bitmap.Width * bitmap.Height];
+            Marshal.Copy(bits.Scan0, pixels, 0, pixels.Length);
+            return pixels;
+        }
+        finally
+        {
+            bitmap.UnlockBits(bits);
+        }
     }
 
     // Cap the raster size — metafile logical bounds can be in far-out units. Both sides
@@ -105,13 +146,13 @@ public static class WmfRasterizer
     // wide. The window is in coarse units (often points), so the raster is drawn at the cap
     // on its longer side rather than one pixel a unit.
     [SupportedOSPlatform("windows")]
-    private static byte[] PlayPresentation(byte[] data, int offset, WmfRecords wmf)
+    private static System.Drawing.Bitmap PlayPresentation(byte[] data, int offset, WmfRecords wmf, System.Drawing.Color ground)
     {
         double scale = (double)RasterCap / Math.Max(wmf.WindowWidth, wmf.WindowHeight);
         int width = Math.Clamp((int)Math.Round(wmf.WindowWidth * scale), 1, RasterCap);
         int height = Math.Clamp((int)Math.Round(wmf.WindowHeight * scale), 1, RasterCap);
         byte[] records = data[(offset + wmf.HeaderLength)..];
-        return PlayWithGdi(width, height, hdc =>
+        return PlayWithGdi(width, height, ground, hdc =>
         {
             nint handle = Gdi.SetMetaFileBitsEx((uint)records.Length, records);
             if (handle == 0) throw new InvalidDataException("GDI could not load the metafile.");
@@ -131,12 +172,12 @@ public static class WmfRasterizer
     }
 
     [SupportedOSPlatform("windows")]
-    private static byte[] PlayEnhancedCopy(byte[] emf)
+    private static System.Drawing.Bitmap PlayEnhancedCopy(byte[] emf, System.Drawing.Color ground)
     {
         int width, height;
         using (var metafile = new System.Drawing.Imaging.Metafile(new MemoryStream(emf)))
             (width, height) = RasterSize(metafile);
-        return PlayWithGdi(width, height, hdc =>
+        return PlayWithGdi(width, height, ground, hdc =>
         {
             nint handle = Gdi.SetEnhMetaFileBits((uint)emf.Length, emf);
             if (handle == 0) throw new InvalidDataException("GDI could not load the metafile.");
@@ -153,12 +194,12 @@ public static class WmfRasterizer
     }
 
     [SupportedOSPlatform("windows")]
-    private static byte[] PlayWithGdi(int width, int height, Action<nint> play)
+    private static System.Drawing.Bitmap PlayWithGdi(int width, int height, System.Drawing.Color ground, Action<nint> play)
     {
-        using var bitmap = new System.Drawing.Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+        var bitmap = new System.Drawing.Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
         using (var g = System.Drawing.Graphics.FromImage(bitmap))
         {
-            g.Clear(System.Drawing.Color.White);
+            g.Clear(ground);
             nint hdc = g.GetHdc();
             try
             {
@@ -169,7 +210,7 @@ public static class WmfRasterizer
                 g.ReleaseHdc(hdc);
             }
         }
-        return EncodePng(bitmap);
+        return bitmap;
     }
 
     [SupportedOSPlatform("windows")]

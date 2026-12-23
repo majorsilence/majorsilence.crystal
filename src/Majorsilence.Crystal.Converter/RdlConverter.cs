@@ -5989,7 +5989,8 @@ public sealed class RdlConverter
                     break;
 
                 case ShapeObject shape:
-                    WriteShape(w, shape, shape.Bounds, itemHidden, leftOffsetTwips, topOffsetTwips);
+                    WriteShape(w, shape, shape.Bounds, itemHidden, leftOffsetTwips, topOffsetTwips,
+                        beneath: UnderAPicture(shape, section));
                     break;
 
                 // An on-demand subreport prints its caption, the value of its caption formula or
@@ -6148,6 +6149,17 @@ public sealed class RdlConverter
         }
         return beneath;
     }
+
+    // Crystal draws a section's lines with its boxes, before its pictures and text: a letter's
+    // picture as large as its page, listed before a thick red rule, covers it. The engine draws
+    // the rule over the picture. A line a picture of its section crosses is written at the boxes'
+    // ZIndex, where they have one. A metafile may leave its ground clear, and a line shows between
+    // a watermark's letters; the engine is given it on a white ground, so the line stays over it.
+    private bool UnderAPicture(ShapeObject shape, Section section) =>
+        _boxesBeneath && shape is LineObject && section.Objects.OfType<ImageObject>().Any(p => p.SuppressOverride != true && !p.HasClearGround
+            && (p.Source != ImageSourceKind.Embedded || p.ImageData is not null)
+            && shape.Bounds.Left < p.Bounds.Left + p.Bounds.Width && p.Bounds.Left <= shape.Bounds.Left + shape.Bounds.Width
+            && shape.Bounds.Top < p.Bounds.Top + p.Bounds.Height && p.Bounds.Top <= shape.Bounds.Top + shape.Bounds.Height);
 
     // Starts the Rectangle that draws a piece of a box or upright line and holds the rest of
     // the band's objects, with their offsets taken from its corner. An upright line, and a
@@ -10136,7 +10148,7 @@ public sealed class RdlConverter
     // A line or box at the bounds given, which for a piece of one drawn across sections are
     // the piece's, with no edge where it meets the piece before or after it.
     private void WriteShape(XmlWriter w, ShapeObject shape, ObjectBounds bounds, string? hiddenExpr,
-        int leftOffsetTwips = 0, int topOffsetTwips = 0, bool openTop = false, bool openBottom = false)
+        int leftOffsetTwips = 0, int topOffsetTwips = 0, bool openTop = false, bool openBottom = false, bool beneath = false)
     {
         if (shape is LineObject)
         {
@@ -10162,11 +10174,12 @@ public sealed class RdlConverter
                 w.WriteElementString("Left", RdlNs, TwipsToRdl(Math.Max(0, flat.Left - leftOffsetTwips)));
                 w.WriteElementString("Width", RdlNs, TwipsToRdl(flat.Width));
                 w.WriteElementString("Height", RdlNs, "0pt");
-                if (_writingBeneath)
-                    w.WriteElementString("ZIndex", RdlNs, "-1");
+                if (beneath || _writingBeneath)
+                    w.WriteElementString("ZIndex", RdlNs, beneath ? BoxZIndex : "-1");
             }
             else
-                WriteObjectPosition(w, flat with { Left = flat.Left + LineWidthTwips(shape.Format) / 2 }, leftOffsetTwips, topOffsetTwips);
+                WriteObjectPosition(w, flat with { Left = flat.Left + LineWidthTwips(shape.Format) / 2 }, leftOffsetTwips, topOffsetTwips,
+                    beneath ? BoxZIndex : null);
             WriteItemVisibility(w, hiddenExpr);
             w.WriteStartElement("Style", RdlNs);
             WriteShapeBorder(w, shape.Format, shape.Format.BorderTop);

@@ -3284,11 +3284,12 @@ public sealed partial class RptParser
             int metafileOffset = wmfOffset > 0 ? wmfOffset : WmfRasterizer.FindMetafileOffset(bytes);
             if (metafileOffset >= 0)
             {
-                byte[]? png = WmfRasterizer.TryRasterizeToPng(bytes, metafileOffset, presentation: wmfOffset > 0);
+                byte[]? png = WmfRasterizer.TryRasterizeToPng(bytes, metafileOffset, wmfOffset > 0, out bool clearGround);
                 if (png is not null)
                 {
                     img.ImageData = png;
                     img.MimeType = "image/png";
+                    img.HasClearGround = clearGround;
                     continue;
                 }
                 warnings.Add($"Embedded image {img.EmbeddingIndex} is a WMF/EMF metafile that could not be rasterized — image skipped.");

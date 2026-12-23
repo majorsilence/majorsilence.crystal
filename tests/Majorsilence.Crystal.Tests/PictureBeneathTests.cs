@@ -71,6 +71,36 @@ public class PictureBeneathTests
         Assert.That(ZIndex(doc, "Watermark"), Is.EqualTo(ZIndex(doc, "Heading")));
     }
 
+    // A letter's picture over its page, listed before two rules: one it crosses, one below it.
+    // Crystal draws the rules first, and the picture covers the one.
+    [Test]
+    public void ARuleAPictureCrosses_IsDrawnBeneathIt()
+    {
+        var letter = Letter();
+        LineObject Rule(string name, int top) => new() { Name = name, Bounds = new(1500, top, 3000, 0), Format = new ObjectFormat { BorderTop = 1 } };
+        letter.Sections[0].Objects.AddRange([Rule("Covered", 2000), Rule("Clear", 4300)]);
+        var doc = XDocument.Parse(new RdlConverter().Convert(letter));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ZIndex(doc, "Covered"), Is.LessThan(ZIndex(doc, "Watermark")));
+            Assert.That(ZIndex(doc, "Clear"), Is.Zero);
+        });
+    }
+
+    // A watermark kept as a metafile paints its letters only, and the rule shows between them.
+    [Test]
+    public void ARuleAPictureWithAClearGroundCrosses_StaysOverIt()
+    {
+        var letter = Letter();
+        foreach (var picture in letter.Sections[0].Objects.OfType<ImageObject>()) picture.HasClearGround = true;
+        letter.Sections[0].Objects.Add(new LineObject { Name = "Rule", Bounds = new(1500, 2000, 3000, 0),
+            Format = new ObjectFormat { BorderTop = 1 } });
+        var doc = XDocument.Parse(new RdlConverter().Convert(letter));
+
+        Assert.That(ZIndex(doc, "Rule"), Is.GreaterThan(ZIndex(doc, "Watermark")));
+    }
+
     // A section's colour is an item at the ordinary ZIndex, which would cover the picture.
     [Test]
     public void APicture_IsNotPutBeneathASectionsColour()

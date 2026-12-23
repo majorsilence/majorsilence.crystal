@@ -1920,6 +1920,42 @@ public class RptParserTests
         Assert.That(png[1], Is.EqualTo(0x50));
     }
 
+    // A watermark's letters leave its ground clear; a photograph kept as a metafile fills it.
+    [TestCase(80, true)]
+    [TestCase(100, false)]
+    public void WmfRasterizer_TellsWhetherAPictureLeavesItsGroundClear(int paintedWidth, bool clear)
+    {
+        Assume.That(OperatingSystem.IsWindows(), Is.True, "GDI+ rasterization is Windows-only");
+
+        var stream = new MemoryStream();
+        using (var referenceBitmap = new System.Drawing.Bitmap(1, 1))
+        using (var referenceGraphics = System.Drawing.Graphics.FromImage(referenceBitmap))
+        {
+            nint hdc = referenceGraphics.GetHdc();
+            try
+            {
+                using var metafile = new System.Drawing.Imaging.Metafile(stream, hdc,
+                    new System.Drawing.Rectangle(0, 0, 100, 50), System.Drawing.Imaging.MetafileFrameUnit.Pixel);
+                using var g = System.Drawing.Graphics.FromImage(metafile);
+                // The frame is drawn on, so both pictures have the same bounds.
+                g.FillRectangle(System.Drawing.Brushes.Navy, 0, 0, paintedWidth, 50);
+                g.FillRectangle(System.Drawing.Brushes.Navy, 0, 49, 100, 1);
+            }
+            finally
+            {
+                referenceGraphics.ReleaseHdc(hdc);
+            }
+        }
+
+        byte[]? png = WmfRasterizer.TryRasterizeToPng(stream.ToArray(), 0, false, out bool clearGround);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(png, Is.Not.Null);
+            Assert.That(clearGround, Is.EqualTo(clear));
+        });
+    }
+
     // A paragraph kept as a picture is far wider than the raster cap: the picture shrinks
     // to it whole, keeping its shape, rather than being cut down across alone.
     [Test]

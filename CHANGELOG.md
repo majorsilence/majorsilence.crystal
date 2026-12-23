@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A picture covers the lines it crosses, as in Crystal.** Crystal draws a section's lines before
+  its pictures: a thick rule under a letter's full-page picture printed over it. A line across a
+  watermark whose ground is clear stays as it was.
+
 - **A text typed with a final Enter in another colour prints in its own, as in Crystal.** The
   empty last paragraph's colour was taken for the text's: a grey address set up a letter's edge
   printed black.
