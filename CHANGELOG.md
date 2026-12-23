@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A page footer suppressed by its box takes no room at the foot of the page, whatever it holds.**
+  One with a page number in it was written with the number hidden and still took its height, so a
+  listing printed a record less on each page than Crystal does.
+
 - **A section longer than a page goes on to the next page where Crystal cuts it.** Crystal prints
   what fits, cuts above the first object that would cross the page's end, and starts the next
   page with it. Such a section was printed whole on its page, so a form's signature line or a

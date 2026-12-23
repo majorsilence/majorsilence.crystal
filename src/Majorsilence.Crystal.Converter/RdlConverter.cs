@@ -7827,7 +7827,10 @@ public sealed class RdlConverter
         // page after it. So an empty footer is written with its height and no ReportItems,
         // which RDL allows and the engine requires: an empty ReportItems is fatal (see
         // HasRenderableContent). So does one that keeps its room though suppressed
-        // (SuppressedPageFooterKeepsItsRoom). Any other suppressed one is left out as before.
+        // (SuppressedPageFooterKeepsItsRoom). Any other suppressed one is left out, with what it
+        // holds: written with its objects hidden it still took its height, and a listing whose
+        // suppressed footer holds a page number broke its pages that much above Crystal's.
+        if (SuppressedOutright(section)) return;
         bool hasContent = HasRenderableContent(section);
         bool takesRoom = SuppressedPageFooterKeepsItsRoom(section)
             || (!section.Suppress && section.SuppressFormula is null);
@@ -7857,8 +7860,11 @@ public sealed class RdlConverter
     // One with a formula and the box clear is left as it was, without room: the one such
     // report measured fits a group's footers on its page only so.
     private static bool SuppressedPageFooterKeepsItsRoom(Section section) =>
-        section.Type == SectionType.PageFooter && section.Suppress
-        && !string.IsNullOrWhiteSpace(
+        section.Type == SectionType.PageFooter && section.Suppress && !SuppressedOutright(section);
+
+    // Suppressed by the box alone, with no formula or one that is only comments.
+    private static bool SuppressedOutright(Section section) =>
+        section.Suppress && string.IsNullOrWhiteSpace(
             System.Text.RegularExpressions.Regex.Replace(section.SuppressFormula ?? "", @"//[^\r\n]*", ""));
 
     /// <summary>
