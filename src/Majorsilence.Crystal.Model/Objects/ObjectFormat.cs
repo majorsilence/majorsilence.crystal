@@ -17,6 +17,8 @@ public sealed record ObjectFormat
     public string? ForeColor { get; init; }
     public string? BackColor { get; init; }
     public HorizontalAlignment HAlign { get; init; } = HorizontalAlignment.Default;
+    /// <summary>Where the object's lines stand in a box taller than they are.</summary>
+    public VerticalAlignment VAlign { get; init; } = VerticalAlignment.Top;
     /// <summary>Per-edge border style codes (0 = none, 1 = single, 2 = double, 3 = dashed,
     /// 4 = dotted). A report's "underline" beneath a column label and the box around a
     /// title are these, not drawn line objects.</summary>
@@ -200,3 +202,6 @@ public enum ConditionalOperator { LessThan, GreaterThan }
 // TextAlign is General/Left/Center/Right - so the converter emits the name the target
 // engine understands, and a consumer that does not know it falls back to its default.
 public enum HorizontalAlignment { Default, Left, Center, Right, Justify }
+
+/// <summary>Crystal's vertical alignments. Almost every object's is Top.</summary>
+public enum VerticalAlignment { Top, Middle, Bottom }

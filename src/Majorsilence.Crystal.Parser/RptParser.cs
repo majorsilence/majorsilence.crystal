@@ -2408,6 +2408,7 @@ public sealed partial class RptParser
         CurrencySymbolHooks? numericHooks = null, currencyHooks = null;
         (byte L, byte R, byte T, byte B, bool Shadow, string? BackColor, int WidthTwips, string? Color)? borders = null;
         HorizontalAlignment hAlign = HorizontalAlignment.Default;
+        VerticalAlignment vAlign = VerticalAlignment.Top;
         bool canGrow = false;
         int maxLines = 0;
         bool interpretsHtml = false;
@@ -2427,7 +2428,10 @@ public sealed partial class RptParser
                 styleHook ??= NamedHook(records[nextIndex], TagFontColour, 4, "Font_Style");
             }
             else if (records[nextIndex].Tag == TagObjectProps)
+            {
                 (hAlign, canGrow) = ExtractObjectProps(records[nextIndex]);
+                vAlign = ExtractVerticalAlignment(records[nextIndex]);
+            }
             else if (records[nextIndex].Tag == TagCommonFormat)
             {
                 usesMachineFormats |= ExtractUsesMachineFormats(records[nextIndex]);
@@ -2625,13 +2629,13 @@ public sealed partial class RptParser
         if (dateFormat is null && summaryFunction == AggregateFunction.Percentage)
             dateFormat = "0.00'%'";
 
-        if (foreColor != null || hAlign != HorizontalAlignment.Default || dateFormat != null
+        if (foreColor != null || hAlign != HorizontalAlignment.Default || vAlign != VerticalAlignment.Top || dateFormat != null
             || borders is not null || conditions.Count > 0 || canGrow || suppressIfDuplicated || interpretsHtml)
             format = new ObjectFormat
             {
                 FontName = format.FontName, FontSize = format.FontSize, Bold = format.Bold,
                 Italic = format.Italic, Underline = format.Underline, ForeColor = foreColor,
-                HAlign = hAlign, FormatString = dateFormat,
+                HAlign = hAlign, VAlign = vAlign, FormatString = dateFormat,
                 FormatAfterMachineDate = machineJoin,
                 // The time record's own designators, where the format prints its time.
                 AmDesignator = ownDesignators?.Am,
@@ -3392,6 +3396,7 @@ public sealed partial class RptParser
         string? foreColor = null;
         (byte L, byte R, byte T, byte B, bool Shadow, string? BackColor, int WidthTwips, string? Color)? borders = null;
         HorizontalAlignment hAlign = HorizontalAlignment.Default;
+        VerticalAlignment vAlign = VerticalAlignment.Top;
         // The alignment of the first paragraph that prints anything. An empty first paragraph's
         // own alignment does not show: an invoice's closing message, typed after an empty
         // paragraph set at the left, prints centred in Crystal as its own paragraphs are.
@@ -3461,7 +3466,10 @@ public sealed partial class RptParser
             else if (records[nextIndex].Tag == TagObjectBorder)
                 borders ??= ExtractBorders(records[nextIndex]);
             else if (records[nextIndex].Tag == TagObjectProps)
+            {
                 (hAlign, canGrow) = ExtractObjectProps(records[nextIndex]);
+                vAlign = ExtractVerticalAlignment(records[nextIndex]);
+            }
             else if (records[nextIndex].Tag == TagTextParagraph)
             {
                 currentAlign = ExtractParagraphAlignment(records[nextIndex]);
@@ -3548,13 +3556,13 @@ public sealed partial class RptParser
         // Where the two are both set and disagree, the real engine renders the
         // paragraph's alignment.
         hAlign = paragraphAlign ?? firstAlign ?? hAlign;
-        if (foreColor != null || hAlign != HorizontalAlignment.Default || borders is not null
+        if (foreColor != null || hAlign != HorizontalAlignment.Default || vAlign != VerticalAlignment.Top || borders is not null
             || conditions.Count > 0 || canGrow || lineSpacing is not null and not 1.0)
             format = new ObjectFormat
             {
                 FontName = format.FontName, FontSize = format.FontSize, Bold = format.Bold,
                 Italic = format.Italic, Underline = format.Underline, ForeColor = foreColor,
-                HAlign = hAlign,
+                HAlign = hAlign, VAlign = vAlign,
                 BorderLeft = borders?.L ?? 0, BorderRight = borders?.R ?? 0,
                 BorderTop = borders?.T ?? 0, BorderBottom = borders?.B ?? 0,
                 DropShadow = borders?.Shadow ?? false, BackColor = borders?.BackColor,
@@ -3567,8 +3575,12 @@ public sealed partial class RptParser
 
         // A label typed with a final Enter ends in an empty paragraph. Kept, it became a blank
         // last line that a growing or bottom-aligned label made room for.
+        int emptyLinesAfter = 0;
         while (text.Length > 0 && text[^1] == '\n')
+        {
             text.Length--;
+            emptyLinesAfter++;
+        }
         var runs = TextRuns(pieces, text.Length);
         // A paragraph whose record holds no spacing is spaced as the text is, not taken as single
         // and set apart from paragraphs spaced otherwise.
@@ -3591,7 +3603,7 @@ public sealed partial class RptParser
                 SuppressIfDuplicated = ExtractTextSuppressIfDuplicated(wrapper),
             },
             FieldFormats = fieldFormats, FieldNumberFormats = numberFormats, Runs = runs,
-            Paragraphs = paragraphs,
+            Paragraphs = paragraphs, EmptyLinesAfter = emptyLinesAfter,
             TypedBraces = [.. Regex.Matches(typedText.ToString(), @"\{([^{}\n]+)\}").Select(m => m.Groups[1].Value)
                 .Where(typed => !embeddedNames.ContainsKey(typed)).Distinct(StringComparer.OrdinalIgnoreCase)],
         };
@@ -3951,6 +3963,7 @@ public sealed partial class RptParser
     ///                suppressed and its export leaves out, has 00 00. It was read as
     ///                lockToSection and ignored, so every suppressed object printed.
     ///   data[2]    = case() alignment code (0=unset, 1=left, 2=center, 3=right, 4=justify)
+    ///   data[3]    = vertical alignment: 6 top, 7 middle, 8 bottom
     ///   data[9]    = Can Grow (Int16 BE bool at data[8..9]; the high byte is always zero)
     ///
     /// Can Grow is Crystal's "let this object take as many lines as its value needs"
@@ -3996,6 +4009,17 @@ public sealed partial class RptParser
     private static bool IsSuppressedObject(TslvRecord objProps) =>
         objProps.ParseChildren().FirstOrDefault(c => c.Tag == TagObjectPropsInner && c.Data.Length >= 2) is { } ch
         && ch.Data[0] == 0 && ch.Data[1] == 0;
+
+    // An object's vertical alignment, the tag-252 data[3] above. Of a few thousand reports
+    // about one in fifty sets one other than top, and each object that does prints lower in
+    // Crystal's render by the room its lines leave in its box, or half of it.
+    private static VerticalAlignment ExtractVerticalAlignment(TslvRecord objProps) =>
+        objProps.ParseChildren().FirstOrDefault(c => c.Tag == TagObjectPropsInner && c.Data.Length >= 4)?.Data[3] switch
+        {
+            7 => VerticalAlignment.Middle,
+            8 => VerticalAlignment.Bottom,
+            _ => VerticalAlignment.Top,
+        };
 
     // Both the object-level record and the paragraph record spell alignment the same
     // way. 0 means unset, and only the object-level record ever uses it. Unset and Left

@@ -4326,7 +4326,7 @@ public sealed class RdlConverter
             : (bold ? new ObjectFormat { Bold = true } : null);
         WriteObjectStyle(w, effectiveFormat, value, (frame is null ? inset : borderPadding) + cellBreak, boxHeightTwips,
             cellRoomBelow: frame is null && cellGrows, onlyWithValue: format is { IsTextObject: false },
-            behindColor: frame is null ? _bandBackColor : null, section: _rowSection);
+            behindColor: frame is null ? _bandBackColor : null, section: _rowSection, ownBox: frame is not null);
         w.WriteEndElement(); // Textbox
         if (frame is not null)
         {
@@ -5040,10 +5040,15 @@ public sealed class RdlConverter
     // onlyWithValue: the object is a field, which Crystal draws no border around, and no
     // background behind, where it prints nothing (see below); behindColor is then the colour
     // behind it, that of the band whose cell it fills.
+    // ownBox: the textbox is the object's box, not a table cell that may be taller than it.
+    // lineCount is how many lines the text prints on where that is known, and emptyLinesAfter
+    // how many empty ones end it, and drawnHeightTwips the height the object was drawn at, where
+    // the box is given room to grow in; the three are for the vertical alignment (AlignVertically).
     private void WriteObjectStyle(XmlWriter w, ObjectFormat? fmt,
         string? valueExpr = null, CellInset inset = default, int? boxHeightTwips = null,
         bool cellRoomBelow = false, bool onlyWithValue = false, double? tallestRunPitch = null, string? behindColor = null,
-        Section? section = null, FontChanges? fontChanges = null)
+        Section? section = null, FontChanges? fontChanges = null, bool ownBox = false,
+        int? lineCount = null, int emptyLinesAfter = 0, int? drawnHeightTwips = null)
     {
         if (fmt is null && inset == default) return;
         // Highlighting rules compare the object's own value, so they can only be emitted
@@ -5086,6 +5091,7 @@ public sealed class RdlConverter
         // A field Crystal interprets as HTML is laid out as a text object is, whatever it
         // holds: the runtime draws a no-printer report's Arial 8 field holding "a", set to
         // interpret HTML, 1.05pt lower than the plain field, level with a text object's line.
+        bool engineAligns = false;
         var (drop, topPadding, bottomPadding, lineHeight) = Layout(fmt);
         (int Drop, int Top, int Bottom, string? LineHeight) Layout(ObjectFormat? fmt)
         {
@@ -5141,8 +5147,46 @@ public sealed class RdlConverter
                         + extraTwips + EngineLineTwips(fontChanges?.Main ?? fmt, fontChanges?.Main.FontSize ?? fontSize)) + 1;
                     bottomPadding += height - fit;
                 }
+                AlignVertically(fmt, pitch * fmt.LineSpacing * 20, fontSize);
             }
             return (drop, topPadding, bottomPadding, lineHeight);
+
+            // Crystal centres an object's lines in its box, or stands them at its foot, as a
+            // block of the lines at their pitch, an empty one that ends the text included: a
+            // one-line 185-twip heading in a box 465 twips tall prints 140 twips down it, one of
+            // two lines 47, and a 189-twip line set at the foot of a 277-twip box 88. Lines
+            // taller than their box start at its top. The room above them is padding, taken back
+            // off the bottom as the drop is.
+            //
+            // How many lines a value makes is not always known here. The engine then centres or
+            // drops them itself, by the letters of the lines, their ascent and descent, and the
+            // padding makes up what a line's pitch and first baseline differ from that by.
+            void AlignVertically(ObjectFormat fmt, double pitchTwips, double fontSize)
+            {
+                if (fmt.VAlign == VerticalAlignment.Top || (drawnHeightTwips ?? boxHeightTwips) is not int box)
+                    return;
+                bool middle = fmt.VAlign == VerticalAlignment.Middle;
+                bool html = fmt.InterpretsHtml && fmt.IsTextObject;
+                int? lines = lineCount ?? (!html && (!ownBox || fmt.CanGrow || fmt.InterpretsHtml
+                    || CrystalLinesIn(box, pitchTwips) == 1) ? 1 : null);
+                if (lines is int count)
+                {
+                    double room = box - (count + emptyLinesAfter) * pitchTwips - (fontChanges?.ExtraTwips ?? 0);
+                    int above = (int)Math.Round(Math.Max(0, middle ? room / 2 : room));
+                    topPadding += above;
+                    bottomPadding -= above;
+                }
+                else if (!html)
+                {
+                    engineAligns = true;
+                    int both = topPadding + bottomPadding;
+                    double foot = pitchTwips * (1 + emptyLinesAfter) - EngineLineTwips(fmt, fontSize) - drop;
+                    bottomPadding = (int)Math.Round(middle
+                        ? (both + inset.Bottom - inset.Top + foot - drop) / 2.0
+                        : inset.Bottom + foot);
+                    topPadding = both - bottomPadding;
+                }
+            }
         }
 
         // A Font Size formula sets the size record by record, and with it everything this sets
@@ -5317,6 +5361,8 @@ public sealed class RdlConverter
             w.WriteElementString("Language", RdlNs, "en-US");
         if (fmt.HAlign != HorizontalAlignment.Default)
             w.WriteElementString("TextAlign", RdlNs, RdlTextAlign(fmt.HAlign));
+        if (engineAligns)
+            w.WriteElementString("VerticalAlign", RdlNs, fmt.VAlign.ToString());
         w.WriteEndElement(); // Style
     }
 
@@ -5830,7 +5876,9 @@ public sealed class RdlConverter
                         boxHeightTwips: textRoom.Height,
                         tallestRunPitch: runsHtml is null ? null
                             : text.Runs.Select(r => TallerStyledPitch(r, htmlFormat!)).Max(),
-                        fontChanges: fontChanges);
+                        fontChanges: fontChanges, ownBox: true,
+                        lineCount: LineCountOf(text), emptyLinesAfter: text.EmptyLinesAfter,
+                        drawnHeightTwips: text.Bounds.Height);
                     w.WriteEndElement();
                     WriteGrowthHolderEnd(w, textHeld);
                     break;
@@ -5869,7 +5917,7 @@ public sealed class RdlConverter
                         fieldBreak.LineBreaks);
                     fieldPadding += fieldBreak;
                     WriteObjectStyle(w, fieldFormat, fieldValue, inset: fieldPadding, boxHeightTwips: fieldRoom.Height,
-                        onlyWithValue: true, section: section);
+                        onlyWithValue: true, section: section, ownBox: true, drawnHeightTwips: field.Bounds.Height);
                     w.WriteEndElement();
                     WriteGrowthHolderEnd(w, fieldHeld);
                     break;
@@ -6604,6 +6652,7 @@ public sealed class RdlConverter
         var pieces = new List<ReportObject>();
         int top = text.Bounds.Top, bottom = text.Bounds.Top + text.Bounds.Height;
         int runStart = 0;
+        double printed = 0;
         for (int b = 0; b < blocks.Count && top < bottom; b++)
         {
             var (first, end) = blocks[b];
@@ -6627,6 +6676,7 @@ public sealed class RdlConverter
                 FontName = font.FontName ?? fmt.FontName, FontSize = font.FontSize ?? fmt.FontSize,
                 Bold = font.Bold, Italic = font.Italic, Underline = font.Underline, MainRun = null,
                 HAlign = PrintingParagraphs(lines, paragraphs).Concat(paragraphs).FirstOrDefault()?.Alignment ?? fmt.HAlign,
+                VAlign = VerticalAlignment.Top,
             };
             bool lastPiece = b == blocks.Count - 1;
             // The last piece keeps the rest of the box, so its lines may break as the whole
@@ -6646,7 +6696,16 @@ public sealed class RdlConverter
                 Paragraphs = paragraphs,
                 Runs = runs.Count > 1 ? runs : [], TypedBraces = text.TypedBraces,
             });
+            printed += (lines.Split('\n').Length + (lastPiece ? text.EmptyLinesAfter : 0)) * pitch * fmt.LineSpacing * 20;
             top += height;
+        }
+        // The pieces stand in the box together, centred or at its foot (see AlignVertically), the
+        // last taken for as many lines as were typed.
+        if (fmt.VAlign != VerticalAlignment.Top && text.Bounds.Height - printed is > 0 and var room)
+        {
+            int above = (int)Math.Round(fmt.VAlign == VerticalAlignment.Middle ? room / 2 : room);
+            foreach (var piece in pieces)
+                piece.Bounds = piece.Bounds with { Top = piece.Bounds.Top + above };
         }
         return pieces;
     }
@@ -6664,6 +6723,19 @@ public sealed class RdlConverter
                     from[TextObject.FormatKey(reference, nth)] = format;
         }
         return from;
+    }
+
+    // How many lines a text object prints on, where each line typed fits across its box and
+    // none holds a field, whose value may break it, or its box holds one line. As many as fill
+    // the box stand at its top whatever their values add.
+    private int? LineCountOf(TextObject text)
+    {
+        string[] lines = text.Text.Split('\n');
+        if (text.Format is not { FontSize: double size } fmt || LinePitchPoints(fmt, size) is not double pitch)
+            return null;
+        bool fills = (lines.Length + text.EmptyLinesAfter) * pitch * fmt.LineSpacing * 20 >= text.Bounds.Height;
+        return fills || lines.All(line => !line.Contains('{') && FitsOnOneLine(line, fmt, text.Bounds.Width))
+            ? lines.Length : null;
     }
 
     // The paragraphs of a text object's text from start, length long, from where that piece

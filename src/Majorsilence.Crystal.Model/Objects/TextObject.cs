@@ -44,6 +44,12 @@ public sealed class TextObject : ReportObject
     /// object's alignment is theirs.
     /// </summary>
     public IReadOnlyList<TextParagraph> Paragraphs { get; init; } = [];
+
+    /// <summary>
+    /// How many empty paragraphs end the text. <see cref="Text"/> leaves them out, but they are
+    /// lines of the block Crystal centres in the box or stands at its foot.
+    /// </summary>
+    public int EmptyLinesAfter { get; init; }
 }
 
 /// <summary>

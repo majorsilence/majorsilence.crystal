@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **An object set to the middle or the bottom of its box prints there, as in Crystal.** Crystal
+  stands the object's lines in the box as a block, half or all of the room left above them, an
+  empty line that ends the text among them, and starts lines taller than the box at its top.
+  The setting was not read, so a letterhead beside its crest, the headings in a bill's boxes
+  and the totals under a rule printed at the top of theirs, up to a line high.
+
 - **A field that is in a text twice prints each time in the format it has there, as in Crystal.**
   A letter "for the year 2024" that ends "by June 30, 2,024.00" has one parameter set two ways;
   both printed in the last one's format.
