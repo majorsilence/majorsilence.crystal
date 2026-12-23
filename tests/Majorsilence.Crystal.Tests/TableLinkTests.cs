@@ -140,7 +140,7 @@ public class TableLinkTests
 
     private static byte[] Table(int id, string name, string alias, int fieldSchema, params (int Id, string Name, int Type)[] fields) =>
         Rec(3, 0x0905,
-            [.. Int(id), .. Str(name), .. Int(0), 1, .. Str($"db.dbo.{name}"),
+            [.. Int(id), .. Str(name), .. Str(""), .. Str($"db.dbo.{name}"),
              .. Int(2), .. Str("db"), .. Str("dbo"), .. Int(1), .. Str(alias), .. Int(1), .. Int(fields.Length)],
             fields.SelectMany(f => Field(f.Id, f.Name, f.Type, 4, fieldSchema)).ToArray());
 
@@ -186,7 +186,7 @@ public class TableLinkTests
         // Empty through ODBC; the column's name through ADO.NET; a .NET type name on a table
         // named after a class; an Access column's description through DAO.
         byte[] table = Rec(3, 0x0905,
-            [.. Int(10), .. Str("Sales"), .. Int(0), 1, .. Str("Sales"),
+            [.. Int(10), .. Str("Sales"), .. Str(""), .. Str("Sales"),
              .. Int(0), .. Int(1), .. Str("Sales"), .. Int(1), .. Int(4)],
             Field(11, "Region", 11, 50, 0x0905),
             Field(12, "Year", 4, 4, 0x0905, "Year"),
@@ -201,6 +201,24 @@ public class TableLinkTests
         {
             ("Region", 11, 50), ("Year", 4, 4), ("Amount", 6, 8), ("Employee ID", 4, 4)
         }));
+    }
+
+    // A table's second string is empty through most drivers. A template designed on a .NET
+    // DataSet has the table's name there again, and lost its whole table list and its links.
+    [Test]
+    public void GraphReader_ReadsATable_WhoseSecondStringIsNotEmpty()
+    {
+        byte[] table = Rec(3, 0x0905,
+            [.. Int(10), .. Str("Sales"), .. Str("Sales"), .. Str("Sales"),
+             .. Int(0), .. Int(1), .. Str("SalesByYear"), .. Int(1), .. Int(1)],
+            Field(11, "Region", 11, 50, 0x0905, "Region"));
+        byte[] payload = Rec(1, 0x0902, Rec(2, 0x0902,
+            Int(0), Str("crdb_dataset.dll"), Str("Dataset Consumer"), Str("SalesDataSet"), table));
+
+        var graph = Majorsilence.Crystal.Parser.Sections.QeDependencyGraphReader.Read(payload);
+
+        Assert.That(graph.Tables.Select(t => (t.Name, t.QualifiedName, t.Alias)), Is.EqualTo(new[] { ("Sales", "Sales", "SalesByYear") }));
+        Assert.That(graph.Tables.Single().Fields.Select(f => (f.Name, f.ValueType)), Is.EqualTo(new[] { ("Region", 11) }));
     }
 
     [Test]

@@ -31,6 +31,38 @@ public class TableDataTests
         return dt;
     }
 
+    // A receipt moved off the table OldTotals: an old formula still names it, so the field
+    // dictionary's Amount and Code are its, while the page prints the columns Orders has.
+    [Test]
+    public void AColumnKeptUnderATableTheReportNoLongerHas_TakesTheValuesOfTheOneThatHasIt()
+    {
+        var report = TwoTables(TableJoinType.Inner);
+        report.Fields.AddRange([
+            new DatabaseField { Name = "Amount", ColumnName = "Amount", TableName = "OldTotals" },
+            new DatabaseField { Name = "Code", ColumnName = "Code", TableName = "OldTotals" },
+            new DatabaseField { Name = "Gone", ColumnName = "Gone", TableName = "OldTotals" }]);
+        report.Sections.Add(new Section
+        {
+            Type = SectionType.Details,
+            Objects = [new FieldObject { Name = "Code1", FieldName = "Code", TableName = "Orders" }]
+        });
+        var warnings = new List<string>();
+
+        var joined = TableJoiner.Join(report, new Dictionary<string, DataTable>
+        {
+            ["Customer"] = Table(["Customer ID", "Customer Name", "Code"], [1, "Alice", "of the customer"]),
+            ["Orders"] = Table(["Customer ID", "Order Amount", "Amount", "Code"], [1, 10, 12.5m, "of the order"])
+        }, warnings);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(joined.Rows[0]["OldTotals.Amount"], Is.EqualTo(12.5m), "only Orders has it");
+            Assert.That(joined.Rows[0]["OldTotals.Code"], Is.EqualTo("of the order"), "both have it, and the page prints the order's");
+            Assert.That(joined.Columns.Contains("OldTotals.Gone"), Is.False);
+            Assert.That(warnings, Is.Empty);
+        });
+    }
+
     private static ReportDefinition TwoTables(TableJoinType join, params TableLink[] extraLinks)
     {
         var report = new ReportDefinition

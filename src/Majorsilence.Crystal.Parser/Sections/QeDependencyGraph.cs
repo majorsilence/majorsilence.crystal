@@ -152,8 +152,8 @@ public static class QeDependencyGraphReader
         };
     }
 
-    // id, name, int32, byte, qualified name, int32 count, that many qualifier parts, int32,
-    // alias, int32, field count, then the field records.
+    // id, name, a second string, qualified name, int32 count, that many qualifier parts,
+    // int32, alias, int32, field count, then the field records.
     private static QeTable? ReadTable(Record rec)
     {
         var d = rec.Data;
@@ -162,7 +162,8 @@ public static class QeDependencyGraphReader
         int id = ReadInt(d, ref p);
         string? name = ReadString(d, ref p);
         if (name is null) return null;
-        p += 5;
+        // Empty through most drivers; the table's name again through a .NET DataSet.
+        if (ReadString(d, ref p) is null) return null;
         string? qualified = ReadString(d, ref p);
         if (qualified is null) return null;
         int partCount = ReadInt(d, ref p);

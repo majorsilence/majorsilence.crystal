@@ -1,6 +1,7 @@
 using System.Data;
 using Majorsilence.Crystal.Model;
 using Majorsilence.Crystal.Model.Fields;
+using Majorsilence.Crystal.Model.Objects;
 
 namespace Majorsilence.Crystal.Runtime;
 
@@ -20,9 +21,15 @@ public static class TableJoiner
     /// are in already, keeps the rows that satisfy it. A table no link reaches is
     /// cross-joined, as Crystal queries it, when the report reads a field of it; Crystal does
     /// not read one it takes no field from, and its rows are left out. Tables the caller did
-    /// not push are reported and left out, with the links that need them.
+    /// not push are reported and left out, with the links that need them, where Crystal prints
+    /// nothing at all: it fails a report one of whose tables was given no data.
     /// </summary>
-    public static DataTable Join(ReportDefinition report, IReadOnlyDictionary<string, DataTable> tables, List<string> warnings)
+    public static DataTable Join(ReportDefinition report, IReadOnlyDictionary<string, DataTable> tables, List<string> warnings) =>
+        Join(report, tables, warnings, "TableData", "report");
+
+    /// <summary>As the public one, for the warnings to name the override and what it is for.</summary>
+    internal static DataTable Join(ReportDefinition report, IReadOnlyDictionary<string, DataTable> tables, List<string> warnings,
+        string label, string reader)
     {
         var byAlias = new Dictionary<string, DataTable>(StringComparer.OrdinalIgnoreCase);
         foreach (var (name, table) in tables)
@@ -35,10 +42,10 @@ public static class TableJoiner
                 .Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         foreach (var name in byAlias.Keys)
             if (!reportTables.Contains(name, StringComparer.OrdinalIgnoreCase))
-                warnings.Add($"TableData: the report has no table named '{name}'; it is not used.");
+                warnings.Add($"{label}: the {reader} has no table named '{name}'; it is not used.");
         var order = reportTables.Where(byAlias.ContainsKey).Where(report.ReadsTable).ToList();
         foreach (var missing in reportTables.Where(t => !byAlias.ContainsKey(t)).Where(report.ReadsTable))
-            warnings.Add($"TableData: no data was pushed for table '{missing}'; it renders empty.");
+            warnings.Add($"{label}: no data was pushed for table '{missing}'; it renders empty.");
 
         var result = new DataTable();
         if (order.Count == 0) return result;
@@ -94,6 +101,7 @@ public static class TableJoiner
         }
 
         AddBareNames(result);
+        AddLeftoverNames(report, reportTables, result);
         return result;
     }
 
@@ -424,6 +432,33 @@ public static class TableJoiner
         foreach (DataRow row in table.Rows)
             q.Rows.Add(row.ItemArray);
         return q;
+    }
+
+    // A field can keep the name of a table since taken out of the report, when an old formula
+    // still says it, and the converted report then reads "OldTable.Column", which nobody can
+    // push. Its values are those of the table that has the column now: the only one, or the one
+    // a field on the page, a group or a sort names, or else the report's first.
+    private static void AddLeftoverNames(ReportDefinition report, List<string> reportTables, DataTable result)
+    {
+        var named = report.Sections.SelectMany(s => s.Objects).OfType<FieldObject>().Select(o => (Table: o.TableName, Column: o.FieldName))
+            .Concat(report.Groups.Select(g => (Table: g.TableName, Column: g.FieldName)))
+            .Concat(report.SortFields.Select(s => (Table: s.TableName, Column: s.FieldName)))
+            .Where(n => n.Table.Length > 0).ToList();
+        foreach (var field in report.Fields.OfType<DatabaseField>())
+        {
+            string leftover = $"{field.TableName}.{field.ColumnName}";
+            if (field.TableName.Length == 0 || reportTables.Contains(field.TableName, StringComparer.OrdinalIgnoreCase)
+                || result.Columns.Contains(leftover))
+                continue;
+            var source = named.Where(n => string.Equals(n.Column, field.ColumnName, StringComparison.OrdinalIgnoreCase)).Select(n => n.Table)
+                .Concat(reportTables)
+                .Select(t => result.Columns[$"{t}.{field.ColumnName}"])
+                .FirstOrDefault(c => c is not null);
+            if (source is null) continue;
+            var added = result.Columns.Add(leftover, source.DataType);
+            foreach (DataRow row in result.Rows)
+                row[added] = row[source];
+        }
     }
 
     // For every "Alias.Column" whose Column no other table in the result has, the same
