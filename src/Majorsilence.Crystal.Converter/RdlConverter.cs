@@ -5048,7 +5048,7 @@ public sealed class RdlConverter
         string? valueExpr = null, CellInset inset = default, int? boxHeightTwips = null,
         bool cellRoomBelow = false, bool onlyWithValue = false, double? tallestRunPitch = null, string? behindColor = null,
         Section? section = null, FontChanges? fontChanges = null, bool ownBox = false,
-        int? lineCount = null, int emptyLinesAfter = 0, int? drawnHeightTwips = null)
+        int? lineCount = null, int emptyLinesAfter = 0, int? drawnHeightTwips = null, bool oneLineRuns = false)
     {
         if (fmt is null && inset == default) return;
         // Highlighting rules compare the object's own value, so they can only be emitted
@@ -5151,6 +5151,11 @@ public sealed class RdlConverter
             }
             if (WritingModeOf(fmt) is not null)
                 topPadding = bottomPadding = 0;
+            // Runs on one line in html (RunsFitOnOneLine): the engine starts a smaller one below
+            // a larger, and leaves it out as a line of its own where it reaches the box's foot.
+            // There is no other line to leave out, so the foot is put well below.
+            if (oneLineRuns)
+                bottomPadding = Math.Min(bottomPadding, -topPadding - (boxHeightTwips ?? 0));
             return (drop, topPadding, bottomPadding, lineHeight);
 
             // Crystal centres an object's lines in its box, or stands them at its foot, as a
@@ -5863,14 +5868,15 @@ public sealed class RdlConverter
                     // Runs in bold, italic or underline are written as html (see RunsAsHtml).
                     // Text turned on its side is one line along the box's height, and only one font.
                     bool turned = WritingModeOf(text.Format) is not null;
-                    string? runsHtml = turned || PrintsOnOneLine(text, report) ? null
-                        : RunsAsHtml(text, justified: JustifiesValues(text, textRoom.Width, report));
+                    bool oneLine = PrintsOnOneLine(text, report);
+                    string? runsHtml = turned || oneLine && !RunsFitOnOneLine(text) ? null
+                        : RunsAsHtml(text, justified: !oneLine && JustifiesValues(text, textRoom.Width, report));
                     // Its lines as Crystal breaks them, where its widths are known (LinesOf).
-                    var lines = runsHtml is not null || !turned && BreaksIntoLines(text, report)
+                    var lines = !oneLine && (runsHtml is not null || !turned && BreaksIntoLines(text, report))
                         ? LinesOf(text, textRoom.Width, runsHtml is not null) : null;
                     // As html the engine breaks them, by the widths of each run's own font: it
                     // has the fields' values.
-                    var htmlBreaks = runsHtml is null ? null : HtmlLineBreaksOf(text, textRoom.Width);
+                    var htmlBreaks = runsHtml is null || oneLine ? null : HtmlLineBreaksOf(text, textRoom.Width);
                     if (htmlBreaks is not null || lines is { Joined.Count: > 0 } or { Broken.Count: > 0 })
                         runsHtml = runsHtml is null ? null : RunsAsHtml(text, htmlBreaks is null ? lines : null, htmlBreaks, justified: true);
                     var htmlFormat = runsHtml is null ? text.Format : HtmlBaseFormat(text);
@@ -5879,7 +5885,7 @@ public sealed class RdlConverter
                     w.WriteElementString("Value", RdlNs, textValue);
                     w.WriteElementString("CanGrow", RdlNs, textGrows && !_detailCellsFixed ? "true" : "false");
                     var (textBreak, textWrapInset) = JustifiedLineBreak(text.Format,
-                        !turned && BreaksIntoLines(text, report) || runsHtml is not null
+                        !oneLine && (!turned && BreaksIntoLines(text, report) || runsHtml is not null)
                             ? LineBreakInset(runsHtml is null ? text.Format : RunsFormat(text), textRoom.Width, crystalRoom: lines?.RoomTwips)
                             : default);
                     // Paragraphs aligned apart are each aligned against the object's own edges,
@@ -5890,7 +5896,7 @@ public sealed class RdlConverter
                         textWrapInset += textBreak.Left + textBreak.Right;
                         textBreak = default;
                     }
-                    WriteTextboxCustom(w, PrintsOnOneLine(text, report), HoldsTab(textValue) || text.Text.Contains('\t'), textWrapInset, htmlBreaks);
+                    WriteTextboxCustom(w, oneLine && runsHtml is null, HoldsTab(textValue) || text.Text.Contains('\t'), textWrapInset, htmlBreaks);
                     var fontChanges = runsHtml is null ? null : FontChangesOf(text, htmlFormat!);
                     WriteObjectStyle(w, runsHtml is null ? text.Format
                             : htmlFormat! with { Bold = false, Italic = false, Underline = false, InterpretsHtml = true },
@@ -5903,7 +5909,7 @@ public sealed class RdlConverter
                             : text.Runs.Select(r => TallerStyledPitch(r, htmlFormat!)).Max(),
                         fontChanges: fontChanges, ownBox: true,
                         lineCount: LineCountOf(text), emptyLinesAfter: text.EmptyLinesAfter,
-                        drawnHeightTwips: text.Bounds.Height);
+                        drawnHeightTwips: text.Bounds.Height, oneLineRuns: oneLine && runsHtml is not null);
                     w.WriteEndElement();
                     WriteGrowthHolderEnd(w, textHeld);
                     break;
@@ -7012,7 +7018,9 @@ public sealed class RdlConverter
     // height of the line before it, if that paragraph is one line: an empty one, or one that
     // fits across the box. A notice's 14pt title over paragraphs in 11pt stands 4.7pt lower than
     // the engine sets it and they 3.8pt, so the title's line is 0.9pt less tall. LineHeights are
-    // in points, by the paragraph's start, and StepTwips is what they add up to.
+    // in points, by the paragraph's start, and StepTwips is what they add up to. The fonts of one
+    // line stand on one baseline in Crystal, as far down as the deepest of their ascents, where
+    // the engine takes the largest font's: a script's ascent is a third more than Arial's.
     //
     // Main is the format most of the text is in, MainPitch its pitch, and ExtraTwips what the
     // paragraphs known to be one line add to lines all set at it, for the count of the lines
@@ -7032,7 +7040,8 @@ public sealed class RdlConverter
         // A text whose paragraphs are all alike has them by its line breaks.
         var starts = text.Paragraphs.Count > 0 ? text.Paragraphs.Select(p => (p.Start, p.LineSpacing)).ToList()
             : [(0, fmt.LineSpacing), .. Enumerable.Range(1, all.Length - 1).Where(i => all[i - 1] == '\n').Select(i => (i, fmt.LineSpacing))];
-        var paragraphs = new List<(int Start, bool OneLine, int Letters, ObjectFormat Format, double Pitch)>();
+        int? Baseline(ObjectFormat of) => FirstBaselineTwips(of.FontName!, of.FontSize!.Value, false, false, true, _measureDpi);
+        var paragraphs = new List<(int Start, bool OneLine, int Letters, ObjectFormat Format, double Pitch, int Drop)>();
         for (int i = 0; i < starts.Count; i++)
         {
             int start = starts[i].Start;
@@ -7050,19 +7059,23 @@ public sealed class RdlConverter
                 : runs.GroupBy(r => r).MaxBy(g => g.Count())!.Key);
             if (format.FontSize is not double size || LinePitchPoints(format, size) is not double pitch)
                 return null;
-            paragraphs.Add((start, oneLine, line.Length, format, pitch * starts[i].LineSpacing));
+            int drop = BaselineDropTwips(format);
+            if (oneLine && Baseline(format) is int own)
+                drop += Math.Max(0, runs.Distinct().Select(FormatOf).Where(f => f is { FontName: not null, FontSize: not null })
+                    .Max(f => Baseline(f) ?? 0) - own);
+            paragraphs.Add((start, oneLine, line.Length, format, pitch * starts[i].LineSpacing, drop));
         }
         var main = paragraphs.GroupBy(p => (p.Format.FontName?.ToLowerInvariant(), p.Format.FontSize))
             .MaxBy(g => g.Sum(p => p.Letters))!.First();
         var heights = new Dictionary<int, double>();
-        int first = BaselineDropTwips(paragraphs[0].Format), made = 0;
+        int first = paragraphs[0].Drop, made = 0;
         double extra = 0;
         for (int i = 0; i < paragraphs.Count; i++)
         {
             var p = paragraphs[i];
             if (!p.OneLine)
                 continue;
-            int step = i + 1 < paragraphs.Count ? BaselineDropTwips(paragraphs[i + 1].Format) - first - made : 0;
+            int step = i + 1 < paragraphs.Count ? paragraphs[i + 1].Drop - first - made : 0;
             if (step != 0)
                 heights[p.Start] = p.Pitch + step / 20.0;
             made += step;
@@ -7248,6 +7261,29 @@ public sealed class RdlConverter
         text.Format is { CanGrow: false, FontSize: double size } fmt
         && LinePitchPoints(fmt, size) is double pitch
         && CrystalLinesIn(text.Bounds.Height, pitch * fmt.LineSpacing * 20) == 1;
+
+    // Whether a line typed in several runs fits across its box, each run measured
+    // in its own font at the size Crystal measures in, its point size. Such a text is written as
+    // html in a box of one line too, so that each run prints in its own font: a motto's first
+    // word in 36pt Arial before the rest in a script printed in the script. One that does not
+    // fit is cut at the box's edge in Crystal, where html would break it and print nothing of the
+    // rest, and stays plain text, and so does one with a field in it, whose value may not fit. A
+    // font whose widths are not held is counted as wide capitals at the em it is drawn in, far
+    // under its size in a script.
+    private bool RunsFitOnOneLine(TextObject text)
+    {
+        if (text.Runs.Count < 2 || text.Text.AsSpan().IndexOfAny('{', '\n') >= 0)
+            return false;
+        double line = 0;
+        foreach (var run in text.Runs)
+        {
+            string family = run.FontName ?? text.Format?.FontName ?? "Arial";
+            double size = run.FontSize ?? text.Format?.FontSize ?? 10;
+            line += (TextWidths.Points(family, size, run.Bold, run.Italic, run.Text.Replace("\t", ""))
+                    ?? run.Text.Length * EmPointsFor(family, size, run.Bold, run.Italic) * 0.62) + run.Text.Count(c => c == '\t') * 36;
+        }
+        return line * 20 <= text.Bounds.Width;
+    }
 
     // The text a text object prints. One set on one line (HoldsOneLineOnly) is cut where
     // Crystal cuts it: Crystal lays the line out in the widths it measures lines with (see

@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A line in more than one font prints each run in its own, in a box one line tall too.** Such
+  a box's text was written in one font, its last run's: a letterhead's motto in 36pt capitals
+  and a script printed all in the script. The fonts also stand on one baseline, as low as the
+  deepest of them needs. A line with a field in it, or wider than its box, is still in one font.
+
 - **A field's lines are as far apart as its own line spacing sets them, as in Crystal.** Only a
   text object's spacing was read: a letter's address set at one and a quarter printed at
   single spacing, each line higher than Crystal's than the one before it.
