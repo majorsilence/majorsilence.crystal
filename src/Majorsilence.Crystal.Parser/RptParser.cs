@@ -2409,6 +2409,7 @@ public sealed partial class RptParser
         (byte L, byte R, byte T, byte B, bool Shadow, string? BackColor, int WidthTwips, string? Color)? borders = null;
         HorizontalAlignment hAlign = HorizontalAlignment.Default;
         VerticalAlignment vAlign = VerticalAlignment.Top;
+        int rotation = 0;
         bool canGrow = false;
         int maxLines = 0;
         bool interpretsHtml = false;
@@ -2431,6 +2432,7 @@ public sealed partial class RptParser
             {
                 (hAlign, canGrow) = ExtractObjectProps(records[nextIndex]);
                 vAlign = ExtractVerticalAlignment(records[nextIndex]);
+                rotation = ExtractTextRotation(records[nextIndex]);
             }
             else if (records[nextIndex].Tag == TagCommonFormat)
             {
@@ -2629,13 +2631,13 @@ public sealed partial class RptParser
         if (dateFormat is null && summaryFunction == AggregateFunction.Percentage)
             dateFormat = "0.00'%'";
 
-        if (foreColor != null || hAlign != HorizontalAlignment.Default || vAlign != VerticalAlignment.Top || dateFormat != null
+        if (foreColor != null || hAlign != HorizontalAlignment.Default || vAlign != VerticalAlignment.Top || rotation != 0 || dateFormat != null
             || borders is not null || conditions.Count > 0 || canGrow || suppressIfDuplicated || interpretsHtml)
             format = new ObjectFormat
             {
                 FontName = format.FontName, FontSize = format.FontSize, Bold = format.Bold,
                 Italic = format.Italic, Underline = format.Underline, ForeColor = foreColor,
-                HAlign = hAlign, VAlign = vAlign, FormatString = dateFormat,
+                HAlign = hAlign, VAlign = vAlign, TextRotation = rotation, FormatString = dateFormat,
                 FormatAfterMachineDate = machineJoin,
                 // The time record's own designators, where the format prints its time.
                 AmDesignator = ownDesignators?.Am,
@@ -3397,6 +3399,7 @@ public sealed partial class RptParser
         (byte L, byte R, byte T, byte B, bool Shadow, string? BackColor, int WidthTwips, string? Color)? borders = null;
         HorizontalAlignment hAlign = HorizontalAlignment.Default;
         VerticalAlignment vAlign = VerticalAlignment.Top;
+        int rotation = 0;
         // The alignment of the first paragraph that prints anything. An empty first paragraph's
         // own alignment does not show: an invoice's closing message, typed after an empty
         // paragraph set at the left, prints centred in Crystal as its own paragraphs are.
@@ -3469,6 +3472,7 @@ public sealed partial class RptParser
             {
                 (hAlign, canGrow) = ExtractObjectProps(records[nextIndex]);
                 vAlign = ExtractVerticalAlignment(records[nextIndex]);
+                rotation = ExtractTextRotation(records[nextIndex]);
             }
             else if (records[nextIndex].Tag == TagTextParagraph)
             {
@@ -3556,13 +3560,13 @@ public sealed partial class RptParser
         // Where the two are both set and disagree, the real engine renders the
         // paragraph's alignment.
         hAlign = paragraphAlign ?? firstAlign ?? hAlign;
-        if (foreColor != null || hAlign != HorizontalAlignment.Default || vAlign != VerticalAlignment.Top || borders is not null
+        if (foreColor != null || hAlign != HorizontalAlignment.Default || vAlign != VerticalAlignment.Top || rotation != 0 || borders is not null
             || conditions.Count > 0 || canGrow || lineSpacing is not null and not 1.0)
             format = new ObjectFormat
             {
                 FontName = format.FontName, FontSize = format.FontSize, Bold = format.Bold,
                 Italic = format.Italic, Underline = format.Underline, ForeColor = foreColor,
-                HAlign = hAlign, VAlign = vAlign,
+                HAlign = hAlign, VAlign = vAlign, TextRotation = rotation,
                 BorderLeft = borders?.L ?? 0, BorderRight = borders?.R ?? 0,
                 BorderTop = borders?.T ?? 0, BorderBottom = borders?.B ?? 0,
                 DropShadow = borders?.Shadow ?? false, BackColor = borders?.BackColor,
@@ -3965,6 +3969,7 @@ public sealed partial class RptParser
     ///   data[2]    = case() alignment code (0=unset, 1=left, 2=center, 3=right, 4=justify)
     ///   data[3]    = vertical alignment: 6 top, 7 middle, 8 bottom
     ///   data[9]    = Can Grow (Int16 BE bool at data[8..9]; the high byte is always zero)
+    ///   data[20..21] = text rotation in degrees (Int16 BE)
     ///
     /// Can Grow is Crystal's "let this object take as many lines as its value needs"
     /// checkbox, off by default, and what identifies data[9] as it is the company the flag
@@ -4020,6 +4025,12 @@ public sealed partial class RptParser
             8 => VerticalAlignment.Bottom,
             _ => VerticalAlignment.Top,
         };
+
+    // An object's text rotation, the tag-252 data[20..21] above: 90 or 270, the two Crystal
+    // offers, and 0 for any other value.
+    private static int ExtractTextRotation(TslvRecord objProps) =>
+        objProps.ParseChildren().FirstOrDefault(c => c.Tag == TagObjectPropsInner && c.Data.Length >= 22) is { } ch
+        && ((ch.Data[20] << 8) | ch.Data[21]) is (90 or 270) and var degrees ? degrees : 0;
 
     // Both the object-level record and the paragraph record spell alignment the same
     // way. 0 means unset, and only the object-level record ever uses it. Unset and Left

@@ -19,6 +19,8 @@ public sealed record ObjectFormat
     public HorizontalAlignment HAlign { get; init; } = HorizontalAlignment.Default;
     /// <summary>Where the object's lines stand in a box taller than they are.</summary>
     public VerticalAlignment VAlign { get; init; } = VerticalAlignment.Top;
+    /// <summary>Text Rotation in degrees anticlockwise: 90 reads up the page, 270 down it, 0 across.</summary>
+    public int TextRotation { get; init; }
     /// <summary>Per-edge border style codes (0 = none, 1 = single, 2 = double, 3 = dashed,
     /// 4 = dotted). A report's "underline" beneath a column label and the box around a
     /// title are these, not drawn line objects.</summary>

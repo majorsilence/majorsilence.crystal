@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Text turned on its side prints up or down the page, as in Crystal.** An object's text
+  rotation, 90 or 270 degrees, was not read: a table's title set up its left side was broken
+  across the narrow width of its box, a letter to a line, its last letters cut off. The lines of
+  a letterhead set up the page's edge stand side by side, each in its own font.
+
 - **An object set to the middle or the bottom of its box prints there, as in Crystal.** Crystal
   stands the object's lines in the box as a block, half or all of the room left above them, an
   empty line that ends the text among them, and starts lines taller than the box at its top.

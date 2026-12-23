@@ -5149,6 +5149,8 @@ public sealed class RdlConverter
                 }
                 AlignVertically(fmt, pitch * fmt.LineSpacing * 20, fontSize);
             }
+            if (WritingModeOf(fmt) is not null)
+                topPadding = bottomPadding = 0;
             return (drop, topPadding, bottomPadding, lineHeight);
 
             // Crystal centres an object's lines in its box, or stands them at its foot, as a
@@ -5232,6 +5234,18 @@ public sealed class RdlConverter
         }
         string Padding(int twips, int multiLineTwips) => lineBreakDrop == 0 ? TwipsToRdl(twips)
             : $"=IIf({lineBreakTest}, \"{TwipsToRdl(multiLineTwips)}\", \"{TwipsToRdl(twips)}\")";
+
+        // Turned text starts at the box's bottom edge, or its top, and its baseline is as far
+        // from the edge its letters' tops face as an upright line's is from the top of its box.
+        // The engine sets that eight tenths of the em from the edge, past the padding there; the
+        // rest of the padding is an upright line's.
+        string? writingMode = WritingModeOf(fmt);
+        if (writingMode is not null)
+        {
+            int edge = FirstBaselineTwips(fmt!.FontName!, fmt.FontSize!.Value, fmt.Bold, fmt.Italic, fmt.IsTextObject, _measureDpi)!.Value
+                - (int)Math.Round(EmPointsFor(fmt.FontName, fmt.FontSize.Value, fmt.Bold, fmt.Italic) * 20 * 0.8);
+            inset = fmt.TextRotation == 90 ? new CellInset(edge, 0, 0, 0) : new CellInset(0, edge, 0, 0);
+        }
 
         w.WriteStartElement("Style", RdlNs);
         if (inset.Left > 0)
@@ -5361,7 +5375,9 @@ public sealed class RdlConverter
             w.WriteElementString("Language", RdlNs, "en-US");
         if (fmt.HAlign != HorizontalAlignment.Default)
             w.WriteElementString("TextAlign", RdlNs, RdlTextAlign(fmt.HAlign));
-        if (engineAligns)
+        if (writingMode is not null)
+            w.WriteElementString("WritingMode", RdlNs, writingMode);
+        else if (engineAligns)
             w.WriteElementString("VerticalAlign", RdlNs, fmt.VAlign.ToString());
         w.WriteEndElement(); // Style
     }
@@ -5479,6 +5495,13 @@ public sealed class RdlConverter
         int ours = (int)Math.Round(em * HheaAscender(family) / 2048.0, MidpointRounding.AwayFromZero);
         return crystal - ours;
     }
+
+    // The writing mode of text turned on its side: up the page for 90 degrees, down it for 270.
+    // Null for upright text, and for a family whose metrics are not held.
+    private string? WritingModeOf(ObjectFormat? fmt) =>
+        fmt is { FontName: string family, FontSize: double size, TextRotation: 90 or 270, InterpretsHtml: false }
+        && FirstBaselineTwips(family, size, fmt.Bold, fmt.Italic, fmt.IsTextObject, _measureDpi) is not null
+            ? fmt.TextRotation == 90 ? "tb-lr" : "tb-rl" : null;
 
     // The hhea ascender, in a 2048-unit em, that the engine places a first baseline by: the
     // usWinAscent of every family here but those in HheaMetrics.
@@ -5756,7 +5779,7 @@ public sealed class RdlConverter
 
         var picturesBeneath = PicturesBeneath(section);
 
-        foreach (var obj in section.Objects.SelectMany(LinesByFont))
+        foreach (var obj in section.Objects.SelectMany(TurnedLines).SelectMany(LinesByFont))
         {
             if (obj is ShapeObject inPieces && _shapesInPieces.Contains(inPieces))
                 continue;
@@ -5838,10 +5861,12 @@ public sealed class RdlConverter
                         WriteItemVisibility(w, textHidden);
                     }
                     // Runs in bold, italic or underline are written as html (see RunsAsHtml).
-                    string? runsHtml = PrintsOnOneLine(text, report) ? null
+                    // Text turned on its side is one line along the box's height, and only one font.
+                    bool turned = WritingModeOf(text.Format) is not null;
+                    string? runsHtml = turned || PrintsOnOneLine(text, report) ? null
                         : RunsAsHtml(text, justified: JustifiesValues(text, textRoom.Width, report));
                     // Its lines as Crystal breaks them, where its widths are known (LinesOf).
-                    var lines = runsHtml is not null || BreaksIntoLines(text, report)
+                    var lines = runsHtml is not null || !turned && BreaksIntoLines(text, report)
                         ? LinesOf(text, textRoom.Width, runsHtml is not null) : null;
                     // As html the engine breaks them, by the widths of each run's own font: it
                     // has the fields' values.
@@ -5849,12 +5874,12 @@ public sealed class RdlConverter
                     if (htmlBreaks is not null || lines is { Joined.Count: > 0 } or { Broken.Count: > 0 })
                         runsHtml = runsHtml is null ? null : RunsAsHtml(text, htmlBreaks is null ? lines : null, htmlBreaks, justified: true);
                     var htmlFormat = runsHtml is null ? text.Format : HtmlBaseFormat(text);
-                    string textValue = ResolveTextWithFieldRefs(runsHtml ?? WithLineEnds(PrintedText(text), lines), knownFields, groupNameMap, report?.ReportComments ?? string.Empty, report?.ReportTitle ?? string.Empty, parameterMap,
+                    string textValue = ResolveTextWithFieldRefs(runsHtml ?? (turned ? text.Text : WithLineEnds(PrintedText(text), lines)), knownFields, groupNameMap, report?.ReportComments ?? string.Empty, report?.ReportTitle ?? string.Empty, parameterMap,
                         EmbeddedDateFormats(text, report), runsHtml is null ? null : HtmlValue, text.TypedBraces);
                     w.WriteElementString("Value", RdlNs, textValue);
                     w.WriteElementString("CanGrow", RdlNs, textGrows && !_detailCellsFixed ? "true" : "false");
                     var (textBreak, textWrapInset) = JustifiedLineBreak(text.Format,
-                        BreaksIntoLines(text, report) || runsHtml is not null
+                        !turned && BreaksIntoLines(text, report) || runsHtml is not null
                             ? LineBreakInset(runsHtml is null ? text.Format : RunsFormat(text), textRoom.Width, crystalRoom: lines?.RoomTwips)
                             : default);
                     // Paragraphs aligned apart are each aligned against the object's own edges,
@@ -6593,6 +6618,67 @@ public sealed class RdlConverter
     private static bool HoldsTab(string value) =>
         value.Contains('\t') || value.Contains("Chr(9)", StringComparison.Ordinal);
 
+    // A text object turned on its side as one text object for each line typed in it, side by
+    // side: up the page the first is leftmost, down it rightmost. Crystal sets them as it does
+    // an upright text's, each a pitch past the one before and in its own font, a letterhead's
+    // name set up the page's edge in 15pt with its motto beside it in 9pt. A turned textbox is
+    // one line in one font. A line in more than one takes the one most of it is in. As in an
+    // upright box, a line that starts past the box's edge does not print, but where it may grow.
+    // The first line's textbox is the whole box, and draws its frame.
+    private IEnumerable<ReportObject> TurnedLines(ReportObject obj)
+    {
+        if (obj is not TextObject { Format: { TextRotation: not 0 } fmt } text || WritingModeOf(fmt) is null
+            || !text.Text.Contains('\n') && text.Runs.Count < 2)
+            return [obj];
+        var runAt = text.Runs.SelectMany(r => Enumerable.Repeat(r, r.Text.Length)).ToList();
+        if (runAt.Count != text.Text.Length)
+            runAt = [];
+        var pieces = new List<ReportObject>();
+        double across = 0;
+        for (int start = 0, end, n = 0; start <= text.Text.Length; start = end + 1, n++)
+        {
+            end = text.Text.IndexOf('\n', start) is >= 0 and var br ? br : text.Text.Length;
+            string line = text.Text[start..end];
+            // An empty line is in the font of the line break that ends it.
+            var run = runAt.Count == 0 ? null : (line.Length > 0 ? runAt.GetRange(start, line.Length) : [runAt[Math.Min(end, runAt.Count - 1)]])
+                .GroupBy(r => r).MaxBy(g => g.Count(r => !string.IsNullOrWhiteSpace(r.Text)))!.Key;
+            var paragraph = text.Paragraphs.LastOrDefault(p => p.Start <= start);
+            var format = fmt with
+            {
+                FontName = run?.FontName ?? fmt.FontName, FontSize = run?.FontSize ?? fmt.FontSize,
+                Bold = run?.Bold ?? fmt.Bold, Italic = run?.Italic ?? fmt.Italic, Underline = run?.Underline ?? fmt.Underline,
+                MainRun = null, HAlign = paragraph?.Alignment ?? fmt.HAlign,
+            };
+            if (n > 0)
+                format = format with
+                {
+                    BackColor = null, DropShadow = false, BorderLeft = 0, BorderRight = 0, BorderTop = 0, BorderBottom = 0,
+                    BorderTopFormula = null, BorderBottomFormula = null,
+                };
+            if (WritingModeOf(format) is null || LinePitchPoints(format, format.FontSize!.Value) is not double pitch)
+                return [obj];
+            int offset = (int)Math.Round(across);
+            if (offset >= text.Bounds.Width && !fmt.CanGrow)
+                break;
+            if (n == 0 || !string.IsNullOrWhiteSpace(line))
+                pieces.Add(new TextObject
+                {
+                    Name = n == 0 ? text.Name : $"{text.Name}_Line{n}", Text = line, Format = format,
+                    Bounds = text.Bounds with
+                    {
+                        Left = text.Bounds.Left + (fmt.TextRotation == 90 ? offset : 0),
+                        Width = Math.Max(text.Bounds.Width - offset, 1),
+                    },
+                    FieldFormats = FormatsFrom(text.FieldFormats, text.Text, start),
+                    FieldNumberFormats = FormatsFrom(text.FieldNumberFormats, text.Text, start),
+                    TypedBraces = text.TypedBraces,
+                    SuppressOverride = text.SuppressOverride, SuppressFormula = text.SuppressFormula,
+                });
+            across += pitch * (paragraph?.LineSpacing ?? fmt.LineSpacing) * 20;
+        }
+        return pieces;
+    }
+
     // A text object whose lines are each in one font, in more than one font, as one text
     // object for each run of lines in the same font, stacked from the top of its box. Crystal
     // sets each line in its own font, a line as tall as its font's pitch: a letterhead's
@@ -6608,7 +6694,7 @@ public sealed class RdlConverter
     // start a line.
     private IEnumerable<ReportObject> LinesByFont(ReportObject obj)
     {
-        if (obj is not TextObject { Runs.Count: > 1 } text || text.Format is not { CanGrow: false } fmt
+        if (obj is not TextObject { Runs.Count: > 1 } text || text.Format is not { CanGrow: false, TextRotation: 0 } fmt
             || fmt.BackColor is not null || fmt.DropShadow || fmt.BorderLeft != 0 || fmt.BorderRight != 0
             || fmt.BorderTop != 0 || fmt.BorderBottom != 0 || fmt.Conditions.Count > 0)
             return [obj];
