@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A formula that reads a running total with nothing in it yet prints nothing, as in Crystal.**
+  A sum whose formula has picked no record is null, and so is `{#Taxes} + {#Interest}`, which
+  printed 0.00. With Convert Other NULL Values to Default on, both are still 0.
+
 - **What a section with Keep Together off carries to the next page starts at the top there.** Crystal
   starts the page with the object that did not fit, at its top. The space above that object went
   with it: a receipt's rules printed 120 twips low on every page after the first.

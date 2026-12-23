@@ -1294,10 +1294,19 @@ public sealed class RdlConverter
                 if (i >= 0 && !recordCounters.Contains(name))
                     formulaValues[i] = (formulaValues[i].Formula, formulaValues[i].Name, runningExpr);
             }
+            // A running total that has added no record is null too (see WhereAny below), and so
+            // is a formula that reads it: a notice's {#Taxes} + {#Interest}, for an owner with
+            // nothing owing from the year they count, prints nothing in Crystal and printed 0.00.
+            var nullableNames = new HashSet<string>(dbFieldNames, StringComparer.OrdinalIgnoreCase);
+            if (!report.ConvertOtherNulls)
+                nullableNames.UnionWith(runningTotals
+                    .Where(t => t.Name.Length > 0 && t.EvaluateOn is RunningTotalCondition.OnFormula or RunningTotalCondition.OnChangeOfGroup
+                        && t.Function is AggregateFunction.Sum or AggregateFunction.Average)
+                    .Select(t => SanitizeName(FieldKey(t))));
             foreach (var (f, safeName, formulaExpr) in formulaValues)
             {
                 string expr = formulaReads.ContainsKey(safeName)
-                    ? NullGuard(formulaExpr, NullableFields(safeName, formulaReads, dbFieldNames, !report.ConvertOtherNulls, []).Distinct().ToList(),
+                    ? NullGuard(formulaExpr, NullableFields(safeName, formulaReads, nullableNames, !report.ConvertOtherNulls, []).Distinct().ToList(),
                         report.ConvertOtherNulls ? f.ResultType : null)
                     : formulaExpr;
                 _formulaExpressions[safeName] = expr;

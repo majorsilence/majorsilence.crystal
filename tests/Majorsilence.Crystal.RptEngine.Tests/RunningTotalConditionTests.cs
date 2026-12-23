@@ -53,6 +53,58 @@ public class RunningTotalConditionTests
         ]
     };
 
+    // A sum that has added no record is null, and so is a formula that reads it: nothing prints
+    // until the first fee, where 0.00 printed. With other nulls converted, both are 0.
+    [TestCase(false, new[] { "[Tax]", "[Fee]", "8.00", "[Tax]", "8.00" })]
+    [TestCase(true, new[] { "[Tax]", "0.00", "[Fee]", "8.00", "[Tax]", "8.00" })]
+    public async Task AFormulaOfASumThatHasAddedNothing_IsNull(bool convertOtherNulls, string[] expected)
+    {
+        var report = new ReportDefinition
+        {
+            ReportTitle = "Fee Runs", ConvertDatabaseNulls = false, ConvertOtherNulls = convertOtherNulls,
+            Fields =
+            [
+                .. Report().Fields.OfType<DatabaseField>(),
+                Total("Paid", "Amount", AggregateFunction.Sum),
+                new FormulaField { Name = "Twice", FormulaText = "{#Paid} + {#Paid}", ResultType = "Float64" },
+                new FormulaField { Name = "Mark", FormulaText = "\"[\" + {T.Kind} + \"]\"", ResultType = "String" },
+            ],
+            Sections =
+            [
+                new Section { Type = SectionType.Details, HeightTwips = 300, Objects =
+                [
+                    new FieldObject { Name = "KindShown", FieldName = "@Mark", Bounds = new(0, 0, 1440, 240) },
+                    new FieldObject
+                    {
+                        Name = "TwiceShown", FieldName = "@Twice", Bounds = new(1440, 0, 1440, 240),
+                        Format = new ObjectFormat { FormatString = "0.00" },
+                    },
+                ] },
+            ]
+        };
+        var data = new DataTable();
+        data.Columns.Add("Kind", typeof(string));
+        data.Columns.Add("Payer", typeof(string));
+        data.Columns.Add("Amount", typeof(double));
+        data.Rows.Add("Tax", "P2", 100.0);
+        data.Rows.Add("Fee", "P1", 4.0);
+        data.Rows.Add("Tax", "P2", 50.0);
+
+        string dir = Path.Combine(Path.GetTempPath(), "rtnull-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var loaded = await ReportEngine.LoadAsync(report, new RuntimeOverrides { Data = data }, dir, []);
+            using var pages = await loaded.BuildPages();
+            Assert.That(pages.Cast<Page>().SelectMany(p => p.Cast<PageItem>()).OfType<PageText>()
+                .Select(t => t.Text).Where(t => t.Length > 0 && t != "Fee Runs"), Is.EqualTo(expected));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     [Test]
     public async Task OnlyTheRecordsTheFormulaPicksAreAdded()
     {

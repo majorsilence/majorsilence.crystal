@@ -293,12 +293,13 @@ public static class RdlEmitter
                 CollectReads(node.ChildNodes[0], reads);
                 return;
             case CrystalFormulaGrammar.FieldRefTerm:
-                // A parameter or a running total is never a null field.
-                if (node.Token.ValueString.TrimStart('{') is { } inner && !inner.StartsWith('?') && !inner.StartsWith('#'))
+                // A parameter is never a null field; a running total is one until it has added a record.
+                if (node.Token.ValueString.TrimStart('{') is { } inner && !inner.StartsWith('?'))
                     reads.Add(EmitFieldRef(node.Token.ValueString)["Fields!".Length..^".Value".Length]);
                 return;
             case CrystalFormulaGrammar.DottedRefRule:
             case CrystalFormulaGrammar.AtRefRule:
+            case CrystalFormulaGrammar.HashRefRule:
                 reads.Add(EmitNode(node)["Fields!".Length..^".Value".Length]);
                 return;
         }
