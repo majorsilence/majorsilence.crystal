@@ -607,35 +607,76 @@ public class NewPageTests
         Assert.That((string?)pageBreak?.Element(Rdl + "ResetPageNumber"), Is.EqualTo(expected));
     }
 
-    // Reset Page Number After on the group's header numbers each group alone as well: a bill a
-    // page whose header resets prints "Page 1 of 1" on its first page. A suppressed header
-    // resets nothing.
-    [TestCase(true, false, "true")]
-    [TestCase(true, true, null)]
-    [TestCase(false, false, null)]
-    public void ResetPageNumberAfter_OnTheHeader_IsOnTheGroupsBreak(bool reset, bool suppressed, string? expected)
+    // The rectangles of a group's header or footer that ask the engine to start the page
+    // numbering again after the page they print on, each with what hides it.
+    private static List<string?> ResetAfterMarks(ReportDefinition report, string band) =>
+        XDocument.Parse(new RdlConverter().Convert(report)).Descendants(Rdl + "TableGroup")
+            .First().Element(Rdl + band)?.Descendants(Rdl + "Rectangle")
+            .Where(r => (string?)r.Element(Rdl + "Custom")?.Element(Rdl + "ResetPageNumberAfter") == "true")
+            .Select(r => (string?)r.Element(Rdl + "Visibility")?.Element(Rdl + "Hidden"))
+            .ToList() ?? [];
+
+    // Reset Page Number After on the group's header: Crystal starts the count again after the
+    // page the header prints on, not on the group's break. A bill whose header resets prints
+    // "Page 1 of 1" on page 1 however long it runs, and the next bill's first page counts the
+    // pages since. So the header writes a mark for the engine and no reset on the break. A
+    // suppressed header resets nothing; one suppressed by a formula is hidden by it.
+    [TestCase(true, false, null, 1, null)]
+    [TestCase(true, false, "{T.Amount} > 5", 1, "=(Fields!Amount.Value > 5)")]
+    [TestCase(true, true, null, 0, null)]
+    [TestCase(false, false, null, 0, null)]
+    public void ResetPageNumberAfter_OnTheHeader_EndsTheNumberingOnItsPage(bool reset, bool suppressed,
+        string? suppressFormula, int marks, string? hidden)
     {
         var report = Statements(new Section { Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 240,
             NewPageAfter = true }, detailColumns: false);
         report.Sections.Insert(0, new Section { Type = SectionType.GroupHeader, GroupLevel = 0, HeightTwips = 240,
-            ResetPageNumber = reset, Suppress = suppressed });
-        var pageBreak = Grouping(report).Element(Rdl + "PageBreak");
+            ResetPageNumber = reset, Suppress = suppressed, SuppressFormula = suppressFormula });
 
-        Assert.That((string?)pageBreak?.Element(Rdl + "ResetPageNumber"), Is.EqualTo(expected));
+        Assert.Multiple(() =>
+        {
+            Assert.That(Grouping(report).Element(Rdl + "PageBreak"), Is.Null);
+            var found = ResetAfterMarks(report, "Header");
+            Assert.That(found, Has.Count.EqualTo(marks));
+            if (marks > 0)
+                Assert.That(found[0], hidden is null ? Is.Null : Does.Contain(hidden[2..^1]));
+        });
     }
 
     // A footer that resets the numbering but starts no page has no break to reset on, and
-    // writes none.
+    // writes none: the mark after it ends the count on the page it prints on, as Crystal's work
+    // orders print "Page 1 of 1" on each order's first page, whose first footer section resets.
     [Test]
-    public void ResetPageNumberAfter_WithoutANewPage_WritesNoBreak()
+    public void ResetPageNumberAfter_WithoutANewPage_EndsTheNumberingWithoutABreak()
     {
         var footer = new Section { Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 240, ResetPageNumber = true };
-        var grouping = Grouping(Statements(footer, detailColumns: false));
+        var report = Statements(footer, detailColumns: false);
+        var grouping = Grouping(report);
 
         Assert.Multiple(() =>
         {
             Assert.That(grouping.Element(Rdl + "PageBreak"), Is.Null);
             Assert.That(grouping.Element(Rdl + "PageBreakAtEnd"), Is.Null);
+            Assert.That(ResetAfterMarks(report, "Footer"), Is.EqualTo(new string?[] { null }));
+        });
+    }
+
+    // A cover page whose report header resets the numbering ends the count on page 1, before
+    // its own New Page After: Crystal prints "Page 1 of 1" on it, and the pages after it count
+    // from 1.
+    [Test]
+    public void ResetPageNumberAfter_OnACoverPage_EndsTheNumberingOnIt()
+    {
+        var report = Statements(new Section { Type = SectionType.GroupFooter, GroupLevel = 0, HeightTwips = 240 }, detailColumns: true);
+        report.Sections.Insert(0, new Section { Type = SectionType.ReportHeader, HeightTwips = 480, NewPageAfter = true,
+            ResetPageNumber = true, Objects = [new TextObject { Name = "Cover", Text = "Cover", Bounds = new(0, 0, 2880, 240) }] });
+        var cover = XDocument.Parse(new RdlConverter().Convert(report)).Descendants(Rdl + "Rectangle")
+            .Single(r => r.Descendants(Rdl + "Value").Any(v => v.Value == "Cover"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((string?)cover.Element(Rdl + "PageBreakAtEnd"), Is.EqualTo("true"));
+            Assert.That((string?)cover.Element(Rdl + "Custom")?.Element(Rdl + "ResetPageNumberAfter"), Is.EqualTo("true"));
         });
     }
 

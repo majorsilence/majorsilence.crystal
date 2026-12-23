@@ -3557,12 +3557,12 @@ public sealed class RdlConverter
         // "Page 1 of 1" on each of five one-group pages that read "Page 1 of 5" to "5 of 5"
         // without it. Only after a footer that prints - a suppressed one resets nothing. The
         // engine resets the numbering on a page its group's break starts, which is where
-        // Crystal's next page begins whether the break is written before or after. Set on the
-        // level's header it resets after each header: a bill a page, whose header area resets,
-        // prints "Page 1 of 1" on its first page where it read "1 of 4". Reset on the group's
-        // break, each group is numbered alone, which is Crystal's print for groups of a page.
+        // Crystal's next page begins whether the break is written before or after. The page
+        // the footer ends on also ends the numbering (WriteResetPageNumberAfterRow); the break
+        // is kept for an engine that does not know that. A header's reset is not the group's
+        // break: Crystal starts the count again after the page the header prints on.
         if ((breakBefore || breakAfter) && report.Sections.Any(s =>
-                s.Type is SectionType.GroupFooter or SectionType.GroupHeader && s.GroupLevel == gi
+                s.Type == SectionType.GroupFooter && s.GroupLevel == gi
                 && s.ResetPageNumber && !s.Suppress))
         {
             w.WriteStartElement("PageBreak", RdlNs);
@@ -3735,6 +3735,8 @@ public sealed class RdlConverter
     // out: Crystal starts no page from an empty one.
     private void WriteSectionBreakRow(XmlWriter w, Section section, ReportDefinition report, int tableCols, bool after)
     {
+        if (after)
+            WriteResetPageNumberAfterRow(w, section, report, tableCols);
         if (!BreaksWithinBand(report, section, after) || FollowsAnUnconditionalBreak(report, section, after))
             return;
         string? condition = after
@@ -3751,6 +3753,47 @@ public sealed class RdlConverter
         w.WriteAttributeString("Name", $"Rectangle_{++_textboxCounter}");
         WriteItemVisibility(w, hidden);
         w.WriteElementString("PageBreakAtEnd", RdlNs, "true");
+        w.WriteStartElement("ReportItems", RdlNs);
+        w.WriteStartElement("Textbox", RdlNs);
+        w.WriteAttributeString("Name", $"Textbox_{++_textboxCounter}");
+        w.WriteElementString("Value", RdlNs, "");
+        w.WriteEndElement(); // Textbox
+        w.WriteEndElement(); // ReportItems
+        w.WriteEndElement(); // Rectangle
+        w.WriteEndElement(); // ReportItems
+        w.WriteEndElement(); // TableCell
+        w.WriteEndElement(); // TableCells
+        w.WriteEndElement(); // TableRow
+    }
+
+    // Reset Page Number After on a group header or footer (set on the section, or on its area,
+    // which sets it on each of the area's sections): Crystal starts the count again on the page
+    // after the one the section ends on, with or without a page break there, and "Page N of M"
+    // on that page and the ones before it counts to it. A bill whose header resets prints
+    // "Page 1 of 1" on page 1 whatever its length, and the next bill's first page counts the
+    // pages since; a work order whose first footer section resets prints "Page 1 of 1" on its
+    // first page though its last footer sections go on to the next. A row of no height after
+    // the section's, hidden where the section is suppressed, asks the engine for that
+    // (ResetPageNumberAfter); it comes before a New Page After's break, on the section's page.
+    private void WriteResetPageNumberAfterRow(XmlWriter w, Section section, ReportDefinition report, int tableCols)
+    {
+        if (!section.ResetPageNumber || section.Suppress
+            || section.Type is not (SectionType.GroupHeader or SectionType.GroupFooter))
+            return;
+        string? hidden = TranspileSuppressFormula(section.SuppressFormula, report)
+                         ?? BlankSectionHidden(section, report);
+        StartTableRow(w, "0pt", section);
+        w.WriteStartElement("TableCells", RdlNs);
+        w.WriteStartElement("TableCell", RdlNs);
+        if (tableCols > 1)
+            w.WriteElementString("ColSpan", RdlNs, tableCols.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        w.WriteStartElement("ReportItems", RdlNs);
+        w.WriteStartElement("Rectangle", RdlNs);
+        w.WriteAttributeString("Name", $"Rectangle_{++_textboxCounter}");
+        WriteItemVisibility(w, hidden);
+        w.WriteStartElement("Custom", RdlNs);
+        w.WriteElementString("ResetPageNumberAfter", RdlNs, "true");
+        w.WriteEndElement(); // Custom
         w.WriteStartElement("ReportItems", RdlNs);
         w.WriteStartElement("Textbox", RdlNs);
         w.WriteAttributeString("Name", $"Textbox_{++_textboxCounter}");
@@ -4185,13 +4228,13 @@ public sealed class RdlConverter
         }
         w.WriteStartElement("Rectangle", RdlNs);
         w.WriteAttributeString("Name", $"Rectangle_{++_textboxCounter}");
+        bool customOpen = true;
         if (beneath)
         {
             w.WriteElementString("Height", RdlNs, TwipsToRdl(section.HeightTwips));
             w.WriteElementString("ZIndex", RdlNs, "-1");
             w.WriteStartElement("Custom", RdlNs);
             w.WriteElementString("DrawBeneath", RdlNs, "true");
-            w.WriteEndElement(); // Custom
         }
         else if (StartsAtBottomOfPage(report, section))
         {
@@ -4201,7 +4244,6 @@ public sealed class RdlConverter
             // know the element prints the row under what came before it, as before.
             w.WriteStartElement("Custom", RdlNs);
             w.WriteElementString("PrintAtBottomOfPage", RdlNs, "true");
-            w.WriteEndElement(); // Custom
         }
         else if (KeepsBandTogether(section) && HoldsSubreport(section))
         {
@@ -4212,8 +4254,21 @@ public sealed class RdlConverter
             // know the element moves the whole section, as before.
             w.WriteStartElement("Custom", RdlNs);
             w.WriteElementString("SubreportStartsPage", RdlNs, "true");
-            w.WriteEndElement(); // Custom
         }
+        else
+            customOpen = false;
+        // A report header or footer that resets the page numbering ends it on the page it ends
+        // on, before its own New Page After (see WriteResetPageNumberAfterRow): a cover whose
+        // header resets prints "Page 1 of 1", and the receipts after it count from 1.
+        if (section.Type is SectionType.ReportHeader or SectionType.ReportFooter && section.ResetPageNumber)
+        {
+            if (!customOpen)
+                w.WriteStartElement("Custom", RdlNs);
+            customOpen = true;
+            w.WriteElementString("ResetPageNumberAfter", RdlNs, "true");
+        }
+        if (customOpen)
+            w.WriteEndElement(); // Custom
         if (hiddenExpr is not null && keepsRoom)
         {
             w.WriteStartElement("Visibility", RdlNs);

@@ -7,6 +7,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **"Page N of M" counts from the page after a section that resets the page number, as
+  Crystal counts.** Reset Page Number After starts the count again on the page after the one
+  the section ends on, whether or not a page break follows it. Bills whose header resets
+  printed "Page 1 of 4" on page 1 where Crystal prints "Page 1 of 1", and a bill running onto a
+  second page numbered itself from its first page; work orders whose first footer section
+  resets read "Page 1 of 2" on each order's first page, and a receipt whose cover resets
+  numbered the receipts after the cover from 2. Needs Majorsilence.Reporting 27.0.0-alpha.23, which reads
+  ResetPageNumberAfter.
+
 - **The last group, kept together, starts the next page when the report footer under it does
   not fit, as in Crystal.** Crystal's Keep Group Together counts the report footers after the
   report's last group, up to the first that holds a subreport, in the room the group needs: a
