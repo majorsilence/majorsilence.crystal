@@ -14,7 +14,7 @@ Reporting, and can render a report with data you push to PDF, CSV, Excel or RTF.
 ## Status
 
 The current release is **v0.8.0**, on Majorsilence.Reporting 27.0.0-alpha.21. `main` has
-moved on to 27.0.0-alpha.22; what has changed since the release is under Unreleased in
+moved on to 27.0.0-alpha.23; what has changed since the release is under Unreleased in
 [CHANGELOG.md](CHANGELOG.md), with every earlier release.
 
 Fidelity is measured, not judged by eye: a report is rendered by Crystal and by this

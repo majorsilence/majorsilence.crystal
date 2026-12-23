@@ -2844,7 +2844,8 @@ public sealed class RdlConverter
         var details = report.Sections.Where(s => s.Type == SectionType.Details).ToList();
         bool? detailRowsTogether = details.Count > 1 ? details.Any(s => s.AreaKeepTogether)
             : bandGrid is not null && details.Any(s => SectionPieces(s, report).Count > 1) ? false : null;
-        WriteTableCustom(w, pageFooterRows, footersOnTheirOwn: report.Groups.Count > 0, detailRowsTogether);
+        WriteTableCustom(w, pageFooterRows, footersOnTheirOwn: report.Groups.Count > 0,
+            lastGroupWithFooter: report.Groups.Any(g => g.KeepTogether), detailRowsTogether: detailRowsTogether);
 
         w.WriteEndElement(); // Table
     }
@@ -3161,7 +3162,8 @@ public sealed class RdlConverter
         int pageFooterRows = includeReportFooter
             ? WriteTableReportFooter(w, report, tableCols: 1, fieldBoundPageFooters, reportFooterText: reportFooterText)
             : 0;
-        WriteTableCustom(w, pageFooterRows, footersOnTheirOwn: groupBands.Count > 0, detailRowsTogether: null);
+        WriteTableCustom(w, pageFooterRows, footersOnTheirOwn: groupBands.Count > 0,
+            lastGroupWithFooter: report.Groups.Any(g => g.KeepTogether), detailRowsTogether: null);
 
         w.WriteEndElement(); // Table
     }
@@ -4047,8 +4049,20 @@ public sealed class RdlConverter
     // notice's stub at the foot of the page and its body on the next; the engine moved the
     // whole header to the next page and left the foot of the page blank.
     //
+    // KeepLastGroupWithFooter is true where a group is set to Keep Group Together. Crystal moves
+    // the report's last group to the next page when it fits what is left of the page but the
+    // report footers after it do not: a list of orders kept by vendor printed its last vendor
+    // on page 2 with the grand total and the account summary under it, though the vendor and
+    // the total alone fitted on page 1. With the option off, the vendor and the total stay on
+    // page 1 and only the summary moves. Not every footer counts: a journal kept by vendor
+    // keeps its last vendor on page 1 with its totals and account summary, and only a second
+    // summary after them starts page 2; and a footer set to start a new page starts it
+    // whatever the group does. The engine counts the footer's rows up to the first that holds
+    // a subreport, at the height they grow to, and none from a row that starts a new page.
+    //
     // An engine that does not know an element ignores it.
-    private static void WriteTableCustom(XmlWriter w, int pageFooterRows, bool footersOnTheirOwn, bool? detailRowsTogether)
+    private static void WriteTableCustom(XmlWriter w, int pageFooterRows, bool footersOnTheirOwn,
+        bool lastGroupWithFooter, bool? detailRowsTogether)
     {
         w.WriteStartElement("Custom", RdlNs);
         w.WriteElementString("KeepFooterRowsTogether", RdlNs, "false");
@@ -4059,6 +4073,8 @@ public sealed class RdlConverter
             w.WriteElementString("KeepGroupFootersWithLastRow", RdlNs, "false");
             w.WriteElementString("KeepGroupHeaderRowsTogether", RdlNs, "false");
         }
+        if (lastGroupWithFooter)
+            w.WriteElementString("KeepLastGroupWithFooter", RdlNs, "true");
         if (detailRowsTogether is { } together)
             w.WriteElementString("KeepDetailRowsTogether", RdlNs, together ? "true" : "false");
         w.WriteEndElement(); // Custom

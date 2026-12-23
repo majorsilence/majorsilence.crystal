@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **The last group, kept together, starts the next page when the report footer under it does
+  not fit, as in Crystal.** Crystal's Keep Group Together counts the report footers after the
+  report's last group, up to the first that holds a subreport, in the room the group needs: a
+  list of orders kept by vendor prints its last vendor on page 2 with the grand total and the
+  account summary below it. The last vendor stayed on page 1 and only the summary moved. Needs
+  Majorsilence.Reporting 27.0.0-alpha.23, which reads KeepLastGroupWithFooter.
+
 - **A box with rounded corners drawn from one section into the next keeps them, as in Crystal.**
   The grey panel under a meter bill's totals, across two sections of its group footer, printed
   with square corners: it was drawn in a piece for each section. Across sections that print once
