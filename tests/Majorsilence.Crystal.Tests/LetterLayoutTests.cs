@@ -90,6 +90,36 @@ public class LetterLayoutTests
         });
     }
 
+    // A tag-257 font colour record: its tag-256 child, a flag and then blue, green and red.
+    private static TslvRecord Color(byte grey) => Record(257, 0xF9, 0, 7, 0, 0, 0, 0, 4, 0, grey, grey, grey);
+
+    private static List<TslvRecord> Colored(params (string Text, byte Grey)[] paragraphs)
+    {
+        var records = new List<TslvRecord> { Record(165) };
+        foreach (var (text, grey) in paragraphs)
+            records.AddRange([Record(192, new byte[23]), Record(194, Mutf8(text)), Color(grey), Font("Arial", 9), Record(195), Record(193)]);
+        records.Add(Record(166));
+        return records;
+    }
+
+    [Test]
+    public void TextTypedWithAFinalEnter_PrintsInTheColorOfItsText()
+    {
+        // A grey address, then an empty paragraph in black: Crystal prints the address in grey,
+        // and in the last record's colour it printed black.
+        var text = RptParser.TextObjectFrom(Colored(("1 Main Street", 0x4D), ("Riverside", 0x4D), ("", 0)))!;
+
+        Assert.That(text.Format.ForeColor, Is.EqualTo("#4D4D4D"));
+    }
+
+    [Test]
+    public void TextInTwoColorsWithAFinalEnter_KeepsTheLastRecords()
+    {
+        var text = RptParser.TextObjectFrom(Colored(("1 Main Street", 0x4D), ("Riverside", 0x80), ("", 0x20)))!;
+
+        Assert.That(text.Format.ForeColor, Is.EqualTo("#202020"));
+    }
+
     [Test]
     public void TextEndingInALineOfTabs_PrintsInTheFontOfItsText()
     {

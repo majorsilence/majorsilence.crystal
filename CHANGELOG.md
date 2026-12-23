@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A text typed with a final Enter in another colour prints in its own, as in Crystal.** The
+  empty last paragraph's colour was taken for the text's: a grey address set up a letter's edge
+  printed black.
+
 - **A section's colour reaches from margin to margin, as in Crystal.** It stopped at the edges of
   the section's table: a list's black heading band ended where its last column's white heading
   began, and a statement's shaded rows short of the page's edge.

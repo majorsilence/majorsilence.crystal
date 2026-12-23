@@ -3437,6 +3437,8 @@ public sealed partial class RptParser
         // Each static or field section carries its own font after its text, so the pieces
         // are kept with theirs; a paragraph's break goes at the start of the piece after it.
         var pieces = new List<(System.Text.StringBuilder Text, Model.Objects.ObjectFormat? Font)>();
+        // The colour of each of the pieces, by its place among them.
+        var pieceColors = new Dictionary<int, string?>();
         string breaks = string.Empty;
         while (nextIndex < records.Count && records[nextIndex].Tag != TagTextObjectEnd)
         {
@@ -3475,7 +3477,11 @@ public sealed partial class RptParser
                     pieces[^1] = (pieces[^1].Text, format);
             }
             else if (records[nextIndex].Tag == TagFontColourProps)
+            {
                 foreColor = ExtractForeColor(records[nextIndex]);
+                if (pieces.Count > 0)
+                    pieceColors.TryAdd(pieces.Count - 1, foreColor);
+            }
             else if (records[nextIndex].Tag == TagObjectBorder)
                 borders ??= ExtractBorders(records[nextIndex]);
             else if (records[nextIndex].Tag == TagObjectProps)
@@ -3566,6 +3572,13 @@ public sealed partial class RptParser
                  && (!string.Equals(sharedFont.FontName, format.FontName, StringComparison.OrdinalIgnoreCase)
                      || sharedFont.FontSize != format.FontSize))
             format = format with { FontName = sharedFont.FontName, FontSize = sharedFont.FontSize };
+        // Nor is their colour the text's: a grey address typed with a final Enter in black
+        // prints grey in Crystal, and in the last record's colour it printed black. Only where
+        // the text that prints is all in one colour.
+        if (lastText >= 0 && lastText < pieces.Count - 1 && pieceColors.TryGetValue(lastText, out var textColor)
+            && Enumerable.Range(0, lastText).Where(i => !string.IsNullOrWhiteSpace(pieces[i].Text.ToString()))
+                .All(i => pieceColors.TryGetValue(i, out var color) && color == textColor))
+            foreColor = textColor;
         // The paragraph wins outright, not merely when the object-level record is unset.
         // Where the two are both set and disagree, the real engine renders the
         // paragraph's alignment.
