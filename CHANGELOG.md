@@ -7,6 +7,9 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **An empty report footer above one that prints takes its height, as in Crystal.** A listing's
+  grand total printed straight under the last group's total, a line above where Crystal prints it.
+
 - **A page footer suppressed by its box takes no room at the foot of the page, whatever it holds.**
   One with a page number in it was written with the number hidden and still took its height, so a
   listing printed a record less on each page than Crystal does.

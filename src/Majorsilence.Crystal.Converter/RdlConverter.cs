@@ -1860,6 +1860,13 @@ public sealed class RdlConverter
                         && (NeedsTableRouting(s) || hasTable && PrintsAtBottomAsARow(report, s)
                             || hasTable && DrawsInReportFooter(s)))
             .ToList();
+        // A report footer with nothing in it above one of these takes its height, as an empty
+        // section does anywhere else in Crystal: it is a blank row. A listing's grand total printed
+        // straight under the last group's total, the height of the empty footer above Crystal's.
+        if (fieldBoundPageFooters.FindLast(s => s.Type == SectionType.ReportFooter) is { } lastFooter)
+            fieldBoundPageFooters = report.Sections.Where(s => fieldBoundPageFooters.Contains(s)
+                || s.Type == SectionType.ReportFooter && s.Objects.Count == 0 && s.HeightTwips > 0 && !AlwaysSuppressed(s)
+                    && report.Sections.IndexOf(s) < report.Sections.IndexOf(lastFooter)).ToList();
 
         // Free-form text/field objects from non-detail body sections. When a Table was
         // emitted, GroupHeader/GroupFooter content is already inside the TableGroup
