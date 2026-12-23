@@ -11164,7 +11164,9 @@ public sealed class RdlConverter
         // Section hooks count as reference sites too: a row-count formula is routinely
         // used only inside a table's suppress or page-break formula ("{@rowcount} -
         // ({?PerPage} - 1)"), never in another formula field, so scanning only the field
-        // list left it degrading to "" and breaking that arithmetic.
+        // list left it degrading to "" and breaking that arithmetic. Not a comment: many a
+        // formula opens with "//{@Name} to be placed in the group footer:", which read as a
+        // division and gave a certificate's empty text a 0 to print.
         var texts = formulaFields.Select(f => f.FormulaText)
             .Concat(report.Sections.SelectMany(s => new[]
             {
@@ -11172,7 +11174,7 @@ public sealed class RdlConverter
             }))
             .Concat([report.RecordSelectionFormula, report.GroupSelectionFormula])
             .Where(t => !string.IsNullOrEmpty(t))
-            .Select(t => t!)
+            .Select(t => WithoutComments(t!))
             .ToList();
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // Not seeded with every formula the file records as numeric: an untranslatable one
@@ -11205,7 +11207,7 @@ public sealed class RdlConverter
             foreach (var f in formulaFields)
             {
                 if (f.Name.Length == 0 || !result.Contains(SanitizeName(FieldKey(f)))) continue;
-                string body = f.FormulaText ?? "";
+                string body = WithoutComments(f.FormulaText ?? "");
                 if (body.Contains('"')) continue;
                 foreach (System.Text.RegularExpressions.Match m in
                          FormulaFieldReference.Matches(body))
@@ -11217,6 +11219,9 @@ public sealed class RdlConverter
         }
         return result;
     }
+
+    private static string WithoutComments(string formula) =>
+        System.Text.RegularExpressions.Regex.Replace(formula, @"//[^\r\n]*", "");
 
     /// <summary>A "{@Name}" formula reference inside a Crystal formula body.</summary>
     private static readonly System.Text.RegularExpressions.Regex FormulaFieldReference =

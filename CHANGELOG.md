@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A text formula named in a comment no longer prints 0.** A formula that opens with
+  "//{@Name} to be placed in the group footer:" was taken as one the report divides by, and one
+  Crystal prints empty printed as 0: a certificate printed a paragraph that is suppressed while its
+  serial number is empty, with a 0 for the number.
+
 - **An empty report footer above one that prints takes its height, as in Crystal.** A listing's
   grand total printed straight under the last group's total, a line above where Crystal prints it.
 
