@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Tabs typed where a line ends start the next one, as in Crystal.** Crystal ends a line before
+  a tab whose stop is past the box's edge, and the tab sets the next line's first word in. The
+  engine dropped tabs at a line's end, so the second lines of a notice's numbered paragraphs
+  printed at the left edge, not under the text above them.
+
 - **A line in more than one font prints each run in its own, in a box one line tall too.** Such
   a box's text was written in one font, its last run's: a letterhead's motto in 36pt capitals
   and a script printed all in the script. The fonts also stand on one baseline, as low as the

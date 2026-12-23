@@ -5784,7 +5784,7 @@ public sealed class RdlConverter
 
         var picturesBeneath = PicturesBeneath(section);
 
-        foreach (var obj in section.Objects.SelectMany(TurnedLines).SelectMany(LinesByFont))
+        foreach (var obj in section.Objects.SelectMany(TurnedLines).SelectMany(LinesByFont).Select(WithTabbedLines))
         {
             if (obj is ShapeObject inPieces && _shapesInPieces.Contains(inPieces))
                 continue;
@@ -5872,11 +5872,12 @@ public sealed class RdlConverter
                     string? runsHtml = turned || oneLine && !RunsFitOnOneLine(text) ? null
                         : RunsAsHtml(text, justified: !oneLine && JustifiesValues(text, textRoom.Width, report));
                     // Its lines as Crystal breaks them, where its widths are known (LinesOf).
-                    var lines = !oneLine && (runsHtml is not null || !turned && BreaksIntoLines(text, report))
+                    bool ended = _linesEnded.Contains(text);
+                    var lines = !ended && !oneLine && (runsHtml is not null || !turned && BreaksIntoLines(text, report))
                         ? LinesOf(text, textRoom.Width, runsHtml is not null) : null;
                     // As html the engine breaks them, by the widths of each run's own font: it
                     // has the fields' values.
-                    var htmlBreaks = runsHtml is null || oneLine ? null : HtmlLineBreaksOf(text, textRoom.Width);
+                    var htmlBreaks = runsHtml is null || oneLine || ended ? null : HtmlLineBreaksOf(text, textRoom.Width);
                     if (htmlBreaks is not null || lines is { Joined.Count: > 0 } or { Broken.Count: > 0 })
                         runsHtml = runsHtml is null ? null : RunsAsHtml(text, htmlBreaks is null ? lines : null, htmlBreaks, justified: true);
                     var htmlFormat = runsHtml is null ? text.Format : HtmlBaseFormat(text);
@@ -5885,7 +5886,7 @@ public sealed class RdlConverter
                     w.WriteElementString("Value", RdlNs, textValue);
                     w.WriteElementString("CanGrow", RdlNs, textGrows && !_detailCellsFixed ? "true" : "false");
                     var (textBreak, textWrapInset) = JustifiedLineBreak(text.Format,
-                        !oneLine && (!turned && BreaksIntoLines(text, report) || runsHtml is not null)
+                        !ended && !oneLine && (!turned && BreaksIntoLines(text, report) || runsHtml is not null)
                             ? LineBreakInset(runsHtml is null ? text.Format : RunsFormat(text), textRoom.Width, crystalRoom: lines?.RoomTwips)
                             : default);
                     // Paragraphs aligned apart are each aligned against the object's own edges,
@@ -6624,6 +6625,79 @@ public sealed class RdlConverter
     private static bool HoldsTab(string value) =>
         value.Contains('\t') || value.Contains("Chr(9)", StringComparison.Ordinal);
 
+    // A text object with its lines' ends written in where Crystal starts a line at a tab (see
+    // TabbedLines); any other object as it is. Only a text with no field in it, whose lines are
+    // then all known, not indented, and at the left: a justified line is spread. All its lines'
+    // ends are written, and the engine given the box's whole width, as it would otherwise break
+    // a line Crystal fills to its last word.
+    private ReportObject WithTabbedLines(ReportObject obj)
+    {
+        if (obj is not TextObject { Format: { TextRotation: 0 } fmt } text || !text.Text.Contains('\t') || text.Text.Contains('{')
+            || HoldsOneLineOnly(text) || !(text.Paragraphs.Count == 0 ? [fmt.HAlign] : PrintingParagraphs(text.Text, text.Paragraphs).Select(p => p.Alignment))
+                .All(a => a is HorizontalAlignment.Default or HorizontalAlignment.Left)
+            || text.Paragraphs.Any(p => p.LeftIndentTwips != 0 || p.RightIndentTwips != 0 || p.FirstLineIndentTwips != 0))
+            return obj;
+        IReadOnlyList<TextRun> runs = text.Runs.Count > 0 ? text.Runs
+            : [new TextRun(text.Text, fmt.FontName, fmt.FontSize, fmt.Bold, fmt.Italic, fmt.Underline)];
+        if (runs.Sum(r => r.Text.Length) != text.Text.Length)
+            return obj;
+        int Pixels(int twips) => (int)Math.Round(twips * _measureDpi / 1440.0, MidpointRounding.AwayFromZero);
+        int? Width(int from, int to)
+        {
+            int total = 0, at = 0;
+            foreach (var run in runs)
+            {
+                int first = Math.Max(from, at), last = Math.Min(to, at + run.Text.Length);
+                if (first < last)
+                {
+                    if ((run.FontName ?? fmt.FontName) is not string family || (run.FontSize ?? fmt.FontSize) is not double size
+                        || LinePixels(family, run.Bold, run.Italic, (int)Math.Round(size * _measureDpi / 72, MidpointRounding.AwayFromZero),
+                            _measureDpi, text.Text[first..last]) is not int pixels)
+                        return null;
+                    total += pixels;
+                }
+                at += run.Text.Length;
+            }
+            return total;
+        }
+        var starts = new List<int>();
+        for (int start = 0, end; start < text.Text.Length; start = end + 1)
+        {
+            end = text.Text.IndexOf('\n', start) is >= 0 and var br ? br : text.Text.Length;
+            if (TabbedLines.Starts(text.Text, start, end, Pixels(text.Bounds.Width), Pixels(360), Width) is not { } known)
+                return obj;
+            starts.AddRange(known);
+        }
+        if (!starts.Any(at => text.Text[at] == '\t'))
+            return obj;
+        string Broken(string part, int at)
+        {
+            foreach (int start in starts.Where(s => s >= at && s < at + part.Length).Reverse())
+                part = part.Insert(start - at, "\n");
+            return part;
+        }
+        var broken = new List<TextRun>();
+        int offset = 0;
+        foreach (var run in text.Runs)
+        {
+            broken.Add(run with { Text = Broken(run.Text, offset) });
+            offset += run.Text.Length;
+        }
+        var ended = new TextObject
+        {
+            Name = text.Name, Text = Broken(text.Text, 0), Bounds = text.Bounds, Format = fmt,
+            FieldFormats = text.FieldFormats, FieldNumberFormats = text.FieldNumberFormats, Runs = broken,
+            Paragraphs = [.. text.Paragraphs.Select(p => p with { Start = p.Start + starts.Count(s => s < p.Start) })],
+            EmptyLinesAfter = text.EmptyLinesAfter,
+            SuppressOverride = text.SuppressOverride, SuppressFormula = text.SuppressFormula,
+        };
+        _linesEnded.Add(ended);
+        return ended;
+    }
+
+    // The text objects WithTabbedLines wrote the lines' ends in.
+    private readonly HashSet<ReportObject> _linesEnded = [];
+
     // A text object turned on its side as one text object for each line typed in it, side by
     // side: up the page the first is leftmost, down it rightmost. Crystal sets them as it does
     // an upright text's, each a pitch past the one before and in its own font, a letterhead's
@@ -7040,6 +7114,12 @@ public sealed class RdlConverter
         // A text whose paragraphs are all alike has them by its line breaks.
         var starts = text.Paragraphs.Count > 0 ? text.Paragraphs.Select(p => (p.Start, p.LineSpacing)).ToList()
             : [(0, fmt.LineSpacing), .. Enumerable.Range(1, all.Length - 1).Where(i => all[i - 1] == '\n').Select(i => (i, fmt.LineSpacing))];
+        // One whose lines' ends are written (WithTabbedLines) has each line known to be one, and
+        // counted so: a list of notes with two lines in a larger font lost its last line.
+        bool ended = _linesEnded.Contains(text);
+        if (ended)
+            starts = [.. Enumerable.Range(0, all.Length).Where(i => i == 0 || all[i - 1] == '\n')
+                .Select(i => (i, starts.LastOrDefault(s => s.Item1 <= i, starts[0]).Item2))];
         int? Baseline(ObjectFormat of) => FirstBaselineTwips(of.FontName!, of.FontSize!.Value, false, false, true, _measureDpi);
         var paragraphs = new List<(int Start, bool OneLine, int Letters, ObjectFormat Format, double Pitch, int Drop)>();
         for (int i = 0; i < starts.Count; i++)
@@ -7053,7 +7133,7 @@ public sealed class RdlConverter
                 return null;
             // A paragraph of one line is set by its largest font; one of more, by the font most of it is in.
             var runs = empty ? [runAt[start - 1]] : runAt.GetRange(start, line.Length);
-            bool oneLine = empty || !line.Contains('\n') && runs.Distinct()
+            bool oneLine = empty || ended || !line.Contains('\n') && runs.Distinct()
                 .All(r => FitsOnOneLine(line, FormatOf(r) with { Bold = r.Bold, Italic = r.Italic }, text.Bounds.Width));
             var format = FormatOf(oneLine ? runs.MaxBy(r => r.FontSize ?? fmt.FontSize)!
                 : runs.GroupBy(r => r).MaxBy(g => g.Count())!.Key);
