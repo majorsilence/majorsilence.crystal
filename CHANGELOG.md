@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **What a section with Keep Together off carries to the next page starts at the top there.** Crystal
+  starts the page with the object that did not fit, at its top. The space above that object went
+  with it: a receipt's rules printed 120 twips low on every page after the first.
+
 - **A text formula named in a comment no longer prints 0.** A formula that opens with
   "//{@Name} to be placed in the group footer:" was taken as one the report divides by, and one
   Crystal prints empty printed as 0: a certificate printed a paragraph that is suppressed while its

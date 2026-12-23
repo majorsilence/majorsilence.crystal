@@ -4265,11 +4265,13 @@ public sealed class RdlConverter
     /// a row that does not fit.
     ///
     /// A piece ends where its last object does, so the blank space under it does not count
-    /// against it. Crystal prints a growing object over what is below it in its section, where
-    /// a row would push the rows after it down; so a section is not cut below one, unless a box
-    /// drawn around it closes the piece. A subreport, chart or cross-tab, whose height is not
-    /// known, a rule drawn on into another section or to the section's bottom, and a header
-    /// that repeats leave the section whole.
+    /// against it. That space, down to the next object, is a piece of its own: the next page
+    /// starts with the object that did not fit, at its top. A receipt's rules went on 120
+    /// twips lower there than Crystal prints them. Crystal prints a growing object over what
+    /// is below it in its section, where a row would push the rows after it down; so a
+    /// section is not cut below one, unless a box drawn around it closes the piece. A
+    /// subreport, chart or cross-tab, whose height is not known, a rule drawn on into another
+    /// section or to the section's bottom, and a header that repeats leave the section whole.
     /// </summary>
     private List<(Section Piece, int TopTwips)> SectionPieces(Section section, ReportDefinition report)
     {
@@ -4296,7 +4298,8 @@ public sealed class RdlConverter
             .Select(Bottom).DefaultIfEmpty(int.MaxValue).Min();
         var spans = objects.Select(o => (o.Bounds.Top, Bottom: o.Format.CanGrow && o.SuppressOverride != true ? ClosedAt(o) : Bottom(o))).ToList();
         int height = Math.Max(section.HeightTwips, objects.Max(Bottom));
-        var cuts = objects.Select(Bottom).Distinct().Order()
+        int first = objects.Min(o => o.Bounds.Top);
+        var cuts = objects.Select(Bottom).Concat(objects.Select(o => o.Bounds.Top).Where(t => t > first)).Distinct().Order()
             .Where(y => y > 0 && y < height && !spans.Any(s => s.Top < y && y < s.Bottom))
             .Append(height).ToList();
         if (cuts.Count < 2)

@@ -47,24 +47,24 @@ public class SectionPiecesTests
         (int)Math.Round(double.Parse(size[..^2], System.Globalization.CultureInfo.InvariantCulture) * (size.EndsWith("in") ? 1440 : 20));
 
     [TestCase(true, new[] { 1500 })]
-    [TestCase(false, new[] { 240, 960, 300 })]
+    [TestCase(false, new[] { 240, 660, 300, 300 })]
     public void AFooterWithoutKeepTogether_IsARowForEachPiece(bool keepTogether, int[] rows) =>
         Assert.That(FooterRows(keepTogether, 1500, Text("Note", 0), Text("Total", 960), Text("Due", 900, left: 2880)),
-            Is.EqualTo(rows).Within(1), "the note, the two on overlapping lines together, and the space under them");
+            Is.EqualTo(rows).Within(1), "the note, the space under it, the two on overlapping lines together, and the space under them");
 
     [Test]
-    public void AnObjectInALaterPiece_KeepsItsDistanceFromTheOneAbove()
+    public void AnObjectBelowABlankPiece_IsAtTheTopOfItsOwn()
     {
         var rdl = Rdl(new Section { Type = SectionType.GroupFooter, HeightTwips = 1200, KeepTogether = false,
             Objects = [Text("Note", 0), Text("Total", 960)] });
         var total = rdl.Descendants().Single(e => e.Name.LocalName == "Textbox" && e.Attribute("Name")!.Value == "Total");
-        Assert.That(Twips(total.Elements().Single(e => e.Name.LocalName == "Top").Value), Is.EqualTo(720).Within(1));
+        Assert.That(Twips(total.Elements().Single(e => e.Name.LocalName == "Top").Value), Is.EqualTo(0).Within(1));
     }
 
     [Test]
     public void AnObjectSuppressedOutright_HoldsTheCutAboveIt() =>
         Assert.That(FooterRows(false, 1300, Text("Note", 0), Text("Total", 960), Text("Unused", 1060, left: 2880, suppressed: true)),
-            Is.EqualTo(new[] { 240, 1060 }).Within(1));
+            Is.EqualTo(new[] { 240, 720, 340 }).Within(1));
 
     [Test]
     public void NoCutIsMadeBelowAGrowingObject_UnlessABoxClosesOverIt()
@@ -75,7 +75,7 @@ public class SectionPiecesTests
             Assert.That(FooterRows(false, 1200, Text("Note", 120, grows: true), Text("Total", 960)),
                 Is.EqualTo(new[] { 1200 }).Within(1));
             Assert.That(FooterRows(false, 1200, box, Text("Note", 120, grows: true), Text("Total", 960)),
-                Is.EqualTo(new[] { 900, 300 }).Within(1));
+                Is.EqualTo(new[] { 900, 60, 240 }).Within(1));
         });
     }
 
@@ -86,7 +86,7 @@ public class SectionPiecesTests
             new FieldObject { Name = "OwnerField", FieldName = "Owner", Bounds = new(0, 0, 1440, 240) }, Text("Signed", 720)] });
         Assert.Multiple(() =>
         {
-            Assert.That(Rows(rdl, "Details"), Is.EqualTo(new[] { 240, 720 }).Within(1));
+            Assert.That(Rows(rdl, "Details"), Is.EqualTo(new[] { 240, 480, 240 }).Within(1));
             Assert.That(rdl.Descendants().Single(e => e.Name.LocalName == "KeepDetailRowsTogether").Value, Is.EqualTo("false"));
         });
     }
