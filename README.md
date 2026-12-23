@@ -28,7 +28,7 @@ up between the two ("ink agreement", 0 to 100).
   page of a top-5 report with a subreport (51.2); charts and cross-tabs are under Known
   Limitations.
 - **A private corpus of about 2,300 real-world reports**, each rendered by Crystal from
-  made-up rows: of 2,054 that both render, the mean is 97.2 and 1,794 score 95 or more;
+  made-up rows: of 2,054 that both render, the mean is 97.5 and 1,841 score 95 or more;
   none scores under 70. [BACKLOG.md](BACKLOG.md) records what each change measured.
 
 [ROADMAP.md](ROADMAP.md) has what comes next; open work is in the
