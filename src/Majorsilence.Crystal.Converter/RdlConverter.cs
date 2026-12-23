@@ -10338,8 +10338,109 @@ public sealed class RdlConverter
             AddShapePieces(headers, pieces);
         AddShapePiecesDownGroups(report, pieces);
         AddShapePiecesDownPage(report, pieces);
+        RunShapesToTheFootOfThePage(report, pieces);
         return pieces;
     }
+
+    // A box or upright line that ends in a footer printed at the foot of the page: an invoice's
+    // column rules, from under its headings to its totals. Crystal draws it down the page to that
+    // footer however few records print, where the pieces its sections hold left it open from the
+    // last record to the footer. A piece cannot reach over that blank paper, as nothing prints
+    // there, but the footer stands at a known distance from the page's top, and so does a header
+    // that starts the page. The piece in the header is drawn as long as that. Those in the
+    // details stay: records that run on to another page carry the shape there.
+    private static void RunShapesToTheFootOfThePage(ReportDefinition report,
+        Dictionary<Section, List<(ShapeObject Shape, ObjectBounds Bounds, bool OpenTop, bool OpenBottom)>> pieces)
+    {
+        List<Section> Of(SectionType type) => report.Sections.Where(s => s.Type == type).ToList();
+        static int Printed(IEnumerable<Section> sections) => sections.Where(s => !AlwaysSuppressed(s)).Sum(s => s.HeightTwips);
+        List<Section> pageHeaders = Of(SectionType.PageHeader), details = Of(SectionType.Details), pageFooters = Of(SectionType.PageFooter);
+        if (Printed(Of(SectionType.ReportHeader)) > 0)
+            return;
+        int footTwips = report.Page.HeightTwips - report.Page.BottomMarginTwips;
+
+        foreach (var start in report.Sections.Where(s => !AlwaysSuppressed(s) && !s.Underlay
+                     && s.Type is SectionType.PageHeader or SectionType.GroupHeader or SectionType.Details))
+            foreach (var shape in start.Objects.OfType<ShapeObject>())
+            {
+                if (shape.EndSection is not { } end || shape is LineObject && shape.Bounds.Width > 0
+                    || FooterTop(end) is not int footerTop || PageTop(start, end) is not int startTop)
+                    continue;
+                int height = footerTop + shape.EndBottomTwips - startTop - shape.Bounds.Top;
+                if (height <= 0)
+                    continue;
+                // One with rounded corners is one box, closed where it ends; a square one is closed
+                // by its piece in the footer, where it has one.
+                bool rounded = shape is BoxObject { CornerEllipseWidthTwips: > 0 };
+                foreach (var section in pieces.Keys.Where(s => ReferenceEquals(s, start) || rounded && s.Type != SectionType.Details).ToList())
+                {
+                    pieces[section].RemoveAll(p => ReferenceEquals(p.Shape, shape));
+                    if (pieces[section].Count == 0)
+                        pieces.Remove(section);
+                }
+                bool closedBelow = !pieces.Any(p => p.Key.Type != SectionType.Details && p.Value.Any(q => ReferenceEquals(q.Shape, shape)));
+                if (!pieces.TryGetValue(start, out var list))
+                    pieces[start] = list = [];
+                list.Add((shape, shape.Bounds with { Height = height }, false, !closedBelow));
+            }
+
+        // How far from the page's top a footer that prints at its foot starts. One that a formula
+        // may suppress keeps its height here: an invoice's box closed above all its footers'
+        // heights, two of which did not print.
+        int? FooterTop(Section end)
+        {
+            if (end.Type == SectionType.PageFooter)
+                return AlwaysSuppressed(end) ? null : footTwips - Printed(pageFooters.SkipWhile(s => !ReferenceEquals(s, end)));
+            if (end.Type != SectionType.GroupFooter)
+                return null;
+            var area = report.Sections.Where(s => s.Type == SectionType.GroupFooter && s.GroupLevel == end.GroupLevel).ToList();
+            int from = area.FindIndex(s => s.PrintAtBottomOfPage), at = area.IndexOf(end);
+            if (from < 0 || from > at || area.Take(at).Skip(from).Any(s => s.NewPageAfter && !AlwaysSuppressed(s)))
+                return null;
+            int last = area.FindIndex(at, s => s.NewPageAfter && !AlwaysSuppressed(s));
+            return footTwips - Printed(pageFooters) - Printed(area.Take(last < 0 ? area.Count : last + 1).Skip(at));
+        }
+
+        // How far from the page's top a section starts, where it starts there on every page it
+        // prints on: a page header; the header of a group whose footer is the one at the foot of the
+        // page, after which nothing more fits; and details of which a page holds one record.
+        int? PageTop(Section start, Section end)
+        {
+            List<Section> above = [.. start.Type == SectionType.PageHeader ? pageHeaders.TakeWhile(s => !ReferenceEquals(s, start)) : pageHeaders];
+            if (start.Type == SectionType.GroupHeader)
+            {
+                if (end.Type != SectionType.GroupFooter || end.GroupLevel != start.GroupLevel
+                    || Printed(Of(SectionType.GroupHeader).Where(s => s.GroupLevel < start.GroupLevel)) > 0)
+                    return null;
+                above.AddRange(report.Sections.Where(s => s.Type == SectionType.GroupHeader && s.GroupLevel == start.GroupLevel)
+                    .TakeWhile(s => !ReferenceEquals(s, start)));
+            }
+            else if (start.Type == SectionType.Details)
+            {
+                if (end.Type != SectionType.PageFooter || Printed(Of(SectionType.GroupHeader)) + Printed(Of(SectionType.GroupFooter)) > 0
+                    || report.Page.TopMarginTwips + Printed(pageHeaders) + 2 * Printed(details) <= footTwips - Printed(pageFooters))
+                    return null;
+                above.AddRange(details.TakeWhile(s => !ReferenceEquals(s, start)));
+            }
+            return above.All(s => OfOneHeight(s, start.SuppressFormula, end.SuppressFormula))
+                ? report.Page.TopMarginTwips + Printed(above) : null;
+        }
+    }
+
+    // Whether a section takes the same height every time: none, being suppressed, or its own, where
+    // it is never blank, nothing suppresses it that does not also suppress the shape in question
+    // and nothing in it grows past its foot. An address set in one line's box above the room for
+    // its other lines grows into that room and moves nothing. Room for five lines is taken as
+    // enough: one that prints a sixth moves what follows, and a shape measured from there runs
+    // past its end by as much, where in pieces it would stop short on every page.
+    private static bool OfOneHeight(Section section, params string?[] shapesFormulas) =>
+        AlwaysSuppressed(section)
+        || !(section.SuppressBlank && !section.Objects.Any(o => o.SuppressOverride != true
+                 && (o is ShapeObject or ImageObject || o is TextObject { Text: var text } && !string.IsNullOrWhiteSpace(text))))
+           && (string.IsNullOrWhiteSpace(section.SuppressFormula) || shapesFormulas.Contains(section.SuppressFormula))
+           && !section.Objects.Any(o => o.SuppressOverride != true
+               && (o.Format?.CanGrow == true && o.Bounds.Top + 5 * o.Bounds.Height > section.HeightTwips
+                   || o is SubreportObject { Report: not null }));
 
     // A box or upright line drawn from a group's header into its details or a footer below
     // them: a list's frame around each group, a statement's column rules. Crystal draws it down

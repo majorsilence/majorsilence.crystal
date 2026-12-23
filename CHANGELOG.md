@@ -7,6 +7,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A box or upright line that ends in a footer at the foot of the page reaches it, as in
+  Crystal.** An invoice's column rules, from its headings to totals set to print at the bottom of
+  the page, stopped under the last record and started again in the totals, with nothing in the
+  space between. A permit's frame, from its one record into the page footer, closed above the
+  footer. Where the page puts both ends at a known height, the shape is drawn as long as that.
+
 - **A formula that reads a running total with nothing in it yet prints nothing, as in Crystal.**
   A sum whose formula has picked no record is null, and so is `{#Taxes} + {#Interest}`, which
   printed 0.00. With Convert Other NULL Values to Default on, both are still 0.
