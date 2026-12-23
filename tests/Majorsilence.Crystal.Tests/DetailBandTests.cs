@@ -358,12 +358,13 @@ public class DetailBandTests
         {
             Assert.That(rows, Has.Count.EqualTo(2));
             // Seven columns between them: the item band's seven Lefts, of which the
-            // item-group band's four are a subset.
+            // item-group band's four are a subset. An empty one takes the band's colour from the
+            // last to the right margin.
             Assert.That(doc.Descendants(ns + "Details").Single().Parent!.Element(ns + "TableColumns")!
-                .Elements(ns + "TableColumn").Count(), Is.EqualTo(7));
+                .Elements(ns + "TableColumn").Count(), Is.EqualTo(7 + 1));
             // Item group, start date, then end date across the serial-number column, and
-            // the termination date to the end.
-            Assert.That(itemGroupRow.Select(c => ColSpan(c, ns)), Is.EqualTo(new[] { 1, 1, 2, 3 }));
+            // the termination date to the end of the seven.
+            Assert.That(itemGroupRow.Select(c => ColSpan(c, ns)), Is.EqualTo(new[] { 1, 1, 2, 3, 1 }));
         });
     }
 }

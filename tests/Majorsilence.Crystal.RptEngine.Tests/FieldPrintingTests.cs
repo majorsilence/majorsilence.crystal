@@ -99,7 +99,8 @@ public class FieldPrintingTests
             report.Sections.Add(new Section { Type = SectionType.Details, HeightTwips = 240, Suppress = true });
         var printed = await Printed(report, value);
 
-        var back = printed.Single(t => t.Text == value).Back;
+        // The field's cell is the first; a coloured row has an empty one after it, to the margin.
+        var back = printed.First(t => t.Text == value).Back;
         Assert.That(back.A == 0 ? "none" : $"#{back.R:X2}{back.G:X2}{back.B:X2}", Is.EqualTo(painted));
     }
 

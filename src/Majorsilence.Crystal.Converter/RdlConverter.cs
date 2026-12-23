@@ -2146,12 +2146,27 @@ public sealed class RdlConverter
         foreach (var (band, pieces) in _shapePieces)
             if (band.Type is not (SectionType.ReportHeader or SectionType.PageHeader))
                 bandLeftTwips = pieces.Select(p => p.Bounds.Left).Append(bandLeftTwips).Min();
+        // Crystal colours a section from one margin to the other, whatever is in it: a list's
+        // black heading band stopped where its last column's white heading began. So a table with
+        // a coloured section reaches both, over an empty column at each side where it needs one.
+        // Not in a subreport, which prints in its frame, nor where the details print in cells.
+        bool fillsPage = (Root is null || ReferenceEquals(Root, report)) && DetailCells(report) is null
+            && report.Sections.Where(s => s.Type is SectionType.Details or SectionType.GroupHeader or SectionType.GroupFooter)
+                .Concat(tableHeaderSections ?? []).Concat(fieldBoundPageFooters ?? [])
+                .Any(s => !AlwaysSuppressed(s) && RowBackColor(s) is string color && !color.Equals("#FFFFFF", StringComparison.OrdinalIgnoreCase));
+        if (fillsPage)
+            bandLeftTwips = Math.Min(bandLeftTwips, 0);
         int leadWidthTwips = bandLeftTwips == int.MaxValue
             ? 0
             : Math.Max(0, firstColumnTwips - Math.Max(0, bandLeftTwips));
         int leadCols = leadWidthTwips > 0 ? 1 : 0;
         int tableLeftTwips = firstColumnTwips - leadWidthTwips;
-        int tableCols = totalCols + leadCols;
+        int restWidthTwips = fillsPage
+            ? Math.Max(0, report.Page.WidthTwips - report.Page.LeftMarginTwips - report.Page.RightMarginTwips
+                - tableLeftTwips - leadWidthTwips - totalTableWidthTwips)
+            : 0;
+        int restCols = restWidthTwips > 0 ? 1 : 0;
+        int tableCols = totalCols + leadCols + restCols;
 
         w.WriteStartElement("Table", RdlNs);
         w.WriteAttributeString("Name", "Table1");
@@ -2161,7 +2176,7 @@ public sealed class RdlConverter
             w.WriteElementString("Left", RdlNs, TwipsToRdl(tableLeftTwips));
         w.WriteElementString("DataSetName", RdlNs, "DataSet1");
         WriteTopNFilters(w, report);
-        w.WriteElementString("Width", RdlNs, TwipsToRdl(totalTableWidthTwips + leadWidthTwips));
+        w.WriteElementString("Width", RdlNs, TwipsToRdl(totalTableWidthTwips + leadWidthTwips + restWidthTwips));
 
         // TableColumns — use measured widths when available, fall back to uniform split
         w.WriteStartElement("TableColumns", RdlNs);
@@ -2175,6 +2190,12 @@ public sealed class RdlConverter
         {
             w.WriteStartElement("TableColumn", RdlNs);
             w.WriteElementString("Width", RdlNs, TwipsToRdl(colWidths[ci]));
+            w.WriteEndElement();
+        }
+        if (restCols > 0)
+        {
+            w.WriteStartElement("TableColumn", RdlNs);
+            w.WriteElementString("Width", RdlNs, TwipsToRdl(restWidthTwips));
             w.WriteEndElement();
         }
         w.WriteEndElement();
@@ -2467,6 +2488,8 @@ public sealed class RdlConverter
                                 WriteTableCell(w, string.Empty);
                             }
                         }
+                        if (restCols > 0)
+                            WriteTableCell(w, string.Empty);
                         w.WriteEndElement(); // TableCells
                         w.WriteEndElement(); // TableRow
                     }
@@ -2568,7 +2591,7 @@ public sealed class RdlConverter
                                 oneLine: PrintsOnOneLine(fo, report), hidden: CellSuppressed(fo, report),
                                 holdsText: fo is not null && IsStringField(fo, report));
                         }
-                        for (int ci = columns.Count; ci < totalCols; ci++)
+                        for (int ci = columns.Count; ci < totalCols + restCols; ci++)
                             WriteTableCell(w, string.Empty);
                         w.WriteEndElement(); // TableCells
                         w.WriteEndElement(); // TableRow
@@ -2717,6 +2740,8 @@ public sealed class RdlConverter
             }
             foreach (var img in detailImageObjects)
                 WriteImageTableCell(w, img);
+            if (restCols > 0)
+                WriteTableCell(w, string.Empty);
             w.WriteEndElement(); // TableCells
             w.WriteEndElement(); // TableRow
         }

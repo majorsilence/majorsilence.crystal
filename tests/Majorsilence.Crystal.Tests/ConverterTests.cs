@@ -5233,7 +5233,7 @@ public class ConverterTests
                 "the page header becomes the table's header band, whose Rectangle fills the row");
             Assert.That(rdl, Does.Match(@"<Rectangle Name=""Backdrop_ReportHeader_\d+"">[\s\S]*?<BackgroundColor>#FF0000</BackgroundColor>"), "behind the report header");
             Assert.That(System.Text.RegularExpressions.Regex.Matches(rdl[..rdl.IndexOf("</Details>", StringComparison.Ordinal)], ">#00FF00<").Count,
-                Is.EqualTo(1), "the detail cell without a colour of its own");
+                Is.EqualTo(2), "the detail cell without a colour of its own, and the empty one to the right margin");
             Assert.That(rdl, Does.Contain("=IIf(Len(Fields!Region.Value) = 0, \"#00FF00\", \"#123456\")"),
                 "an object's own colour wins over its band's, where the object prints");
         });

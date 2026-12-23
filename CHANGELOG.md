@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A section's colour reaches from margin to margin, as in Crystal.** It stopped at the edges of
+  the section's table: a list's black heading band ended where its last column's white heading
+  began, and a statement's shaded rows short of the page's edge.
+
 - **Tabs typed where a line ends start the next one, as in Crystal.** Crystal ends a line before
   a tab whose stop is past the box's edge, and the tab sets the next line's first word in. The
   engine dropped tabs at a line's end, so the second lines of a notice's numbered paragraphs
