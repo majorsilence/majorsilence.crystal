@@ -1,6 +1,7 @@
 using System.Xml.Linq;
 using Majorsilence.Crystal.Converter;
 using Majorsilence.Crystal.Model;
+using Majorsilence.Crystal.Model.Fields;
 using Majorsilence.Crystal.Model.Objects;
 using Majorsilence.Crystal.Parser;
 using NUnit.Framework;
@@ -82,5 +83,42 @@ public class RoundedBoxTests
     public void ASquareBox_IsWrittenWithNoCornerRadius()
     {
         Assert.That(CornerRadius(Framed(Box(0, 0))), Is.Null);
+    }
+
+    // A panel from one section of a group's footer into the next, as a meter bill has under its totals.
+    private static List<XElement> Panel(params Section[] footers)
+    {
+        var box = Box(200, 200);
+        box.EndSection = footers[^1];
+        box.EndBottomTwips = 345;
+        footers[0].Objects.Add(box);
+        var rdl = new RdlConverter().Convert(new ReportDefinition
+        {
+            Fields = [new DatabaseField { Name = "Owner", ColumnName = "Owner", DataType = "String" }],
+            Groups = [new GroupDefinition { FieldName = "Owner" }],
+            Sections = [new Section { Type = SectionType.Details, HeightTwips = 240,
+                Objects = [new FieldObject { Name = "OwnerField", FieldName = "Owner", Bounds = new(0, 0, 1440, 240) }] }, .. footers]
+        });
+        return XDocument.Parse(rdl).Descendants(Rdl + "Rectangle").Where(r => (string?)r.Attribute("Name") == "Frame").ToList();
+    }
+
+    private static Section Footer(int height, string? suppress = null) =>
+        new() { Type = SectionType.GroupFooter, HeightTwips = height, SuppressFormula = suppress };
+
+    [Test]
+    public void ARoundedBoxAcrossSectionsOfOneHeight_IsDrawnWhole()
+    {
+        var panel = Panel(Footer(547), Footer(4920)).Single();
+
+        // 547 - 300 to the foot of the first section and 345 into the second, inside its 2pt lines.
+        Assert.That((panel.Element(Rdl + "Height")!.Value, panel.Descendants(Rdl + "CornerRadius").Single().Value),
+            Is.EqualTo(("27.6pt", "5pt")));
+    }
+
+    // A section between its ends that may not print leaves its height unknown: a piece in each.
+    [Test]
+    public void ARoundedBoxAcrossASectionThatMayNotPrint_IsLeftInPieces()
+    {
+        Assert.That(Panel(Footer(547), Footer(300, "{Owner} = 'A'"), Footer(4920)), Has.Count.EqualTo(3));
     }
 }

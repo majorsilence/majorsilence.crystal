@@ -10534,7 +10534,13 @@ public sealed class RdlConverter
                 // stored height is the one it was designed with: a work order's contact list's
                 // frame was 865 twips there, where Crystal closes it 801 twips down, at the
                 // bottom of the list's one record, and ours ran 3pt past the subreport's end.
-                if (throughDetails && shape is BoxObject { CornerEllipseWidthTwips: > 0 })
+                //
+                // So is one across sections that each print once at one height: the panel under a
+                // meter bill's totals, from one group footer into the next. In pieces it had square
+                // corners, as an edge left open has none to round.
+                if (shape is BoxObject { CornerEllipseWidthTwips: > 0 }
+                    && (throughDetails || headers.Skip(from).Take(to - from).All(s =>
+                        (s.Type != SectionType.Details || AlwaysSuppressed(s)) && OfOneHeight(s, start.SuppressFormula))))
                 {
                     int height = EndBottomTwipsBelow(headers, from, to, shape);
                     if (height > 0)

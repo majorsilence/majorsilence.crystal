@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A box with rounded corners drawn from one section into the next keeps them, as in Crystal.**
+  The grey panel under a meter bill's totals, across two sections of its group footer, printed
+  with square corners: it was drawn in a piece for each section. Across sections that print once
+  at one height it is now one box.
+
 - **A box or upright line that ends in a footer at the foot of the page reaches it, as in
   Crystal.** An invoice's column rules, from its headings to totals set to print at the bottom of
   the page, stopped under the last record and started again in the totals, with nothing in the
