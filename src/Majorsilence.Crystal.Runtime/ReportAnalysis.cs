@@ -51,6 +51,10 @@ public sealed class SubreportAnalysis
     /// or the placed object's name when the file records none. Overrides accept either.
     /// </summary>
     public required string SubreportName { get; init; }
+
+    /// <summary>The placed object's name (e.g. "Subreport1"), the other name overrides accept.</summary>
+    public string ObjectName { get; init; } = string.Empty;
+
     public required IReadOnlyList<string> Parameters { get; init; }
     public required IReadOnlyList<DataTableAnalysis> DataTables { get; init; }
 }

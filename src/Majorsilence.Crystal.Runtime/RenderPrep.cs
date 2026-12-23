@@ -442,22 +442,24 @@ public static class RenderPrep
         }
     }
 
-    /// <summary>
-    /// <see cref="RuntimeOverrides.SubreportData"/> keyed by the companion file stem each table
-    /// goes to, as <see cref="ConvertWithSubreports"/> names them, each table given the
-    /// qualified column names that subreport's RDL reads (<see cref="TableJoiner.QualifyColumns"/>).
-    /// Subreport names match case-insensitively; a name that matches no subreport is
-    /// reported, as other overrides are, and skipped.
-    /// </summary>
     /// <summary>Each subreport companion's file stem, as <see cref="ConvertWithSubreports"/> names it, and its definition.</summary>
     public static Dictionary<string, ReportDefinition> SubreportDefinitionsByCompanion(ReportDefinition report, string namePrefixStem = "Report") =>
         SubreportCompanions(report, namePrefixStem).ToDictionary(c => c.Stem, c => c.Sub.Report!, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// <see cref="RuntimeOverrides.SubreportData"/> and <see cref="RuntimeOverrides.SubreportTableData"/>
+    /// keyed by the companion file stem each subreport's data goes to, as
+    /// <see cref="ConvertWithSubreports"/> names them: per-table data joined with the
+    /// subreport's own links (<see cref="TableJoiner.Join(ReportDefinition, IReadOnlyDictionary{string, DataTable}, List{string})"/>),
+    /// one table given the qualified column names that subreport's RDL reads
+    /// (<see cref="TableJoiner.QualifyColumns"/>). Subreport names match case-insensitively; a
+    /// name that matches no subreport is reported, as other overrides are, and skipped.
+    /// </summary>
     public static Dictionary<string, DataTable> SubreportDataByCompanion(ReportDefinition report, RuntimeOverrides overrides,
         List<string> warnings, string namePrefixStem = "Report")
     {
         var byStem = new Dictionary<string, DataTable>(StringComparer.OrdinalIgnoreCase);
-        if (overrides.SubreportData.Count == 0) return byStem;
+        if (overrides.SubreportData.Count == 0 && overrides.SubreportTableData.Count == 0) return byStem;
 
         var companions = SubreportCompanions(report, namePrefixStem).ToList();
         foreach (var (subName, table) in overrides.SubreportData)
@@ -472,6 +474,20 @@ public static class RenderPrep
             }
             foreach (var (sub, stem) in matches)
                 byStem[stem] = TableJoiner.QualifyColumns(sub.Report!, table);
+        }
+
+        foreach (var (subName, tables) in overrides.SubreportTableData)
+        {
+            var matches = companions.Where(c => c.Sub.IsNamed(subName)).ToList();
+            if (matches.Count == 0)
+                warnings.Add($"SubreportTableData: no subreport named '{subName}'");
+            else if (matches.Any(c => byStem.ContainsKey(c.Stem)))
+                warnings.Add($"SubreportData: ignored for subreport '{subName}', since SubreportTableData was given.");
+            // One subreport placed twice says the same things twice.
+            var said = new List<string>();
+            foreach (var (sub, stem) in matches)
+                byStem[stem] = TableJoiner.Join(sub.Report!, tables, said, $"SubreportTableData ({subName})", "subreport");
+            warnings.AddRange(said.Distinct());
         }
         return byStem;
     }
@@ -494,17 +510,18 @@ public static class RenderPrep
             }).ToList(),
             Subreports = report.Sections.SelectMany(s => s.Objects).OfType<SubreportObject>()
                 .Where(s => s.Report is not null)
-                .Select(s => BuildSubreportAnalysis(s.ReportName.Length > 0 ? s.ReportName : s.SubreportName, s.Report!))
+                .Select(BuildSubreportAnalysis)
                 .ToList(),
             ReportObjects = BuildReportObjects(report)
         };
     }
 
-    private static SubreportAnalysis BuildSubreportAnalysis(string name, ReportDefinition report) => new()
+    private static SubreportAnalysis BuildSubreportAnalysis(SubreportObject sub) => new()
     {
-        SubreportName = name,
-        Parameters = report.Fields.OfType<ParameterField>().Select(p => p.Name).ToList(),
-        DataTables = BuildDataTables(report)
+        SubreportName = sub.ReportName.Length > 0 ? sub.ReportName : sub.SubreportName,
+        ObjectName = sub.SubreportName,
+        Parameters = sub.Report!.Fields.OfType<ParameterField>().Select(p => p.Name).ToList(),
+        DataTables = BuildDataTables(sub.Report!)
     };
 
     // The tables the QESession stream lists, by the alias the report uses, which is what the

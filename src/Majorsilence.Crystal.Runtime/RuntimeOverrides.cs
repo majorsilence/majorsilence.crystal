@@ -17,7 +17,8 @@ namespace Majorsilence.Crystal.Runtime;
 ///
 /// A multi-table report takes its data either as one table per Crystal table
 /// (<see cref="TableData"/>), joined here with the links the file records, or as one table
-/// the caller joined already (<see cref="Data"/>). A subreport takes one flattened table.
+/// the caller joined already (<see cref="Data"/>). A subreport takes its data the same two
+/// ways: <see cref="SubreportTableData"/> or <see cref="SubreportData"/>.
 /// </summary>
 public sealed class RuntimeOverrides
 {
@@ -59,9 +60,17 @@ public sealed class RuntimeOverrides
     /// renders from, its own single flattened
     /// table, as <see cref="Data"/> is the main report's. A subreport placed more than once
     /// gets the same table each time. A table with no rows renders the subreport's no-rows
-    /// state, as the main report's does.
+    /// state, as the main report's does. Ignored for a subreport <see cref="SubreportTableData"/>
+    /// names.
     /// </summary>
     public Dictionary<string, DataTable> SubreportData { get; set; } = [];
+
+    /// <summary>
+    /// Subreport name, as for <see cref="SubreportParameters"/>, -> (table name -> that
+    /// table's rows), for a subreport that reads several tables: what <see cref="TableData"/>
+    /// is to the main report, joined with the subreport's own links.
+    /// </summary>
+    public Dictionary<string, Dictionary<string, DataTable>> SubreportTableData { get; set; } = [];
 
     /// <summary>Formula field name (with or without the leading '@') -> replacement Crystal formula text.</summary>
     public Dictionary<string, string> FormulaFieldText { get; set; } = [];

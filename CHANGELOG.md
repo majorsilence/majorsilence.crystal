@@ -5,7 +5,28 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 ## Unreleased
 
+**Added**
+
+- **A subreport that reads several tables takes one table for each.**
+  `RuntimeOverrides.SubreportTableData` maps a subreport's name to its tables by name, and the
+  engine joins them with the subreport's own links, as `TableData` is joined for the main
+  report. A subreport took only one table its caller had joined already, so a receipt whose
+  card slip reads the payment, its wording and the copies to print could not be rendered from
+  the tables Crystal takes. `SubreportData` works as before.
+- `ReportEngine.Analyze` gives a subreport's placed object name beside its report's name
+  (`SubreportAnalysis.ObjectName`); overrides accept either.
+
 **Fixed**
+
+- **A column an old formula names in a table the report no longer has prints its data.** Such
+  a report is one moved to another table with a formula left behind that still names the old
+  one. From several tables' data (`TableData`), its columns were looked for under the old
+  table's name and printed empty, or 0.00 for an amount, where Crystal prints the values of
+  the table that has them.
+- **A template designed on a .NET DataSet keeps its tables and links.** Such a file records
+  each table's name a second time, which was read as the wrong field and dropped the table:
+  the report then had no table list and no links, and its tables' rows were all combined
+  with one another.
 
 - **A slash in a date's picture prints as a slash, as in Crystal.** `ToText({date}, "MM/dd/yyyy")`
   printed the machine's own date separator, so a tax bill's charges were dated 03-11-2024 on a

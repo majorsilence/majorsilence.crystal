@@ -174,13 +174,14 @@ File.WriteAllBytes(<span class="s">$"report.{result.Extension}"</span>, result.B
     </div>
 
     <div class="panel" role="tabpanel" id="tab-tables" aria-labelledby="t-tables" hidden>
-      <p>A report that reads several tables can take one <code>DataTable</code> per Crystal
-        table, by the name the report uses for it. The engine joins them with the report's own
-        links; <code>ReportEngine.Analyze</code> lists the tables, their columns and the links.</p>
+      <p>A report or subreport that reads several tables can take one <code>DataTable</code> per
+        Crystal table, by the name the report uses for it. The engine joins them with that
+        report's own links; <code>ReportEngine.Analyze</code> lists the tables, their columns and the links.</p>
 <pre><code><span class="k">var</span> overrides = <span class="k">new</span> <span class="t">RuntimeOverrides</span>
 {
     TableData = { [<span class="s">"Customer"</span>] = customers, [<span class="s">"Orders"</span>] = orders },
-    SubreportData = { [<span class="s">"Top Products"</span>] = topProducts },   <span class="c">// one table per subreport</span>
+    SubreportData = { [<span class="s">"Top Products"</span>] = topProducts },   <span class="c">// a subreport that reads one table</span>
+    SubreportTableData = { [<span class="s">"Shipping"</span>] = <span class="k">new</span>() { [<span class="s">"Orders"</span>] = orders, [<span class="s">"Carrier"</span>] = carriers } },
 };</code></pre>
       <p class="note">Data comes only from the overrides. A dataset given none renders empty.</p>
     </div>
