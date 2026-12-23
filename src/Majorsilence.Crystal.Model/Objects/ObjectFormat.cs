@@ -45,6 +45,13 @@ public sealed record ObjectFormat
     public bool CanGrow { get; init; }
 
     /// <summary>
+    /// Crystal's "Keep Object Together": the object does not print across the end of a page.
+    /// On for a new object, and for nearly every one. Read from the tag-253 → tag-252
+    /// object-properties record; see RptParser.ExtractObjectProps.
+    /// </summary>
+    public bool KeepTogether { get; init; } = true;
+
+    /// <summary>
     /// Crystal's "maximum number of lines" for a growing object: it grows to that many lines
     /// and no further, and the rest of its value is not printed. 0 for no limit, which is
     /// nearly every object. Read from the string format record of a field (tag-251 →

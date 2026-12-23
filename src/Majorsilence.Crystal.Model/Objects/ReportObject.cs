@@ -21,4 +21,12 @@ public abstract class ReportObject
     /// none. <see cref="SuppressOverride"/>, when set, wins over it.
     /// </summary>
     public string? SuppressFormula { get; set; }
+
+    /// <summary>The same object placed higher in its section by the given twips.</summary>
+    public ReportObject MovedUp(int twips)
+    {
+        var moved = (ReportObject)MemberwiseClone();
+        moved.Bounds = Bounds with { Top = Bounds.Top - twips };
+        return moved;
+    }
 }

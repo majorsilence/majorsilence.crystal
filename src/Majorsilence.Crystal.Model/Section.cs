@@ -76,4 +76,34 @@ public sealed class Section
     /// </summary>
     public string? BackColor { get; init; }
     public List<ReportObject> Objects { get; init; } = [];
+
+    /// <summary>
+    /// The part of the section between two heights, as a section of its own: the objects that
+    /// start there, at their distance from its top. What the section does before it prints goes
+    /// with the first part and what it does after with the last.
+    /// </summary>
+    public Section Part(int topTwips, int bottomTwips) => new()
+    {
+        Type = Type,
+        GroupLevel = GroupLevel,
+        HeightTwips = bottomTwips - topTwips,
+        Suppress = Suppress,
+        SuppressFormula = SuppressFormula,
+        SuppressBlank = SuppressBlank,
+        NewPageBefore = NewPageBefore && topTwips == 0,
+        NewPageBeforeFormula = topTwips == 0 ? NewPageBeforeFormula : null,
+        NewPageAfter = NewPageAfter && bottomTwips == HeightTwips,
+        NewPageAfterFormula = bottomTwips == HeightTwips ? NewPageAfterFormula : null,
+        ResetPageNumber = ResetPageNumber && bottomTwips == HeightTwips,
+        PrintAtBottomOfPage = PrintAtBottomOfPage,
+        Underlay = Underlay,
+        KeepTogether = KeepTogether,
+        AreaKeepTogether = AreaKeepTogether,
+        RepeatGroupHeader = RepeatGroupHeader,
+        NewPageAfterRecords = NewPageAfterRecords,
+        NewPageAfterRecordsFormula = NewPageAfterRecordsFormula,
+        BackColor = BackColor,
+        BackColorFormula = BackColorFormula,
+        Objects = [.. Objects.Where(o => o.Bounds.Top >= topTwips && o.Bounds.Top < bottomTwips).Select(o => o.MovedUp(topTwips))],
+    };
 }

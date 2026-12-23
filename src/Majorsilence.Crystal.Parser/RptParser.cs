@@ -2413,7 +2413,7 @@ public sealed partial class RptParser
         HorizontalAlignment hAlign = HorizontalAlignment.Default;
         VerticalAlignment vAlign = VerticalAlignment.Top;
         int rotation = 0;
-        bool canGrow = false;
+        bool canGrow = false, keepTogether = true;
         int maxLines = 0;
         double lineSpacing = 1.0;
         bool interpretsHtml = false;
@@ -2434,7 +2434,7 @@ public sealed partial class RptParser
             }
             else if (records[nextIndex].Tag == TagObjectProps)
             {
-                (hAlign, canGrow) = ExtractObjectProps(records[nextIndex]);
+                (hAlign, canGrow, keepTogether) = ExtractObjectProps(records[nextIndex]);
                 vAlign = ExtractVerticalAlignment(records[nextIndex]);
                 rotation = ExtractTextRotation(records[nextIndex]);
             }
@@ -2641,7 +2641,7 @@ public sealed partial class RptParser
         if (isNumericField || isDateField)
             lineSpacing = 1.0;
         if (foreColor != null || hAlign != HorizontalAlignment.Default || vAlign != VerticalAlignment.Top || rotation != 0 || lineSpacing != 1.0 || dateFormat != null
-            || borders is not null || conditions.Count > 0 || canGrow || suppressIfDuplicated || interpretsHtml)
+            || borders is not null || conditions.Count > 0 || canGrow || !keepTogether || suppressIfDuplicated || interpretsHtml)
             format = new ObjectFormat
             {
                 FontName = format.FontName, FontSize = format.FontSize, Bold = format.Bold,
@@ -2657,6 +2657,7 @@ public sealed partial class RptParser
                 DropShadow = borders?.Shadow ?? false, BackColor = borders?.BackColor,
                 BorderWidthTwips = borders?.WidthTwips ?? 0, BorderColor = borders?.Color,
                 CanGrow = canGrow,
+                KeepTogether = keepTogether,
                 MaxLines = maxLines,
                 LineSpacing = lineSpacing,
                 InterpretsHtml = interpretsHtml,
@@ -3418,7 +3419,7 @@ public sealed partial class RptParser
         var paragraphs = new List<Model.Objects.TextParagraph>();
         bool paragraphSeen = false;
         double? lineSpacing = null;
-        bool canGrow = false;
+        bool canGrow = false, keepTogether = true;
         var conditions = new List<ConditionalFormat>();
         // A field embedded in the text carries its own format records between its tag-196
         // and tag-197, as a placed field does: a notice's "On {?Sale Date}" is
@@ -3487,7 +3488,7 @@ public sealed partial class RptParser
                 borders ??= ExtractBorders(records[nextIndex]);
             else if (records[nextIndex].Tag == TagObjectProps)
             {
-                (hAlign, canGrow) = ExtractObjectProps(records[nextIndex]);
+                (hAlign, canGrow, keepTogether) = ExtractObjectProps(records[nextIndex]);
                 vAlign = ExtractVerticalAlignment(records[nextIndex]);
                 rotation = ExtractTextRotation(records[nextIndex]);
             }
@@ -3585,7 +3586,7 @@ public sealed partial class RptParser
         // paragraph's alignment.
         hAlign = paragraphAlign ?? firstAlign ?? hAlign;
         if (foreColor != null || hAlign != HorizontalAlignment.Default || vAlign != VerticalAlignment.Top || rotation != 0 || borders is not null
-            || conditions.Count > 0 || canGrow || lineSpacing is not null and not 1.0)
+            || conditions.Count > 0 || canGrow || !keepTogether || lineSpacing is not null and not 1.0)
             format = new ObjectFormat
             {
                 FontName = format.FontName, FontSize = format.FontSize, Bold = format.Bold,
@@ -3596,6 +3597,7 @@ public sealed partial class RptParser
                 DropShadow = borders?.Shadow ?? false, BackColor = borders?.BackColor,
                 BorderWidthTwips = borders?.WidthTwips ?? 0, BorderColor = borders?.Color,
                 CanGrow = canGrow,
+                KeepTogether = keepTogether,
                 MaxLines = canGrow ? ExtractTextMaxLines(wrapper) : 0,
                 Conditions = conditions,
                 LineSpacing = lineSpacing ?? 1.0,
@@ -3992,6 +3994,7 @@ public sealed partial class RptParser
     ///                lockToSection and ignored, so every suppressed object printed.
     ///   data[2]    = case() alignment code (0=unset, 1=left, 2=center, 3=right, 4=justify)
     ///   data[3]    = vertical alignment: 6 top, 7 middle, 8 bottom
+    ///   data[4..5] = Keep Object Together (Int16 BE bool)
     ///   data[9]    = Can Grow (Int16 BE bool at data[8..9]; the high byte is always zero)
     ///   data[20..21] = text rotation in degrees (Int16 BE)
     ///
@@ -4026,12 +4029,13 @@ public sealed partial class RptParser
     /// disproof of Suppress above. A private-corpus sweep or a real-Crystal render of a
     /// report with a long memo field would settle it outright.
     /// </summary>
-    private static (HorizontalAlignment HAlign, bool CanGrow) ExtractObjectProps(TslvRecord objProps)
+    private static (HorizontalAlignment HAlign, bool CanGrow, bool KeepTogether) ExtractObjectProps(TslvRecord objProps)
     {
         var ch = objProps.ParseChildren().FirstOrDefault(c => c.Tag == TagObjectPropsInner && c.Data.Length >= 3);
-        if (ch is null) return (HorizontalAlignment.Default, false);
+        if (ch is null) return (HorizontalAlignment.Default, false, true);
         bool canGrow = ch.Data.Length >= 10 && ch.Data[9] != 0;
-        return (AlignmentFromCode(ch.Data[2]), canGrow);
+        bool keepTogether = ch.Data.Length < 6 || ch.ReadInt16BE(4) != 0;
+        return (AlignmentFromCode(ch.Data[2]), canGrow, keepTogether);
     }
 
     // Whether an object's Suppress box is ticked: the tag-252 data[0..1] above.

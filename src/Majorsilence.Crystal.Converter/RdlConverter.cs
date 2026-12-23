@@ -49,6 +49,9 @@ public sealed class RdlConverter
     private const string BoxZIndex = "-2";
     private bool _boxesBeneath;
 
+    // The parts of a section longer than a page that start a page (CutToPages).
+    private readonly HashSet<Section> _startsPage = new(ReferenceEqualityComparer.Instance);
+
     // Prefix prepended to subreport ReportName references so they match the
     // companion .rdl filenames a batch caller writes (e.g. "ParentStem_").
     private string _subreportNamePrefix = string.Empty;
@@ -225,6 +228,9 @@ public sealed class RdlConverter
     public string Convert(ReportDefinition report, string subreportNamePrefix = "")
     {
         _subreportNamePrefix = subreportNamePrefix;
+        _startsPage.Clear();
+        if (Root is null)
+            report = CutToPages(report);
         _printerBound = (Root ?? report).PrinterName is not null;
         _measureDpi = !_printerBound ? 96 : (Root ?? report).PrinterResolution is (300 or 1200) and int dpi ? dpi : 600;
         _boxesBeneath = !HasSectionBackground(Root ?? report);
@@ -299,6 +305,74 @@ public sealed class RdlConverter
         string rdl = ScopeRecordFunctionsInTables(AddTrailingRoom(body, report));
         rdl = report.Fields.OfType<DatabaseField>().Any() ? InlineFormulasInPageBands(rdl) : InlineFormulasOutsideDataRegions(rdl);
         return PrintsInAPageFooter(report) ? OwnPageNumbers(rdl) : rdl;
+    }
+
+    /// <summary>
+    /// The report with every section longer than a page cut where Crystal ends the page. Crystal
+    /// starts such a section at the top of a page and prints what ends in the room of the page.
+    /// The first object that does not starts the next page whole, and everything placed from its
+    /// top down goes with it, also what would have fitted: a form's signature line, whose words
+    /// end a twentieth of an inch past the room, is on the second page with the rule beside it.
+    /// Written as one row, such a section ran on over the page footer and the bottom margin and
+    /// lost the rest.
+    ///
+    /// A section is left whole where a line or box, or an object without Keep Object Together,
+    /// stands across the end of the page: Crystal prints a letter's text without the option up to
+    /// the end of the page, which a row cannot. So is one that holds a subreport, whose length is
+    /// known only once it has run, and one a line or box runs through to another section.
+    /// </summary>
+    private ReportDefinition CutToPages(ReportDefinition report)
+    {
+        var beneath = SectionsDrawnBeneath(report);
+        int room = report.Page.HeightTwips - report.Page.TopMarginTwips - report.Page.BottomMarginTwips
+            - report.Sections.Where(s => s.Type is SectionType.PageHeader or SectionType.PageFooter && !beneath.Contains(s)
+                && (!AlwaysSuppressed(s) || SuppressedPageFooterKeepsItsRoom(s))).Sum(s => s.HeightTwips);
+        var ends = report.Sections.SelectMany(s => s.Objects).OfType<ShapeObject>().Select(o => o.EndSection).OfType<Section>()
+            .ToHashSet(ReferenceEqualityComparer.Instance);
+        var sections = report.Sections.SelectMany(s =>
+            s.HeightTwips <= room || !s.KeepTogether || s.Underlay || s.PrintAtBottomOfPage || AlwaysSuppressed(s)
+            || s.Type is SectionType.PageHeader or SectionType.PageFooter || ends.Contains(s)
+            || s.Objects.Any(o => o is SubreportObject or ShapeObject { EndSection: not null } or ShapeObject { ExtendToBottomOfSection: true })
+                ? [s] : PagesOf(s, room)).ToList();
+        return sections.Count == report.Sections.Count ? report : report.WithSections(sections);
+    }
+
+    private List<Section> PagesOf(Section section, int room)
+    {
+        var printed = section.Objects.Where(o => o.SuppressOverride != true).ToList();
+        var parts = new List<Section>();
+        int top = 0;
+        while (section.HeightTwips - top > room)
+        {
+            int cut = top + room;
+            while (printed.Where(o => o.Bounds.Top < cut && o.Bounds.Top + o.Bounds.Height > cut).ToList() is { Count: > 0 } across)
+            {
+                if (across.Any(o => o is ShapeObject || !o.Format.KeepTogether))
+                    return [section];
+                cut = across.Min(o => o.Bounds.Top);
+            }
+            // Nothing below it, only blank room is left.
+            var below = printed.Where(o => o.Bounds.Top >= cut).ToList();
+            if (below.Count == 0)
+                break;
+            if (printed.Any(o => o.Bounds.Top >= top && o.Bounds.Top < cut))
+            {
+                parts.Add(section.Part(top, cut));
+                top = cut;
+                continue;
+            }
+            // Nothing above it: a later page starts with the next object, and an object longer than
+            // a page itself is left to run over.
+            int next = below.Min(o => o.Bounds.Top);
+            if (top == 0 || next == top)
+                return [section];
+            top = next;
+        }
+        if (parts.Count == 0)
+            return [section];
+        parts.Add(section.Part(top, section.HeightTwips));
+        _startsPage.UnionWith(parts.Skip(1));
+        return parts;
     }
 
     // A main report set to Suppress Printing If No Records prints nothing when it has no
@@ -2844,6 +2918,7 @@ public sealed class RdlConverter
     // which is a row of no height.
     private bool FitsDetailBandGrid(Section band) =>
         !_drawnBeneath.Contains(band)
+        && !_startsPage.Contains(band)
         && !_shapePieces.ContainsKey(band)
         && band.Objects.All(o => o is FieldObject { SuppressOverride: null })
         && band.Objects.Select(o => o.Bounds.Left).Distinct().Count() == band.Objects.Count
@@ -4120,7 +4195,8 @@ public sealed class RdlConverter
         // by default and change nothing; a footer with another to print below it ends the page:
         // a listing's grand total ends its page, and the subreports in the footers after it
         // start the next.
-        if (section.Type == SectionType.ReportFooter && section.NewPageBefore && section.NewPageBeforeFormula is null)
+        if (section.Type == SectionType.ReportFooter && section.NewPageBefore && section.NewPageBeforeFormula is null
+            || _startsPage.Contains(section))
             w.WriteElementString("PageBreakAtStart", RdlNs, "true");
         if (section.NewPageAfter && section.NewPageAfterFormula is null
             && (section.Type == SectionType.ReportHeader || section.Type == SectionType.ReportFooter
@@ -7639,7 +7715,7 @@ public sealed class RdlConverter
         // sections, each set to start a new page, printed under the first on page one.
         if (section.Type == SectionType.Details)
         {
-            if (section.NewPageBefore && section.NewPageBeforeFormula is null)
+            if (section.NewPageBefore && section.NewPageBeforeFormula is null || _startsPage.Contains(section))
                 w.WriteElementString("PageBreakAtStart", RdlNs, "true");
             if (section.NewPageAfter && section.NewPageAfterFormula is null)
                 w.WriteElementString("PageBreakAtEnd", RdlNs, "true");

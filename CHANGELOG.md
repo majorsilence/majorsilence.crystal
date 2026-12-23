@@ -7,6 +7,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A section longer than a page goes on to the next page where Crystal cuts it.** Crystal prints
+  what fits, cuts above the first object that would cross the page's end, and starts the next
+  page with it. Such a section was printed whole on its page, so a form's signature line or a
+  licence's conditions ran down into the page footer or off the paper. A section with a
+  subreport or with Keep Together off, and a text with Keep Object Together off that crosses the
+  page's end, are left as they were.
+
 - **A picture covers the lines it crosses, as in Crystal.** Crystal draws a section's lines before
   its pictures: a thick rule under a letter's full-page picture printed over it. A line across a
   watermark whose ground is clear stays as it was.

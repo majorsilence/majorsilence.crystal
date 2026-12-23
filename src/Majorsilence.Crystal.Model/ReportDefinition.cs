@@ -50,7 +50,16 @@ public sealed class ReportDefinition
     public List<ReportField> Fields { get; init; } = [];
     public List<GroupDefinition> Groups { get; init; } = [];
     public List<SortField> SortFields { get; init; } = [];
-    public List<Section> Sections { get; init; } = [];
+    public List<Section> Sections { get => _sections; init => _sections = value; }
+    private List<Section> _sections = [];
+
+    /// <summary>The same report with other sections.</summary>
+    public ReportDefinition WithSections(List<Section> sections)
+    {
+        var copy = (ReportDefinition)MemberwiseClone();
+        copy._sections = sections;
+        return copy;
+    }
 
     public string? RecordSelectionFormula { get; set; }
     public string? GroupSelectionFormula { get; set; }
