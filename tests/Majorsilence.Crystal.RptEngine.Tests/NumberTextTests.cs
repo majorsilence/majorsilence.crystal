@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using Majorsilence.Crystal.Model;
 using Majorsilence.Crystal.Model.Fields;
 using Majorsilence.Crystal.Model.Objects;
@@ -121,5 +122,47 @@ public class NumberTextTests
         {
             "[-   1|- 01]", "[   0| 00]", "[   1| 01]", "[-   0|- 00]", "[2023|2023]", "[123456|123456]", "[   5| 05]",
         }), string.Join(" | ", printed));
+    }
+
+    // A tax bill's dates gathered into one string for its footer: slashes as the picture has
+    // them, on a machine whose own dates have dots.
+    [Test]
+    public async Task ADateTurnedIntoTextWithAPicture_KeepsItsSlashes()
+    {
+        var definition = new ReportDefinition
+        {
+            Fields = [
+                new DatabaseField { Name = "Billed", ColumnName = "Billed", TableName = "T", DataType = "DateTime" },
+                new FormulaField { Name = "Gather", ResultType = "String",
+                    FormulaText = "whileprintingrecords; stringvar d := d + ToText({T.Billed}, \"MM/dd/yyyy\") + chr(10)" },
+                new FormulaField { Name = "Show", ResultType = "String", FormulaText = "whileprintingrecords; stringvar d; trim(d)" }],
+            Sections = [
+                new Section { Type = SectionType.Details, HeightTwips = 240, Suppress = true, Objects = [
+                    new FieldObject { Name = "GatherField", FieldName = "@Gather", Bounds = new(0, 0, 4320, 240) }] },
+                new Section { Type = SectionType.ReportFooter, HeightTwips = 720, Objects = [
+                    new FieldObject { Name = "ShowField", FieldName = "@Show", Bounds = new(0, 0, 4320, 720) }] }]
+        };
+        var t = new DataTable();
+        t.Columns.Add("Billed", typeof(DateTime));
+        t.Rows.Add(new DateTime(2024, 3, 11));
+        t.Rows.Add(new DateTime(2024, 6, 11));
+
+        string dir = Path.Combine(Path.GetTempPath(), "datetext-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var was = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+            using var report = await ReportEngine.LoadAsync(definition, new RuntimeOverrides { Data = t }, dir, []);
+            using var pages = await report.BuildPages();
+            string all = string.Join("\n", pages.Cast<Page>().SelectMany(p => p.Cast<PageItem>()).OfType<PageText>().Select(x => x.Text));
+
+            Assert.That(all, Does.Contain("03/11/2024").And.Contain("06/11/2024"));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = was;
+            Directory.Delete(dir, recursive: true);
+        }
     }
 }

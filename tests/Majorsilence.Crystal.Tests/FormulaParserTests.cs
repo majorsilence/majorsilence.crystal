@@ -572,6 +572,16 @@ public class FormulaParserTests
         Assert.That(r, Does.Contain("Today"));
     }
 
+    // Crystal prints a slash in a date's picture as written; .NET prints the machine's own date
+    // separator for one that is not quoted.
+    [TestCase("ToText({T.Day}, \"MM/dd/yyyy\")", "CStr(Fields!Day.Value, \"MM'/'dd'/'yyyy\")")]
+    [TestCase("CStr({T.Day}, 'MMM dd/yy')", "CStr(Fields!Day.Value, \"MMM dd'/'yy\")")]
+    [TestCase("ToText({T.Day}, \"dd'/'MM\")", "CStr(Fields!Day.Value, \"dd'/'MM\")")]
+    [TestCase("ToText({T.Day}, \"MMM dd, yyyy\")", "CStr(Fields!Day.Value, \"MMM dd, yyyy\")")]
+    [TestCase("ToText({T.Amount}, \"#/#\")", "CStr(Fields!Amount.Value, \"#/#\")")]
+    public void ASlashInADatePicture_IsASlash(string formula, string expected) =>
+        Assert.That(Parse(formula), Is.EqualTo(expected));
+
     // ── Basic syntax detected from the body ────────────────────────────────────
     // The .rpt parser reports every formula as Crystal syntax, so Basic-syntax bodies
     // have to be recognised from their own markers or they reach the engine as raw text.

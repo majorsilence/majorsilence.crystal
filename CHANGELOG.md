@@ -7,6 +7,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A slash in a date's picture prints as a slash, as in Crystal.** `ToText({date}, "MM/dd/yyyy")`
+  printed the machine's own date separator, so a tax bill's charges were dated 03-11-2024 on a
+  Canadian machine where Crystal prints 03/11/2024.
+
 - **The Avalonia viewer no longer warns that it cannot connect to a data source.** It ran each
   report once before its data was pushed, and the toolbar showed the failed connections as
   warnings on a report that had printed in full. The report now has its data before the viewer

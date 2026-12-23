@@ -1372,6 +1372,18 @@ public static class RdlEmitter
             return $"Switch({string.Join(", ", a)})";
         }
 
+        // A slash in a date's picture prints as written in Crystal: ToText({date}, "MM/dd/yyyy")
+        // is 03/11/2024 on any machine. In a .NET picture it stands for the machine's own date
+        // separator, and a Canadian one printed 03-11-2024. Quoted, it is a slash.
+        if ((funcName == "CStr" || funcName.Equals("Format", StringComparison.OrdinalIgnoreCase))
+            && GetArgNodes(node) is { Count: >= 2 } textArgs
+            && EmitNode(textArgs[1]) is ['"', .., '"'] picture && picture.IndexOfAny(['d', 'M', 'y']) >= 0)
+        {
+            var a = textArgs.Select(EmitNode).ToList();
+            a[1] = Regex.Replace(picture, "'[^']*'|/", m => m.Value == "/" ? "'/'" : m.Value);
+            return $"{funcName}({string.Join(", ", a)})";
+        }
+
         return $"{funcName}({args})";
     }
 
