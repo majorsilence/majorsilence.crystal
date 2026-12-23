@@ -7,6 +7,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **The Avalonia viewer no longer warns that it cannot connect to a data source.** It ran each
+  report once before its data was pushed, and the toolbar showed the failed connections as
+  warnings on a report that had printed in full. The report now has its data before the viewer
+  runs it, and one with no parameters to ask for shows no Run Report button.
+
 - **"Page N of M" counts from the page after a section that resets the page number, as
   Crystal counts.** Reset Page Number After starts the count again on the page after the one
   the section ends on, whether or not a page break follows it. Bills whose header resets

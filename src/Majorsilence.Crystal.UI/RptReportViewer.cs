@@ -62,26 +62,34 @@ public class RptReportViewer : AvaloniaUserControl
             prepared = await new ReportEngine().PrepareAsync(rpt, document.Overrides, tempDir);
         Warnings = prepared.Warnings;
 
+        // Parsed here and given its data before the viewer sees it: a viewer handed the RDL runs
+        // it once without the data, and reports that it cannot connect to a data source.
         // Subreports are resolved as <name>.rdl files in the folder PrepareAsync wrote them to.
-        FormsViewer.Folder = tempDir;
-        FormsViewer.SetReportParameters(new Dictionary<string, string>());
-        FormsViewer.SourceRdlNoLoad = prepared.Rdl;
-        Report engineReport = await FormsViewer.Report()
+        Report engineReport = await new RDLParser(prepared.Rdl) { Folder = tempDir, SkipDatabaseSchemaValidation = true }.Parse()
             ?? throw new InvalidOperationException("The converted report could not be loaded by the report engine.");
 
         await prepared.PushDataAsync(engineReport);
 
         // Typed values on the report's own parameters, which the viewer runs with and shows in
-        // its parameter panel.
-        if (prepared.Parameters is not null && engineReport.UserReportParameters is { } userParameters)
+        // its parameter panel. Without a parameter to ask for there is no panel, nor its Run Report.
+        bool asks = false;
+        if (engineReport.UserReportParameters is { } userParameters)
         {
             foreach (UserReportParameter parameter in userParameters)
-                if (prepared.Parameters.Contains(parameter.Name))
+            {
+                asks |= !string.IsNullOrEmpty(parameter.Prompt);
+                if (prepared.Parameters?.Contains(parameter.Name) == true)
                     await parameter.SetValueAsync(prepared.Parameters[parameter.Name]!);
+            }
         }
 
-        // Rebuild runs the data and lays the pages out again, now with the pushed data.
-        await FormsViewer.Rebuild();
+        FormsViewer.Folder = tempDir;
+        FormsViewer.SetReportParameters(new Dictionary<string, string>());
+        FormsViewer.ShowParameterPanel = asks;
+        await FormsViewer.SetReport(engineReport);
+        // A viewer not yet on screen, or one lacking a parameter's value, has built no pages.
+        if (FormsViewer.PageCount == 0)
+            await FormsViewer.Rebuild();
         ReportLoaded?.Invoke(this, EventArgs.Empty);
     }
 
