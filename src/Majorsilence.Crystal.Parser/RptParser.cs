@@ -1797,25 +1797,12 @@ public sealed partial class RptParser
         return (rec.Data[p + 1] << 8) | rec.Data[p + 2];
     }
 
-    // The direction a sort direction formula gives when it is one of Crystal's constants and
-    // nothing else but comments (the formula editor's own template is a comment listing the
-    // three, and a constant taken out of its comment there keeps the note that followed it
-    // on the line); null for a formula that works the direction out, and for none.
-    internal static GroupSortOrder? ConstantSortOrder(string? formula)
-    {
-        if (formula is null) return null;
-        var code = formula.Split('\n')
-            .Select(line => line.IndexOf("//", StringComparison.Ordinal) is var at and >= 0 ? line[..at] : line)
-            .Select(line => line.Trim())
-            .Where(line => line.Length > 0);
-        return string.Join(" ", code).TrimEnd(';').Trim().ToLowerInvariant() switch
-        {
-            "crascendingorder" => GroupSortOrder.Ascending,
-            "crdescendingorder" => GroupSortOrder.Descending,
-            "croriginalorder" => GroupSortOrder.OriginalOrder,
-            _ => null
-        };
-    }
+    // The direction a sort direction formula gives whatever the report's parameters are: one of
+    // Crystal's constants and nothing else but comments (the formula editor's own template is a
+    // comment listing the three, and a constant taken out of its comment there keeps the note
+    // that followed it on the line), or an If that comes to the same direction either way; null
+    // for a formula that turns on a parameter, and for none.
+    internal static GroupSortOrder? ConstantSortOrder(string? formula) => GroupSortFormula.Direction(formula);
 
     // A tag-229 date interval byte: the runtime's date condition, 0 daily to 11 AM/PM.
     private static GroupCondition DateInterval(int code) => code switch

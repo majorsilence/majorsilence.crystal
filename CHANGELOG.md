@@ -29,6 +29,16 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
   blank. So did a list with a line for each group, and a formula that keeps the sum of two totals
   in a variable of its own.
 
+- **A group in original order starts again where its value comes back, on several unlinked tables
+  too.** With two rows in a table no link joins, a form for each customer printed once with its
+  amounts doubled, where Crystal prints one for each row and customer.
+- **Groups and records inside a group in original order are sorted.** Each instance of the group
+  sorts its own. They printed in the order the records came, which Crystal does only where a formula
+  gives the group its order and Convert Database NULL Values to Default is off.
+- **A group's sort direction formula may turn on a parameter.** `if {?As Entered} then
+  crOriginalOrder else crDescendingOrder` sorts by the value the report is rendered with. The
+  direction stored with the group was used.
+
 ## v0.9.0
 
 **Added**

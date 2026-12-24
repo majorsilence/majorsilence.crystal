@@ -51,6 +51,30 @@ public static class RenderPrep
         return warnings;
     }
 
+    /// <summary>
+    /// Sets the direction of each group whose sort direction formula turns on a parameter, from
+    /// the values the report is rendered with (<see cref="ParameterCoercion.Coerce"/>) and the
+    /// report's own defaults. Before <see cref="RdlConverter.Convert"/>, which writes the
+    /// group's sort. A group whose direction cannot be told keeps the one it is stored with.
+    /// </summary>
+    public static void ApplyGroupDirections(ReportDefinition report, System.Collections.IDictionary? parameters)
+    {
+        object? Value(string name)
+        {
+            var field = report.Fields.OfType<ParameterField>()
+                .FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (field is null) return null;
+            string key = RdlConverter.ParameterRdlName(field);
+            if (parameters?.Contains(key) == true) return parameters[key];
+            return string.IsNullOrEmpty(field.DefaultValue) ? null
+                : ParameterCoercion.Coerce(report, new Dictionary<string, object?> { [field.Name] = field.DefaultValue }).Values?[key];
+        }
+
+        foreach (var group in report.Groups)
+            if (GroupSortFormula.Direction(group.SortOrderFormula, Value) is { } direction)
+                group.SortOrder = direction;
+    }
+
     // The page on the given paper, turned the way the template's page is turned.
     private static PageLayout OnPaper(PageLayout page, PaperSize paper)
     {

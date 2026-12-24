@@ -87,4 +87,28 @@ public class GroupSortFormulaTests
             Assert.That(RptParser.ConstantSortOrder(null), Is.Null);
         });
     }
+
+    [TestCase("if {?As Entered} = true then crOriginalOrder else crDescendingOrder", true, GroupSortOrder.OriginalOrder)]
+    [TestCase("if {?As Entered} = true then crOriginalOrder else crDescendingOrder", false, GroupSortOrder.Descending)]
+    [TestCase("if not {?As Entered} then crDescendingOrder else crOriginalOrder", true, GroupSortOrder.OriginalOrder)]
+    [TestCase("if {?As Entered} <> 'By Name' then crOriginalOrder", "By Name", GroupSortOrder.Ascending)]
+    [TestCase("if {?As Entered} = 'By Name' then crDescendingOrder else if {?As Entered} = 'By Date' then crOriginalOrder", "by date", GroupSortOrder.OriginalOrder)]
+    [TestCase("if {?As Entered} = 2 then crOriginalOrder else crAscendingOrder", 2.0, GroupSortOrder.OriginalOrder)]
+    public void AnIfOnAParameter_GivesTheDirectionForItsValue(string formula, object value, GroupSortOrder expected)
+    {
+        // With no Else, a test that fails gives ascending order.
+        Assert.That(GroupSortFormula.Direction(formula, name => name == "As Entered" ? value : null), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void AnIfOnAParameterWithNoValue_OrOnAField_GivesNoDirection()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(GroupSortFormula.Direction("if {?As Entered} then crOriginalOrder else crDescendingOrder"), Is.Null);
+            Assert.That(GroupSortFormula.Direction("if {Orders.Rush} then crOriginalOrder else crDescendingOrder", _ => true), Is.Null);
+            Assert.That(GroupSortFormula.Direction("if {?As Entered} then crOriginalOrder else crOriginalOrder"),
+                Is.EqualTo(GroupSortOrder.OriginalOrder), "both ways the same");
+        });
+    }
 }

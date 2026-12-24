@@ -2759,9 +2759,9 @@ public sealed class RdlConverter
                 w.WriteElementString("PageBreakCondition", RdlNs, pageBreakCondition);
             w.WriteEndElement(); // Grouping
         }
-        // Under a group in original order the records keep the order they came in, and the
+        // Under a group nothing sorts inside, the records keep the order they came in, and the
         // record sort fields decide nothing (see GroupRunField).
-        if (!InOriginalOrder(report, int.MaxValue))
+        if (!KeepsRecordOrder(report, int.MaxValue))
             WriteDetailSortExpressions(w, report.SortFields);
         w.WriteStartElement("TableRows", RdlNs);
         // Crystal prints each detail in its cell and cuts what runs past it: a label sheet's
@@ -9660,33 +9660,42 @@ public sealed class RdlConverter
     public static string TopNRankField(int groupLevel) => $"CrystalTopNRank{groupLevel}";
 
     /// <summary>
-    /// The column numbering a group's runs. Crystal sorts the records by its groups' values
-    /// and then its record sort fields, as one list of keys, and a group in original order
-    /// sorts by where each record came: no key after it decides anything. That group, every
-    /// group inside it and the details print in the order the records come, a group starting
-    /// an instance wherever its value or a group's above it changes, so one value can head
-    /// several instances. The renderer numbers the runs in that order (RptEngine's
-    /// TableJoiner.AddGroupRuns), and the group breaks and sorts on the number before its value.
+    /// The column numbering a group's runs. A group in original order takes the records as they
+    /// come, once the groups above it have sorted them, and starts an instance wherever its
+    /// value or a group's above it changes, so one value can head several instances. The groups
+    /// inside it and the record sort fields sort the records of each instance. Where its
+    /// direction is given by a formula and the report leaves null values as they are ("Convert
+    /// Database NULL Values to Default" off), nothing inside it sorts: every group inside breaks
+    /// on its runs too and the details print as they came. The renderer numbers the runs
+    /// (RptEngine's TableJoiner.AddGroupRuns), and the group breaks and sorts on the number
+    /// before its value.
     /// </summary>
     public static string GroupRunField(int groupLevel) => $"CrystalGroupRun{groupLevel}";
 
     /// <summary>
-    /// Whether a group breaks on its runs (<see cref="GroupRunField"/>): one in original order
-    /// or inside one, on a database column or a formula. The renderer reads a column's values
-    /// from the data and evaluates a formula's on each record.
+    /// Whether a group breaks on its runs (<see cref="GroupRunField"/>): one in original order,
+    /// or inside one nothing sorts in, on a database column or a formula. The renderer reads a
+    /// column's values from the data and evaluates a formula's on each record.
     /// </summary>
     public static bool GroupsByRun(ReportDefinition report, GroupDefinition group) =>
         group.Condition == GroupCondition.EachValue && group.TopN is null
         && group.FieldName.Length > 0
-        && InOriginalOrder(report, group.Level);
+        && (group.SortOrder == GroupSortOrder.OriginalOrder && InRecordOrder(report)
+            || KeepsRecordOrder(report, group.Level));
 
-    // Whether the records at a group level, or the details (int.MaxValue), keep the order
-    // they came in: a group at or above it is in original order. Only for a report that reads
-    // one table (TablesRead): records from several come in the order Crystal joins them,
-    // which the data a renderer is given need not have, and those keep sorting on the value.
-    private static bool InOriginalOrder(ReportDefinition report, int level) =>
-        TablesRead(report) <= 1
-        && report.Groups.Any(g => g.Level <= level && g.SortOrder == GroupSortOrder.OriginalOrder);
+    // Whether the records at a group level, or the details (int.MaxValue), keep the order they
+    // came in, no sort of their own deciding anything: under a group whose formula puts it in
+    // original order, in a report that leaves null values as they are.
+    private static bool KeepsRecordOrder(ReportDefinition report, int level) =>
+        !report.ConvertDatabaseNulls && InRecordOrder(report)
+        && report.Groups.Any(g => g.Level <= level && g.SortOrder == GroupSortOrder.OriginalOrder && g.SortOrderFormula is not null);
+
+    // Whether the data a renderer is given has the records in Crystal's order: a report that
+    // reads one table, or several no link joins, whose rows the renderer combines as Crystal
+    // does (TableJoiner.Join). Records from linked tables come in the order Crystal joins them,
+    // which the data need not have, and their groups keep sorting on the value.
+    private static bool InRecordOrder(ReportDefinition report) =>
+        report.TableLinks.Count == 0 || TablesRead(report) <= 1;
 
     // The tables Crystal reads records from: those a field, a formula or a link names. A table
     // the report lists and nothing reads, a second copy of the first table's procedure, say,
@@ -9727,7 +9736,7 @@ public sealed class RdlConverter
     /// Whether a chart level is charted in the order the records come
     /// (<see cref="ChartOrderField"/>): a level of the chart's own "on change of", in original
     /// order, on a database column, in a report whose records come as its one table has them
-    /// (see InOriginalOrder) but for its groups: each sorted on a column's values, which
+    /// (TablesRead) but for its groups: each sorted on a column's values, which
     /// leaves the records of one value in the order they came. A record sort, or a group
     /// ranked, on a date's interval, in a specified order or itself in original order, puts
     /// them in an order that is not worked out here.

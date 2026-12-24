@@ -9,13 +9,14 @@ public sealed class GroupDefinition
     public string FieldName { get; set; } = string.Empty;
     /// <summary>The group field's table, by the alias the report uses; empty for a formula.</summary>
     public string TableName { get; set; } = string.Empty;
-    public GroupSortOrder SortOrder { get; init; } = GroupSortOrder.Ascending;
+    // Settable: a direction formula can turn on a parameter, whose value comes with the render.
+    public GroupSortOrder SortOrder { get; set; } = GroupSortOrder.Ascending;
 
     /// <summary>
     /// Crystal's "Use a Formula as Group Sort Order": the formula that gives the group's
-    /// direction, null for a group without one. Where it is one of the constants
-    /// crAscendingOrder, crDescendingOrder and crOriginalOrder, <see cref="SortOrder"/> is
-    /// that direction.
+    /// direction, null for a group without one. Where it gives one direction whatever the
+    /// parameters are, <see cref="SortOrder"/> is that direction; one that turns on a
+    /// parameter is worked out when the report is rendered (<see cref="GroupSortFormula"/>).
     /// </summary>
     public string? SortOrderFormula { get; init; }
 

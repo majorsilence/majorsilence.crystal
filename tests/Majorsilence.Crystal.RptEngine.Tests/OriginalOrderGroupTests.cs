@@ -53,13 +53,17 @@ public class OriginalOrderGroupTests
     }
 
     // Every line printed, top to bottom.
-    private static async Task<List<string>> Printed(ReportDefinition definition, DataTable data)
+    private static async Task<List<string>> Printed(ReportDefinition definition, DataTable data,
+        Dictionary<string, object?>? parameters = null)
     {
         string dir = Path.Combine(Path.GetTempPath(), "originalorder-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
-            using var report = await ReportEngine.LoadAsync(definition, new RuntimeOverrides { Data = data }, dir, []);
+            var overrides = new RuntimeOverrides { Data = data };
+            foreach (var (name, value) in parameters ?? [])
+                overrides.Parameters[name] = value;
+            using var report = await ReportEngine.LoadAsync(definition, overrides, dir, []);
             using var pages = await report.BuildPages();
             return pages.Cast<Page>().SelectMany(p => p.Cast<PageItem>()).OfType<PageText>()
                 .Where(t => !string.IsNullOrEmpty(t.Text) && t.Text != "Runs")
@@ -105,20 +109,59 @@ public class OriginalOrderGroupTests
             Is.EqualTo(new[] { "N", "D2", "c1", "D1", "c3", "c5", "S", "D1", "c2", "D3", "c4" }));
     }
 
-    [Test]
-    public async Task InsideAGroupInOriginalOrder_NothingSorts()
+    // A group in original order with one that sorts inside it, and a record sort field.
+    private static ReportDefinition SortedInsideOriginalOrder(string? formula = null, bool convertNulls = true)
     {
-        // The group inside and the record sort field come after the original order in
-        // Crystal's list of sort keys, so they decide nothing: the D1 records under N are
-        // two instances, and the codes print as they came.
         var report = Report(
-            new GroupDefinition { Level = 0, FieldName = "Region", TableName = "T", SortOrder = GroupSortOrder.OriginalOrder },
+            new GroupDefinition { Level = 0, FieldName = "Region", TableName = "T", SortOrder = GroupSortOrder.OriginalOrder, SortOrderFormula = formula },
             new GroupDefinition { Level = 1, FieldName = "Dept", TableName = "T" });
-        report.SortFields.Add(new SortField { FieldName = "Code", TableName = "T", Direction = SortDirection.Descending });
-        var data = Data(("N", "D1", "c1"), ("N", "D2", "c2"), ("N", "D1", "c3"), ("S", "D1", "c4"), ("S", "D1", "c5"));
+        return new()
+        {
+            ReportTitle = report.ReportTitle, Fields = report.Fields, Groups = report.Groups, Sections = report.Sections,
+            SortFields = [new SortField { FieldName = "Code", TableName = "T", Direction = SortDirection.Descending }],
+            ConvertDatabaseNulls = convertNulls,
+        };
+    }
 
-        Assert.That(await Printed(report, data),
-            Is.EqualTo(new[] { "N", "D1", "c1", "D2", "c2", "D1", "c3", "S", "D1", "c4", "c5" }));
+    [Test]
+    public async Task InsideAGroupInOriginalOrder_EachInstanceSorts()
+    {
+        // The two D1 records of the first N meet, the codes under them run down, and the N
+        // that comes back after S is an instance of its own.
+        var data = Data(("N", "D2", "c1"), ("N", "D1", "c2"), ("N", "D2", "c3"), ("N", "D1", "c4"), ("S", "D1", "c5"), ("N", "D1", "c6"));
+
+        Assert.That(await Printed(SortedInsideOriginalOrder(), data),
+            Is.EqualTo(new[] { "N", "D1", "c4", "c2", "D2", "c3", "c1", "S", "D1", "c5", "N", "D1", "c6" }));
+    }
+
+    [Test]
+    public async Task InsideAnOriginalOrderAFormulaGives_WithNullsKept_NothingSorts()
+    {
+        // Where the direction is a formula's and Convert Database NULL Values to Default is
+        // off, the D1 records under N are two instances and the codes print as they came.
+        var data = Data(("N", "D1", "c1"), ("N", "D2", "c2"), ("N", "D1", "c3"), ("S", "D1", "c4"), ("S", "D1", "c5"));
+        Task<List<string>> With(string? formula, bool convertNulls) => Printed(SortedInsideOriginalOrder(formula, convertNulls), data);
+
+        string[] sorted = ["N", "D1", "c3", "c1", "D2", "c2", "S", "D1", "c5", "c4"];
+        Assert.That(await With("crOriginalOrder", false), Is.EqualTo(new[] { "N", "D1", "c1", "D2", "c2", "D1", "c3", "S", "D1", "c4", "c5" }));
+        Assert.That(await With("crOriginalOrder", true), Is.EqualTo(sorted));
+        Assert.That(await With(null, false), Is.EqualTo(sorted));
+    }
+
+    [Test]
+    public async Task ADirectionAFormulaTakesFromAParameter_IsTheOneTheValueGives()
+    {
+        var data = Data(("", "D2", "c1"), ("", "D1", "c2"), ("", "D2", "c3"));
+        async Task<List<string>> With(object value)
+        {
+            var report = Report(new GroupDefinition { Level = 0, FieldName = "Dept", TableName = "T",
+                SortOrderFormula = "if {?As Entered} then crOriginalOrder else crDescendingOrder" });
+            report.Fields.Add(new ParameterField { Name = "As Entered", DataType = "Boolean" });
+            return await Printed(report, data, new() { ["As Entered"] = value });
+        }
+
+        Assert.That(await With(true), Is.EqualTo(new[] { "D2", "c1", "D1", "c2", "D2", "c3" }));
+        Assert.That(await With(false), Is.EqualTo(new[] { "D2", "c1", "c3", "D1", "c2" }));
     }
 
     [Test]
@@ -142,13 +185,14 @@ public class OriginalOrderGroupTests
     }
 
     [Test]
-    public void OnTwoTables_TheGroupKeepsBreakingOnItsValue()
+    public void OnTwoLinkedTables_TheGroupKeepsBreakingOnItsValue()
     {
-        // Records from two tables come in the order Crystal joins them, which the data given
-        // the renderer need not have.
+        // Records from two linked tables come in the order Crystal joins them, which the data
+        // given the renderer need not have.
         var report = Report(new GroupDefinition { Level = 0, FieldName = "Dept", TableName = "T", SortOrder = GroupSortOrder.OriginalOrder });
         report.DataSources.Add(new Model.DataSource { Name = "Db", Tables = [new TableDefinition { Name = "T", Alias = "T" }, new TableDefinition { Name = "U", Alias = "U" }] });
         report.Fields.Add(new DatabaseField { Name = "U.Note", TableName = "U", ColumnName = "Note", DataType = "String" });
+        report.TableLinks.Add(new TableLink { SourceTable = "T", SourceColumn = "Code", TargetTable = "U", TargetColumn = "Code" });
 
         string rdl = new RdlConverter().Convert(report);
         Assert.That(rdl, Does.Not.Contain("CrystalGroupRun"));
@@ -176,8 +220,33 @@ public class OriginalOrderGroupTests
         var report = Report(new GroupDefinition { Level = 0, FieldName = "Dept", TableName = "T", SortOrder = GroupSortOrder.OriginalOrder });
         report.DataSources.Add(new Model.DataSource { Name = "Db", Tables = [new TableDefinition { Name = "T", Alias = "T" }, new TableDefinition { Name = "U", Alias = "U" }] });
         report.RecordSelectionFormula = "{U.Active} = true";
+        report.TableLinks.Add(new TableLink { SourceTable = "T", SourceColumn = "Code", TargetTable = "U", TargetColumn = "Code" });
 
         Assert.That(new RdlConverter().Convert(report), Does.Not.Contain("CrystalGroupRun"));
+    }
+
+    [Test]
+    public async Task OnTwoTablesNoLinkJoins_EachRowOfTheFirstIsAnInstanceOfItsOwn()
+    {
+        // Crystal takes every row of the second table with each row of the first, so a value
+        // comes back once the other rows have come between. Gathered into one instance, a form
+        // printed for each customer printed once, with its amounts doubled.
+        var report = Report(
+            new GroupDefinition { Level = 0, FieldName = "Dept", TableName = "T", SortOrder = GroupSortOrder.OriginalOrder },
+            new GroupDefinition { Level = 1, FieldName = "Note", TableName = "U", SortOrder = GroupSortOrder.OriginalOrder });
+        report.DataSources.Add(new Model.DataSource { Name = "Db", Tables = [new TableDefinition { Name = "T", Alias = "T" }, new TableDefinition { Name = "U", Alias = "U" }] });
+        report.Fields.Add(new DatabaseField { Name = "U.Note", TableName = "U", ColumnName = "Note", DataType = "String" });
+        var notes = new DataTable();
+        notes.Columns.Add("Note", typeof(string));
+        notes.Rows.Add("n1");
+        notes.Rows.Add("n2");
+        var warnings = new List<string>();
+
+        var joined = TableJoiner.Join(report, new Dictionary<string, DataTable>
+            { ["T"] = Data(("", "D1", "c1"), ("", "D2", "c2"), ("", "D1", "c3")), ["U"] = notes }, warnings);
+
+        Assert.That(await Printed(report, joined), Is.EqualTo(new[]
+            { "D1", "n1", "c1", "n2", "c1", "D2", "n1", "c2", "n2", "c2", "D1", "n1", "c3", "n2", "c3" }));
     }
 
     [Test]

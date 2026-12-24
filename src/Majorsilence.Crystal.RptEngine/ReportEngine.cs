@@ -116,6 +116,7 @@ public sealed class ReportEngine
         warnings.AddRange(RenderPrep.ApplyBakeTimeOverrides(report, overrides));
         var (parms, parameterWarnings) = ParameterCoercion.Coerce(report, overrides.Parameters);
         warnings.AddRange(parameterWarnings);
+        RenderPrep.ApplyGroupDirections(report, parms);
         var subreportData = RenderPrep.SubreportDataByCompanion(report, overrides, warnings);
 
         var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

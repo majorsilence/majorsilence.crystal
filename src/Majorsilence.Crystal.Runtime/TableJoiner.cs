@@ -200,25 +200,27 @@ public static class TableJoiner
     }
 
     /// <summary>
-    /// The data with a run column for each group in original order or inside one
-    /// (<see cref="Converter.RdlConverter.GroupRunField"/>). Crystal sorts the records by the
-    /// groups above the first group in original order, records equal in those keeping the
-    /// order they came in, and from there on each group starts an instance wherever its value
-    /// or a group's above it changes from one record to the next. The runs are numbered from 1
-    /// in that order, counting only the rows the record selection keeps. A group on a formula
-    /// takes its value on each row from <paramref name="formulaValues"/> (by group level, then
-    /// row index), as the renderer evaluated it. Where that order cannot be told from the data
-    /// (a report on more than one table, whose records come in the order Crystal joins them,
-    /// or a group on a formula with no values given, on a date's interval, in a specified
-    /// order or ranked by a summary) no run is added, and the groups break on their values.
-    /// The caller's table is not changed.
+    /// The data with a run column for each group that breaks on its runs, in original order or
+    /// inside one nothing sorts in (<see cref="Converter.RdlConverter.GroupRunField"/>). Crystal
+    /// takes the groups from the outermost in: one that sorts puts the records of each instance
+    /// above it in order, those of equal value staying as they came, and one that does not
+    /// starts an instance wherever its value or a group's above it changes from one record to
+    /// the next. The runs are numbered from 1 in that order, counting only the rows the record
+    /// selection keeps. A group on a formula takes its value on each row from
+    /// <paramref name="formulaValues"/> (by group level, then row index), as the renderer
+    /// evaluated it. Where that order cannot be told from the data (linked tables, whose
+    /// records come in the order Crystal joins them, or, at or above the last group with runs,
+    /// a group on a formula with no values given, on a date's interval, in a specified order
+    /// or ranked by a summary) no run is added, and the groups break on their values. The
+    /// caller's table is not changed.
     /// </summary>
     public static DataTable AddGroupRuns(ReportDefinition report, DataTable data, ISet<int>? selectedRows = null,
         IReadOnlyDictionary<int, IReadOnlyList<object?>>? formulaValues = null)
     {
         var groups = report.Groups.OrderBy(g => g.Level).ToList();
-        if (!groups.Any(g => Converter.RdlConverter.GroupsByRun(report, g))) return data;
-        int first = groups.FindIndex(g => g.SortOrder == GroupSortOrder.OriginalOrder);
+        int last = groups.FindLastIndex(g => Converter.RdlConverter.GroupsByRun(report, g));
+        if (last < 0) return data;
+        groups = groups.Take(last + 1).ToList();   // the groups inside the last with runs change none
         if (groups.Any(g => g.Condition != GroupCondition.EachValue || g.TopN is not null
                 || g.SortOrder == GroupSortOrder.Specified))
             return data;
@@ -240,36 +242,36 @@ public static class TableJoiner
 
         var values = groups.Select(Value).ToList();
         if (values.Any(v => v is null)) return data;
-        var keys = groups.Zip(values).Take(first)
-            .Select(p => (Key: p.Second!, Descending: p.First.SortOrder == GroupSortOrder.Descending))
-            .ToList();
 
         var result = data.Copy();
-        var rows = result.Rows.Cast<DataRow>()
+        var inOrder = result.Rows.Cast<DataRow>()
             .Select((r, index) => (Row: r, Index: index))
             .Where(r => selectedRows is null || selectedRows.Contains(r.Index))
             .ToList();
-        IOrderedEnumerable<(DataRow Row, int Index)>? ordered = null;
-        foreach (var (key, descending) in keys)
+        // The instance of the groups taken so far each record is in, numbered in print order.
+        var instance = new Dictionary<int, int>();
+        foreach (var (group, value) in groups.Zip(values))
         {
-            ordered = ordered is null
-                ? descending ? rows.OrderByDescending(key, SortComparer.Instance) : rows.OrderBy(key, SortComparer.Instance)
-                : descending ? ordered.ThenByDescending(key, SortComparer.Instance) : ordered.ThenBy(key, SortComparer.Instance);
-        }
-        var inOrder = ordered?.ToList() ?? rows;
-
-        for (int i = first; i < groups.Count; i++)
-        {
-            var runColumn = result.Columns.Add(Converter.RdlConverter.GroupRunField(groups[i].Level), typeof(int));
-            var outer = values.Take(i + 1).ToList();
-            int run = 0;
+            bool byRun = Converter.RdlConverter.GroupsByRun(report, group);
+            if (!byRun)
+            {
+                var within = inOrder.OrderBy(r => instance.GetValueOrDefault(r.Index));
+                inOrder = (group.SortOrder == GroupSortOrder.Descending
+                    ? within.ThenByDescending(value!, SortComparer.Instance)
+                    : within.ThenBy(value!, SortComparer.Instance)).ToList();
+            }
+            var runColumn = byRun ? result.Columns.Add(Converter.RdlConverter.GroupRunField(group.Level), typeof(int)) : null;
+            int run = 0, outer = 0;
             (DataRow Row, int Index)? previous = null;
             foreach (var row in inOrder)
             {
-                if (previous is not { } p || outer.Any(v => !Equals(v!(p), v!(row))))
+                int above = instance.GetValueOrDefault(row.Index);
+                if (previous is not { } p || above != outer || !Equals(value!(p), value(row)))
                     run++;
-                row.Row[runColumn] = run;
-                previous = row;
+                instance[row.Index] = run;
+                if (runColumn is not null)
+                    row.Row[runColumn] = run;
+                (previous, outer) = (row, above);
             }
         }
         return result;
