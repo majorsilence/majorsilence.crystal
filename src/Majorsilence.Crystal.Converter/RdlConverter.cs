@@ -613,6 +613,13 @@ public sealed class RdlConverter
         // ended at the right margin where the engine ran it on to the edge of the paper, and a
         // border on an object at the left edge of its section loses the part outside it.
         w.WriteElementString("ClipToMargins", RdlNs, "true");
+        // Crystal's dashes come every 16pt: 12pt long on the 1pt line it draws a border with, 11pt
+        // on a hairline. The engine's own come every 9pt.
+        if (MayDrawDashes(report))
+        {
+            w.WriteElementString("DashPattern", RdlNs, "12 4");
+            w.WriteElementString("HairlineDashPattern", RdlNs, "11 5");
+        }
         // Details printed Across then Down fill a line of the body's columns, one to a column,
         // before stepping down to the next line (see BodyColumns).
         if (BodyColumns(report) is ({ DownThenAcross: false }, _))
@@ -5791,8 +5798,9 @@ public sealed class RdlConverter
         return (int)Math.Round(ascent * 1440.0 / dpi, MidpointRounding.AwayFromZero);
     }
 
-    // Crystal's code for a double line.
+    // Crystal's codes for a double line and a dashed one.
     private const byte DoubleLine = 2;
+    private const byte DashedLine = 3;
 
     // An object's border widths: the width of its line, and for a double edge that of its two
     // lines and the gap between them (see BorderFrame). topStyle and bottomStyle are the edge's
@@ -5820,7 +5828,7 @@ public sealed class RdlConverter
     private static string RdlBorderStyle(byte code) => code switch
     {
         DoubleLine => "Double",
-        3 => "Dashed",
+        DashedLine => "Dashed",
         4 => "Dotted",
         _ => "Solid",
     };
@@ -7858,6 +7866,14 @@ public sealed class RdlConverter
         if ((zIndex ?? (_writingBeneath ? "-1" : null)) is { } z)
             w.WriteElementString("ZIndex", RdlNs, z);
     }
+
+    // Something in the report, or in a subreport of it, has a dashed line or border, or a Line Style
+    // formula that may give one. The engine takes a subreport's dashes from the report it prints in.
+    private static bool MayDrawDashes(ReportDefinition report) =>
+        report.Sections.Any(s => s.Objects.Any(o =>
+            o.Format is { } f && (f.BorderLeft == DashedLine || f.BorderRight == DashedLine || f.BorderTop == DashedLine
+                || f.BorderBottom == DashedLine || f.BorderTopFormula is not null || f.BorderBottomFormula is not null)
+            || o is SubreportObject { Report: { } sub } && MayDrawDashes(sub)));
 
     // Some section of the report or of a subreport in it has a background colour.
     private static bool HasSectionBackground(ReportDefinition report) =>

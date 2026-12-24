@@ -18,6 +18,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **Dashed lines print with Crystal's dashes.** Crystal's come every 16pt, 12pt long on a border
+  and 11pt on a hairline, and those of a bottom border are counted from its right end. A tax
+  bill's tear-off line printed with 6pt dashes every 9pt, counted from the left. Needs
+  Majorsilence.Reporting 27.0.0-alpha.24, which reads DashPattern.
+
 - **A group header that repeats on each page is not printed above the rest of its group's footer.**
   On a page the group's own footer starts, Crystal prints the footer alone: a bill's last total
   that did not fit under its charges. The bill's whole heading printed again above it. Needs

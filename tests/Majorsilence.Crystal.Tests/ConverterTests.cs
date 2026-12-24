@@ -3131,6 +3131,40 @@ public class ConverterTests
         Assert.That((string?)doc.Descendants(ns + "Line").Single().Element(ns + "Width"), Is.EqualTo("1000pt"));
     }
 
+    // A report with a dashed line asks for Crystal's dashes, 12pt with 4pt between them, or 11 and 5
+    // on a hairline. So does one whose only dashed line is in a subreport, or may come of a formula.
+    [TestCase("line", true)]
+    [TestCase("border", true)]
+    [TestCase("formula", true)]
+    [TestCase("subreport", true)]
+    [TestCase("dotted", false)]
+    public void RdlConverter_ReportWithADashedLine_AsksForCrystalsDashes(string dashed, bool asks)
+    {
+        static ReportDefinition With(ReportObject obj) => new()
+        {
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 480, Objects = [obj] }]
+        };
+        static ReportObject Line(byte style) =>
+            new LineObject { Name = "TearOff", Bounds = new(0, 120, 7200, 0), Format = new ObjectFormat { BorderTop = style } };
+        ReportObject obj = dashed switch
+        {
+            "line" => Line(3),
+            "border" => new TextObject { Name = "TearOff", Bounds = new(0, 0, 7200, 240),
+                Format = new ObjectFormat { BorderBottom = 3, BorderWidthTwips = 20, IsTextObject = true } },
+            "formula" => new TextObject { Name = "TearOff", Bounds = new(0, 0, 7200, 240),
+                Format = new ObjectFormat { BorderTopFormula = "crDashedLine", IsTextObject = true } },
+            "subreport" => new SubreportObject { Name = "Slip", SubreportName = "Slip", Bounds = new(0, 0, 7200, 480), Report = With(Line(3)) },
+            _ => Line(4),
+        };
+
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(With(obj)));
+        var ns = doc.Root!.Name.Namespace;
+
+        var custom = doc.Root.Element(ns + "Custom")!;
+        Assert.That((string?)custom.Element(ns + "DashPattern"), Is.EqualTo(asks ? "12 4" : null));
+        Assert.That((string?)custom.Element(ns + "HairlineDashPattern"), Is.EqualTo(asks ? "11 5" : null));
+    }
+
     // The lines a box that may not grow prints, as the runtime prints them: the first, and
     // each after it that starts within the box at a fifth more than the pitch or ends within
     // it. Arial 10 at the screen's 12pt pitch and the printer's 11.4pt, measured on four- and
