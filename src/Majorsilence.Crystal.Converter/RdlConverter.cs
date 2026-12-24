@@ -323,10 +323,7 @@ public sealed class RdlConverter
     /// </summary>
     private ReportDefinition CutToPages(ReportDefinition report)
     {
-        var beneath = SectionsDrawnBeneath(report);
-        int room = report.Page.HeightTwips - report.Page.TopMarginTwips - report.Page.BottomMarginTwips
-            - report.Sections.Where(s => s.Type is SectionType.PageHeader or SectionType.PageFooter && !beneath.Contains(s)
-                && (!AlwaysSuppressed(s) || SuppressedPageFooterKeepsItsRoom(s))).Sum(s => s.HeightTwips);
+        int room = PageRoomTwips(report);
         var ends = report.Sections.SelectMany(s => s.Objects).OfType<ShapeObject>().Select(o => o.EndSection).OfType<Section>()
             .ToHashSet(ReferenceEqualityComparer.Instance);
         var sections = report.Sections.SelectMany(s =>
@@ -335,6 +332,28 @@ public sealed class RdlConverter
             || s.Objects.Any(o => o is SubreportObject or ShapeObject { EndSection: not null } or ShapeObject { ExtendToBottomOfSection: true })
                 ? [s] : PagesOf(s, room)).ToList();
         return sections.Count == report.Sections.Count ? report : report.WithSections(sections);
+    }
+
+    // What the page headers and footers leave of a page.
+    private int PageRoomTwips(ReportDefinition report)
+    {
+        var beneath = SectionsDrawnBeneath(report);
+        return report.Page.HeightTwips - report.Page.TopMarginTwips - report.Page.BottomMarginTwips
+            - report.Sections.Where(s => s.Type is SectionType.PageHeader or SectionType.PageFooter && !beneath.Contains(s)
+                && (!AlwaysSuppressed(s) || SuppressedPageFooterKeepsItsRoom(s))).Sum(s => s.HeightTwips);
+    }
+
+    // Whether a group's header may not all fit on a page: the sections that always print and the
+    // tallest of those a formula may suppress. Crystal prints such a header's sections where they
+    // fit and the rest on the next page, Repeat Group Header on or not. A table's repeated header
+    // is printed whole, so a bill's charges, a section each under a header that fills the page,
+    // ran down over the page footer.
+    private bool LongerThanAPage(ReportDefinition report, int groupLevel)
+    {
+        var headers = report.Sections.Where(s => s.Type == SectionType.GroupHeader && s.GroupLevel == groupLevel
+            && !AlwaysSuppressed(s) && !s.Underlay).ToList();
+        return headers.Where(s => s.SuppressFormula is null).Sum(s => s.HeightTwips)
+            + headers.Where(s => s.SuppressFormula is not null).Select(s => s.HeightTwips).DefaultIfEmpty(0).Max() > PageRoomTwips(report);
     }
 
     private List<Section> PagesOf(Section section, int room)
@@ -2504,7 +2523,7 @@ public sealed class RdlConverter
                         || !captionInLead && columnStarts.Count > 0 && captionLeftTwips < columnStarts[0];
 
                     w.WriteStartElement("Header", RdlNs);
-                    w.WriteElementString("RepeatOnNewPage", RdlNs, ghSection.RepeatGroupHeader ? "true" : "false");
+                    w.WriteElementString("RepeatOnNewPage", RdlNs, ghSection.RepeatGroupHeader && !LongerThanAPage(report, ghSection.GroupLevel) ? "true" : "false");
                     w.WriteStartElement("TableRows", RdlNs);
                     // With no detail columns to place it by - details that print only a
                     // subreport, say - the caption has no cell of its own: the first column is
@@ -3964,7 +3983,7 @@ public sealed class RdlConverter
                     WriteSectionBreakRow(w, section, report, tableCols: 1, after: true);
                 }
                 w.WriteEndElement(); // TableRows
-                w.WriteElementString("RepeatOnNewPage", RdlNs, headers.Any(s => s.RepeatGroupHeader) ? "true" : "false");
+                w.WriteElementString("RepeatOnNewPage", RdlNs, headers.Any(s => s.RepeatGroupHeader) && !LongerThanAPage(report, headers[0].GroupLevel) ? "true" : "false");
                 w.WriteEndElement(); // Header
             }
             if (footers.Count > 0)

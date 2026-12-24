@@ -18,6 +18,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A group header longer than a page is no longer asked to repeat.** Crystal prints such a
+  header's sections where they fit and the rest on the next page. A repeated header is printed
+  whole, so a bill's charges ran down over its page footer. Needs
+  Majorsilence.Reporting 27.0.0-alpha.24, which pages a header's rows from the top of a page.
+
 - **A column an old formula names in a table the report no longer has prints its data.** Such
   a report is one moved to another table with a formula left behind that still names the old
   one. From several tables' data (`TableData`), its columns were looked for under the old
