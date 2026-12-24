@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using Majorsilence.Crystal.Model;
 using Majorsilence.Crystal.Model.Fields;
 using Majorsilence.Crystal.Model.Objects;
@@ -387,6 +388,54 @@ public static class TableJoiner
         }
         return result ?? data;
     }
+
+    /// <summary>
+    /// The data with a column for each subreport whose section is left out where it is blank
+    /// (<see cref="Converter.RdlConverter.BlankSubreportField"/>): 1 on a record none of the
+    /// rows <paramref name="rowsOf"/> gives the subreport is linked to, null rows being none.
+    /// Values that might be the same to the subreport's own selection count as linked, text and
+    /// numbers alike, so a subreport with records is never called blank; nor is one whose link
+    /// columns the data lacks. The caller's table is not changed.
+    /// </summary>
+    public static DataTable AddBlankSubreports(ReportDefinition report, DataTable data, Func<SubreportObject, DataTable?> rowsOf)
+    {
+        DataTable? result = null;
+        foreach (var (sub, keys) in Converter.RdlConverter.BlankSubreports(report))
+        {
+            string name = Converter.RdlConverter.BlankSubreportField(sub);
+            if ((result ?? data).Columns.Contains(name)) continue;
+            var rows = rowsOf(sub);
+            var own = keys.Select(k => rows is null ? null : ColumnOf(rows, k.Own)).ToList();
+            var outer = keys.Select(k => ColumnOf(data, k.Outer)).ToList();
+            bool known = rows is null or { Rows.Count: 0 } || own.Concat(outer).All(c => c is not null);
+            var linked = known && rows is { Rows.Count: > 0 }
+                ? rows.Rows.Cast<DataRow>().Select(r => LinkKey(r, own)).ToHashSet() : [];
+
+            result ??= data.Copy();
+            var blank = result.Columns.Add(name, typeof(int));
+            foreach (DataRow row in result.Rows)
+                row[blank] = known && (rows is null || rows.Rows.Count == 0 || !linked.Contains(LinkKey(row, outer))) ? 1 : 0;
+        }
+        return result ?? data;
+    }
+
+    private static string? ColumnOf(DataTable data, string field)
+    {
+        if (data.Columns.Contains(field)) return data.Columns[field]!.ColumnName;
+        string bare = field[(field.LastIndexOf('.') + 1)..];
+        return data.Columns.Contains(bare) ? data.Columns[bare]!.ColumnName : null;
+    }
+
+    // A record's link values as one text. A null may read as the empty value of its type, a
+    // blank or a zero, and a number may be compared with one in a text column.
+    private static string LinkKey(DataRow row, List<string?> columns) => string.Join('\u001F', columns.Select(c => row[c!] switch
+    {
+        DBNull => "",
+        DateTime d => d.ToString("s", CultureInfo.InvariantCulture),
+        var v => Convert.ToString(v, CultureInfo.InvariantCulture)!.Trim() is var text
+            && decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal n)
+                ? n == 0 ? "" : n.ToString("G29", CultureInfo.InvariantCulture) : text.ToUpperInvariant()
+    }));
 
     // The engine's order for sort keys: an empty value first, text by the machine's culture.
     private sealed class SortComparer : IComparer<object?>

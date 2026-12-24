@@ -194,6 +194,7 @@ public sealed class RdlConverter
     /// Crystal makes over its group and detail sections prints nothing and takes its room. A
     /// register's subreport of 21pt of heading and two 14pt and 12pt detail sections left
     /// 47pt blank under each employee it had no records for, where ours printed the headings.
+    /// What its report header and footer hold is not printed either, and their room is kept.
     /// For subreport companions.
     /// </summary>
     public bool BlankWithoutRows { get; init; }
@@ -1156,6 +1157,18 @@ public sealed class RdlConverter
                 w.WriteStartElement("Field", RdlNs);
                 w.WriteAttributeString("Name", run);
                 w.WriteElementString("DataField", RdlNs, run);
+                w.WriteElementString("TypeName", RdlNs, "Int32");
+                w.WriteEndElement();
+            }
+            // Whether a subreport is blank on a record, also a column the renderer adds; see
+            // BlankSubreportField.
+            foreach (var (sub, _) in Root is null || ReferenceEquals(Root, report) ? BlankSubreports(report) : [])
+            {
+                string blank = BlankSubreportField(sub);
+                if (!emittedFieldNames.Add(blank)) continue;
+                w.WriteStartElement("Field", RdlNs);
+                w.WriteAttributeString("Name", blank);
+                w.WriteElementString("DataField", RdlNs, blank);
                 w.WriteElementString("TypeName", RdlNs, "Int32");
                 w.WriteEndElement();
             }
@@ -3230,6 +3243,23 @@ public sealed class RdlConverter
             row.Element(ns + "Visibility")?.Element(ns + "Hidden")?.Value.Trim() is "true";
 
         bool changed = false;
+        // Nor does such a subreport print its report header and footer, which keep their room: a
+        // project's page of resources, its heading in the report header, is blank with none.
+        if (BlankWithoutRows)
+        {
+            foreach (var item in items.Elements(ns + "Table")
+                         .SelectMany(t => RowsOf(t.Element(ns + "Header")).Concat(RowsOf(t.Element(ns + "Footer"))))
+                         .SelectMany(r => r.Element(ns + "TableCells")!.Elements(ns + "TableCell"))
+                         .SelectMany(c => c.Element(ns + "ReportItems")?.Elements() ?? [])
+                         .Concat(items.Elements().Where(e => e.Name != ns + "Table")).ToList())
+            {
+                string? hidden = EitherHidden(item.Element(ns + "Visibility")?.Element(ns + "Hidden")?.Value.Trim(),
+                    "=CountRows(\"DataSet1\") = 0");
+                item.Element(ns + "Visibility")?.Remove();
+                item.Add(new System.Xml.Linq.XElement(ns + "Visibility", new System.Xml.Linq.XElement(ns + "Hidden", hidden)));
+                changed = true;
+            }
+        }
         foreach (var table in items.Elements(ns + "Table"))
         {
             var groups = table.Element(ns + "TableGroups")?.Elements(ns + "TableGroup").ToList() ?? [];
@@ -3862,8 +3892,7 @@ public sealed class RdlConverter
         if (!section.ResetPageNumber || section.Suppress
             || section.Type is not (SectionType.GroupHeader or SectionType.GroupFooter))
             return;
-        string? hidden = TranspileSuppressFormula(section.SuppressFormula, report)
-                         ?? BlankSectionHidden(section, report);
+        string? hidden = SectionHidden(section, report);
         StartTableRow(w, "0pt", section);
         w.WriteStartElement("TableCells", RdlNs);
         w.WriteStartElement("TableCell", RdlNs);
@@ -4286,9 +4315,7 @@ public sealed class RdlConverter
             return;
         }
 
-        string? hiddenExpr = TranspileSuppressFormula(section.SuppressFormula, report)
-                             ?? (section.Suppress ? "true" : null)
-                             ?? BlankSectionHidden(section, report);
+        string? hiddenExpr = SectionHidden(section, report);
         bool beneath = DrawnBeneath(section);
         bool keepsRoom = !beneath && SuppressedPageFooterKeepsItsRoom(section);
 
@@ -9286,14 +9313,17 @@ public sealed class RdlConverter
         w.WriteEndElement();
     }
 
-    // Emit a TableRow <Visibility> from the section's suppression. The suppress
-    // formula supersedes the static checkbox when both are present (Crystal keeps
-    // the stale static bit set alongside an attached formula).
+    // Whether a section is left out: by its suppress formula, which supersedes the checkbox when
+    // both are present (Crystal keeps the stale static bit set alongside an attached formula),
+    // by the checkbox, or because it is blank.
+    private string? SectionHidden(Section section, ReportDefinition? report) =>
+        EitherHidden(TranspileSuppressFormula(section.SuppressFormula, report) ?? (section.Suppress ? "true" : null),
+            report is null ? null : BlankSectionHidden(section, report));
+
+    // Emit a TableRow <Visibility> from the section's suppression.
     private void WriteRowVisibility(XmlWriter w, Section section, ReportDefinition? report)
     {
-        string? expr = TranspileSuppressFormula(section.SuppressFormula, report)
-                       ?? (section.Suppress ? "true" : null)
-                       ?? (report is null ? null : BlankSectionHidden(section, report));
+        string? expr = SectionHidden(section, report);
         if (expr is null) return;
         w.WriteStartElement("Visibility", RdlNs);
         w.WriteElementString("Hidden", RdlNs, expr);
@@ -9313,10 +9343,18 @@ public sealed class RdlConverter
     /// when it is nothing - or with a suppress formula of its own or one that does not
     /// translate; those are left as they were. A section written free-form in the body, a
     /// report header, is not decided by this.
+    /// A subreport set to Suppress Blank Subreport prints nothing where it has no records, not
+    /// even its frame (<see cref="BlankSubreportField"/>): a work order's equipment and comments
+    /// take no room under a task with none. A section of such subreports alone may have a
+    /// suppress formula as well, which hides it on other records.
     /// </summary>
     private string? BlankSectionHidden(Section section, ReportDefinition report)
     {
-        if (!section.SuppressBlank || section.Suppress || section.SuppressFormula is not null)
+        var blankSubreports = Root is null || ReferenceEquals(Root, report)
+            ? BlankSubreports(report).Select(s => s.Sub).ToHashSet() : [];
+        bool subreportsAlone = section.Objects.Any(blankSubreports.Contains)
+            && section.Objects.All(o => blankSubreports.Contains(o) || o.SuppressOverride == true && o.SuppressFormula is null);
+        if (!section.SuppressBlank || (section.Suppress || section.SuppressFormula is not null) && !subreportsAlone)
             return null;
         var knownFields = BuildKnownFieldsMap(report);
         var parameterMap = BuildParameterMap(report);
@@ -9326,6 +9364,11 @@ public sealed class RdlConverter
         {
             if (obj.SuppressOverride == true && obj.SuppressFormula is null)
                 continue;   // never prints
+            if (obj is SubreportObject sub && blankSubreports.Contains(sub))
+            {
+                tests.Add($"(Fields!{BlankSubreportField(sub)}.Value = 1)");
+                continue;
+            }
             if (obj is not FieldObject { SummaryFunction: null } field)
                 return null;
             string? suppressed = obj.SuppressFormula is null ? null : CellSuppressed(obj, report);
@@ -9671,6 +9714,48 @@ public sealed class RdlConverter
     /// before its value.
     /// </summary>
     public static string GroupRunField(int groupLevel) => $"CrystalGroupRun{groupLevel}";
+
+    /// <summary>
+    /// The column that is 1 on each record a subreport has no records for. Crystal leaves out a
+    /// section set to Suppress Blank Section where its subreports, set to Suppress Blank
+    /// Subreport, are blank. An RDL section cannot ask its subreport, so the renderer, which
+    /// has the data of both, says it (RptEngine's TableJoiner.AddBlankSubreports).
+    /// </summary>
+    public static string BlankSubreportField(SubreportObject sub) => $"CrystalBlankSubreport_{SanitizeName(sub.Name)}";
+
+    /// <summary>
+    /// The subreports <see cref="BlankSubreportField"/> tells of, with what selects the records
+    /// of each: pairs of a column of its own and the report's column it equals, none where it
+    /// prints all it is given. One selected in any other way, or by a formula or a parameter of
+    /// the report, is left out, and its section keeps its room.
+    /// </summary>
+    public static IEnumerable<(SubreportObject Sub, IReadOnlyList<(string Own, string Outer)> Keys)> BlankSubreports(ReportDefinition report)
+    {
+        foreach (var sub in report.Sections.Where(s => s.SuppressBlank).SelectMany(s => s.Objects).OfType<SubreportObject>())
+            if (sub is { SuppressBlank: true, OnDemand: false, Report: not null, Name.Length: > 0 } && SelectionKeys(sub) is { } keys)
+                yield return (sub, keys);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex LinkTest = new(
+        @"^\s*\(?\s*(?:\{(?<own>[^{}?@#%]+)\}\s*=\s*\{\?(?<param>[^{}]+)\}|\{\?(?<param>[^{}]+)\}\s*=\s*\{(?<own>[^{}?@#%]+)\})\s*\)?\s*$");
+
+    private static List<(string Own, string Outer)>? SelectionKeys(SubreportObject sub)
+    {
+        string selection = System.Text.RegularExpressions.Regex.Replace(sub.Report!.RecordSelectionFormula ?? "", @"//[^\r\n]*", "").Trim();
+        var keys = new List<(string, string)>();
+        if (selection.Length == 0) return keys;
+        foreach (string test in System.Text.RegularExpressions.Regex.Split(selection, @"\band\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        {
+            if (LinkTest.Match(test) is not { Success: true } m) return null;
+            string param = m.Groups["param"].Value.Trim();
+            string outer = sub.Links.TryGetValue(param, out var linked) ? linked
+                : param.StartsWith("Pm-", StringComparison.OrdinalIgnoreCase) ? param[3..] : "";
+            outer = outer.Trim('{', '}');
+            if (outer.Length == 0 || outer[0] is '@' or '?' or '#' or '%') return null;
+            keys.Add((m.Groups["own"].Value.Trim(), outer));
+        }
+        return keys;
+    }
 
     /// <summary>
     /// Whether a group breaks on its runs (<see cref="GroupRunField"/>): one in original order,

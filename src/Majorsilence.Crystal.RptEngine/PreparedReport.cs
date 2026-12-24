@@ -61,6 +61,12 @@ public sealed class PreparedReport
         if (mainData is not null)
         {
             mainData = await SelectionProbe.RankAsync(_report, Rdl, mainData, Parameters);
+            if (_hasSubreports)
+            {
+                var stems = RenderPrep.SubreportDefinitionsByCompanion(_report);
+                mainData = TableJoiner.AddBlankSubreports(_report, mainData,
+                    sub => _subreportData.GetValueOrDefault(stems.First(s => ReferenceEquals(s.Value, sub.Report)).Key));
+            }
             await engineReport.DataSets["DataSet1"].SetData(mainData);
         }
         RenderStages.Mark(RenderStages.SetData);

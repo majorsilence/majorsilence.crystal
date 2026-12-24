@@ -39,6 +39,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
   crOriginalOrder else crDescendingOrder` sorts by the value the report is rendered with. The
   direction stored with the group was used.
 
+- **A section whose subreports are all blank takes no room.** With Suppress Blank Section, and
+  Suppress Blank Subreport on what it holds, Crystal leaves the section out on each record the
+  subreports have no records for. Its height stayed, and a work order that fits on a page ran to two.
+- **A blank subreport prints no report header or footer.** With Suppress Blank Subreport its
+  headings printed over an empty frame.
+
 ## v0.9.0
 
 **Added**
