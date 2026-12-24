@@ -18,6 +18,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
 **Fixed**
 
+- **A group header that repeats on each page is not printed above the rest of its group's footer.**
+  On a page the group's own footer starts, Crystal prints the footer alone: a bill's last total
+  that did not fit under its charges. The bill's whole heading printed again above it. Needs
+  Majorsilence.Reporting 27.0.0-alpha.24, which reads RepeatGroupHeaderAboveFooter.
+
 - **A group header longer than a page is no longer asked to repeat.** Crystal prints such a
   header's sections where they fit and the rest on the next page. A repeated header is printed
   whole, so a bill's charges ran down over its page footer. Needs

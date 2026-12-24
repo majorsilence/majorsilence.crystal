@@ -4507,6 +4507,8 @@ public class ConverterTests
         string rdl = new RdlConverter().Convert(report);
 
         Assert.That(rdl, Does.Contain("<RepeatOnNewPage>true</RepeatOnNewPage>"));
+        // Crystal leaves the header out on a page the group's own footer starts.
+        Assert.That(rdl, Does.Contain("<RepeatGroupHeaderAboveFooter>false</RepeatGroupHeaderAboveFooter>"));
     }
 
     // Keep Group Together moves a group that does not fit in what is left of the page to the

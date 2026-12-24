@@ -2864,7 +2864,8 @@ public sealed class RdlConverter
         bool? detailRowsTogether = details.Count > 1 ? details.Any(s => s.AreaKeepTogether)
             : bandGrid is not null && details.Any(s => SectionPieces(s, report).Count > 1) ? false : null;
         WriteTableCustom(w, pageFooterRows, footersOnTheirOwn: report.Groups.Count > 0,
-            lastGroupWithFooter: report.Groups.Any(g => g.KeepTogether), detailRowsTogether: detailRowsTogether);
+            lastGroupWithFooter: report.Groups.Any(g => g.KeepTogether), detailRowsTogether: detailRowsTogether,
+            headersRepeat: HasRepeatedGroupHeader(report));
 
         w.WriteEndElement(); // Table
     }
@@ -3182,7 +3183,8 @@ public sealed class RdlConverter
             ? WriteTableReportFooter(w, report, tableCols: 1, fieldBoundPageFooters, reportFooterText: reportFooterText)
             : 0;
         WriteTableCustom(w, pageFooterRows, footersOnTheirOwn: groupBands.Count > 0,
-            lastGroupWithFooter: report.Groups.Any(g => g.KeepTogether), detailRowsTogether: null);
+            lastGroupWithFooter: report.Groups.Any(g => g.KeepTogether), detailRowsTogether: null,
+            headersRepeat: HasRepeatedGroupHeader(report));
 
         w.WriteEndElement(); // Table
     }
@@ -4122,9 +4124,14 @@ public sealed class RdlConverter
     // whatever the group does. The engine counts the footer's rows up to the first that holds
     // a subreport, at the height they grow to, and none from a row that starts a new page.
     //
+    // RepeatGroupHeaderAboveFooter is false where a group's header repeats on each page. Crystal
+    // does not repeat it on a page that the group's own footer starts: the total of a bill that
+    // did not fit under its charges prints alone there. The engine printed the bill's whole
+    // heading again above it.
+    //
     // An engine that does not know an element ignores it.
     private static void WriteTableCustom(XmlWriter w, int pageFooterRows, bool footersOnTheirOwn,
-        bool lastGroupWithFooter, bool? detailRowsTogether)
+        bool lastGroupWithFooter, bool? detailRowsTogether, bool headersRepeat)
     {
         w.WriteStartElement("Custom", RdlNs);
         w.WriteElementString("KeepFooterRowsTogether", RdlNs, "false");
@@ -4139,8 +4146,13 @@ public sealed class RdlConverter
             w.WriteElementString("KeepLastGroupWithFooter", RdlNs, "true");
         if (detailRowsTogether is { } together)
             w.WriteElementString("KeepDetailRowsTogether", RdlNs, together ? "true" : "false");
+        if (headersRepeat)
+            w.WriteElementString("RepeatGroupHeaderAboveFooter", RdlNs, "false");
         w.WriteEndElement(); // Custom
     }
+
+    private static bool HasRepeatedGroupHeader(ReportDefinition report) =>
+        report.Sections.Any(s => s.Type == SectionType.GroupHeader && s.RepeatGroupHeader);
 
     private void WriteReportFooterTextRow(XmlWriter w, Section section, ReportDefinition report, int tableCols,
         string text, ObjectFormat? format)
