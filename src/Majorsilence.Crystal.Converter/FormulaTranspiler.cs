@@ -493,6 +493,9 @@ public static class FormulaTranspiler
     private static string NumericToText(string formula, Func<string, bool> numericColumn, Func<string, bool> dateOnly)
     {
         var calls = ToTextCall.Matches(formula);
+        if (calls.Count == 0) return formula;
+        var numberVariables = NumberVariable.Matches(formula).SelectMany(m => m.Groups["v"].Value.Split(',')).Select(v => v.Trim())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         for (int m = calls.Count - 1; m >= 0; m--)
         {
             int open = calls[m].Index + calls[m].Length - 1;
@@ -518,8 +521,9 @@ public static class FormulaTranspiler
             }
             // A number written out, or sums and products of numbers and what the report types
             // as numbers, is a number as surely: ToText(0) prints "0.00", ToText({T.Amount} * -1)
-            // "-790.00" and ToText({T.Balance} + Sum({T.Interest}, {T.Id}) + {@Later}) "1,234.50".
-            if (IsArithmetic(formula[(open + 1)..close], numericColumn))
+            // "-790.00" and ToText({T.Balance} + Sum({T.Interest}, {T.Id}) + {@Later}) "1,234.50". A
+            // variable the formula declares as a number is one too.
+            if (IsArithmetic(formula[(open + 1)..close], numericColumn, numberVariables))
             {
                 formula = formula[..close] + ", 2, \",\"" + formula[close..];
                 continue;
@@ -561,9 +565,17 @@ public static class FormulaTranspiler
         @"\b(?:Sum|Average|Maximum|Minimum)\s*\(\s*(\{[^{}#%]+\})\s*(?:,\s*\{[^{}]*\}\s*(?:,\s*""[^""]*""\s*)?)?\)", RegexOptions.IgnoreCase);
     private static readonly Regex NumbersAndOperators = new(@"^[\d\s.+\-*/()]*\d[\d\s.+\-*/()]*$");
 
+    // The variables a formula declares as numbers: "NumberVar x" in Crystal syntax, "Shared x, y
+    // As Number" in Basic. A currency's text has its symbol, and is not one of them.
+    private static readonly Regex NumberVariable = new(
+        @"\bNumberVar\s+(?!Array\b)(?<v>[A-Za-z_]\w*)"
+        + @"|\b(?:Dim|Shared|Global|Local)\s+(?<v>[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s+As\s+(?:Number|Double|Single|Integer|Long|Decimal)\b",
+        RegexOptions.IgnoreCase);
+    private static readonly Regex Identifier = new(@"(?<![\w.])[A-Za-z_]\w*(?!\w|\s*[(\[.])");
+
     // Numbers, the columns, formulas and parameters the report types as numbers, summaries of
-    // them, and + - * / between them, with brackets.
-    private static bool IsArithmetic(string arg, Func<string, bool> numericColumn)
+    // them, the formula's own number variables, and + - * / between them, with brackets.
+    private static bool IsArithmetic(string arg, Func<string, bool> numericColumn, HashSet<string> numberVariables)
     {
         bool allNumeric = true;
         string bare = NumberReference.Replace(SummaryCall.Replace(arg, "$1"), m =>
@@ -571,6 +583,8 @@ public static class FormulaTranspiler
             allNumeric &= numericColumn(m.Groups[1].Value.Trim());
             return "0";
         });
+        if (numberVariables.Count > 0)
+            bare = Identifier.Replace(bare, m => numberVariables.Contains(m.Value) ? "0" : m.Value);
         return allNumeric && NumbersAndOperators.IsMatch(bare);
     }
 

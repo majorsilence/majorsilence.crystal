@@ -19,6 +19,10 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
   file stores the tables, so a report with several rows in more than one unlinked table printed
   them in another order.
 
+- **A variable declared as a number is turned into text as a number.** `ToText(owed)` prints
+  "2,294.00" where the formula says `NumberVar owed` or, in Basic syntax, `Dim owed As Number`. It
+  printed "2294".
+
 ## v0.9.0
 
 **Added**

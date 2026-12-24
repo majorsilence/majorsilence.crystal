@@ -82,6 +82,45 @@ public class NumberTextTests
         });
     }
 
+    // A variable the formula declares as a number is a number to ToText, in either syntax: two
+    // decimals and grouped thousands. A string variable's text is left alone.
+    [Test]
+    public async Task ANumberVariableTurnedIntoText_PrintsAsCrystalsToText()
+    {
+        FormulaField Formula(string name, string text, FormulaSyntax syntax) =>
+            new() { Name = name, ResultType = "String", FormulaText = text, Syntax = syntax };
+        FieldObject Shown(string name, int top) => new() { Name = name + "Field", FieldName = "@" + name, Bounds = new(0, top, 4320, 240) };
+        var report = new ReportDefinition
+        {
+            Fields = [
+                new DatabaseField { Name = "Rate", ColumnName = "Rate", TableName = "T", DataType = "Float64" },
+                Formula("InCrystal", "NumberVar owed := {T.Rate} * 2; 'Owed ' + ToText(owed)", FormulaSyntax.Crystal),
+                Formula("InBasic", "Dim owed As Number\r\nowed = {T.Rate} * 2\r\nformula = \"Due \" + ToText(owed + 1)", FormulaSyntax.Basic),
+                Formula("OfText", "StringVar note := 'as billed'; 'Paid ' + ToText(note)", FormulaSyntax.Crystal)],
+            Sections = [new Section { Type = SectionType.Details, HeightTwips = 720, Objects = [
+                Shown("InCrystal", 0), Shown("InBasic", 240), Shown("OfText", 480)] }]
+        };
+        var t = new DataTable();
+        t.Columns.Add("Rate", typeof(double));
+        t.Rows.Add(1147.0);
+
+        string dir = Path.Combine(Path.GetTempPath(), "numbervariable-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        List<string> printed;
+        try
+        {
+            using var loaded = await ReportEngine.LoadAsync(report, new RuntimeOverrides { Data = t }, dir, []);
+            using var pages = await loaded.BuildPages();
+            printed = pages.Cast<Page>().SelectMany(p => p.Cast<PageItem>()).OfType<PageText>().Select(x => x.Text).ToList();
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+
+        Assert.That(printed, Is.EqualTo(new[] { "Owed 2,294.00", "Due 2,295.00", "Paid as billed" }), string.Join(" | ", printed));
+    }
+
     // Crystal's ToText with a picture of '#' and '0' prints the whole part, cut toward zero,
     // against the right of the picture, spaces for '#' and zeros for '0' where the digits do
     // not reach, the units always a digit and a minus sign first, as the runtime prints them:
