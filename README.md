@@ -13,9 +13,8 @@ Reporting, and can render a report with data you push to PDF, CSV, Excel or RTF.
 
 ## Status
 
-The current release is **v0.8.0**, on Majorsilence.Reporting 27.0.0-alpha.21. `main` has
-moved on to 27.0.0-alpha.24; what has changed since the release is under Unreleased in
-[CHANGELOG.md](CHANGELOG.md), with every earlier release.
+The current release is **v0.9.0**, on Majorsilence.Reporting 27.0.0-alpha.24. Releases
+and what changed in each are in [CHANGELOG.md](CHANGELOG.md).
 
 Fidelity is measured, not judged by eye: a report is rendered by Crystal and by this
 library from the same data, and the score is the share of inked pixels on page 1 that line
@@ -24,12 +23,12 @@ up between the two ("ink agreement", 0 to 100).
 - **The public visual suite** (`tests/Majorsilence.Crystal.VisualRegression.Tests`) checks
   14 pages of public reports against real Crystal renders, and is run on every change. Ten
   score 96 or more (CustomerList and SalesByCustomer-Grouped 99.7, Country-Region-Sort 99.5,
-  SampleReport 99.4). The lowest are a pie chart (79.6), a cross-tab (65.3) and the first
+  SampleReport 99.5). The lowest are a pie chart (79.6), a cross-tab (65.3) and the first
   page of a top-5 report with a subreport (51.2); charts and cross-tabs are under Known
   Limitations.
 - **A private corpus of about 2,300 real-world reports**, each rendered by Crystal from
-  made-up rows: of 2,054 that both render, the mean is 97.5 and 1,841 score 95 or more;
-  none scores under 70. [BACKLOG.md](BACKLOG.md) records what each change measured.
+  made-up rows: of 2,054 that both render, the mean is 97.5 and 1,846 score 95 or more;
+  none scores under 75. [BACKLOG.md](BACKLOG.md) records what each change measured.
 
 [ROADMAP.md](ROADMAP.md) has what comes next; open work is in the
 [issue tracker](https://github.com/majorsilence/majorsilence.crystal/issues).
@@ -208,7 +207,7 @@ SAP Business One samples and
 [souvikduttachoudhury/Crystal-Reports](https://github.com/souvikduttachoudhury/Crystal-Reports).
 `--with-rpt-rs` also fetches 114 more into `tests/rpt-corpus-external/` (see
 [Other implementations](#other-implementations)). Without them the tests that need them are
-skipped and the rest run; with both, the three projects run about 2,500, 270 and 15 tests.
+skipped and the rest run; with both, the three projects run about 2,700, 290 and 15 tests.
 
 ## What is Converted
 

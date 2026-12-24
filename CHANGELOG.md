@@ -3,7 +3,7 @@
 Release notes, newest first. [BACKLOG.md](BACKLOG.md) has the measurements behind each
 line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
-## Unreleased
+## v0.9.0
 
 **Added**
 
@@ -15,6 +15,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
   the tables Crystal takes. `SubreportData` works as before.
 - `ReportEngine.Analyze` gives a subreport's placed object name beside its report's name
   (`SubreportAnalysis.ObjectName`); overrides accept either.
+
+**Changed**
+
+- **Majorsilence.Reporting 27.0.0-alpha.24**, which the fixes below that name an engine
+  release need.
 
 **Fixed**
 
