@@ -39,6 +39,12 @@ namespace Majorsilence.Crystal.Converter;
 /// A number nothing resets, shown in a group's footer, carries over from the groups before
 /// and is written as the running sum over the report, where the report runs once and
 /// nothing outside it writes the variable (see Aggregate).
+///
+/// A grand total adds up the groups' own: a formula in the group footer adds what the footer
+/// shows ("all := all + {@Total}"), and one in the report footer, or an outer group's, shows
+/// it. The groups' sums added up are the sum over the records, so that is what it is written
+/// as. In Basic syntax the last formula may clear the variable once it has read it ("formula =
+/// all", "all = 0"); in the report footer nothing prints after it.
 /// </summary>
 internal static class PrintTimeVariables
 {
@@ -58,16 +64,23 @@ internal static class PrintTimeVariables
 
     private sealed record Use(Kind Kind, string? Piece = null, string? Condition = null);
 
+    // Declared: variable -> declared numeric. Clears: the formula sets its variable to a constant
+    // once it has taken its value from it, which Statements then leaves out.
     private sealed record Formula(FormulaField Field, string Name, List<string> Statements,
-        Dictionary<string, bool> Declared);   // variable -> declared numeric
+        Dictionary<string, bool> Declared, bool Clears = false);
+
+    // A footer formula that prints a sum over its group's records: the group's level, and what
+    // each record adds, as RDL expressions to add up.
+    private sealed record GroupTotal(int Level, List<string> Pieces);
 
     /// <summary>
     /// The footer expression for each formula that fits, keyed by the formula's name as a
     /// placed field names it (no "@"). <paramref name="transpile"/> turns Crystal formula text
-    /// into an RDL expression with its leading "=", or null when it cannot be used.
+    /// into an RDL expression with its leading "=", or null when it cannot be used, and
+    /// <paramref name="valueOf"/> gives the calculated field a formula was written as.
     /// </summary>
     internal static Dictionary<string, string> FooterExpressions(ReportDefinition report,
-        Func<string, string?> transpile, ReportDefinition? root = null)
+        Func<string, string?> transpile, Func<string, string?> valueOf, ReportDefinition? root = null)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var formulas = new List<Formula>();
@@ -76,7 +89,7 @@ internal static class PrintTimeVariables
         var untracked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in report.Fields.OfType<FormulaField>())
         {
-            if (Parse(f, restateBasic: true) is Formula { Declared.Count: > 0 } parsed)
+            if ((Parse(f, restateBasic: true) ?? ParseShownThenCleared(f)) is Formula { Declared.Count: > 0 } parsed)
             {
                 formulas.Add(parsed);
                 continue;
@@ -102,75 +115,128 @@ internal static class PrintTimeVariables
         // starts at 0 and carries on through every group.
         bool FromZero(string v) => runsOnce && (!writers.TryGetValue(v, out var w) || w.All(ownFormulas.Contains));
 
-        foreach (var display in formulas)
+        // A grand total adds up what the footers inside it show, so it is found once they are.
+        var totals = new Dictionary<string, GroupTotal>(StringComparer.OrdinalIgnoreCase);
+        var displaysRead = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (bool more = true; more;)
         {
-            if (!placements.TryGetValue(display.Name, out var shownAt) || shownAt.Count == 0) continue;
-            if (shownAt.Any(p => p.Text)) continue;
-            // One footer: a group's, all at one level, or the report's.
-            var types = shownAt.Select(p => p.Type).Distinct().ToList();
-            if (types.Count != 1 || types[0] is not (SectionType.GroupFooter or SectionType.ReportFooter)) continue;
-            bool reportFooter = types[0] == SectionType.ReportFooter;
-            var levels = shownAt.Select(p => p.Level).Distinct().ToList();
-            if (!reportFooter && levels.Count != 1) continue;
-            int level = levels[0];
-
-            var vars = display.Declared.Keys.ToList();
-            if (vars.Any(v => UseOf(display, v).Kind != Kind.Read)) continue;
-            if (FinalExpression(display) is not string shown) continue;
-
-            if (vars.Any(untracked.Contains)) continue;
-            var aggregates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var v in vars)
+            more = false;
+            foreach (var display in formulas)
             {
-                // Shown alone, the list is printed and nothing more is made of it.
-                bool printedAlone = vars.Count == 1 && Regex.IsMatch(Unwrap(shown),
-                    $@"^(?:(?:L|R)?Trim\s*\(\s*{Regex.Escape(v)}\s*\)|{Regex.Escape(v)})$", Ci);
-                if (Aggregate(v, display.Declared[v], formulas, display, placements, referencedByFormula,
-                        reportFooter, level, transpile, printedAlone, FromZero(v)) is not string aggregate)
-                { aggregates.Clear(); break; }
-                aggregates[v] = aggregate;
+                if (result.ContainsKey(display.Name)) continue;
+                if (!placements.TryGetValue(display.Name, out var shownAt) || shownAt.Count == 0) continue;
+                if (shownAt.Any(p => p.Text)) continue;
+                // One footer: a group's, all at one level, or the report's.
+                var types = shownAt.Select(p => p.Type).Distinct().ToList();
+                if (types.Count != 1 || types[0] is not (SectionType.GroupFooter or SectionType.ReportFooter)) continue;
+                bool reportFooter = types[0] == SectionType.ReportFooter;
+                var levels = shownAt.Select(p => p.Level).Distinct().ToList();
+                if (!reportFooter && levels.Count != 1) continue;
+                int level = levels[0];
+                if (display.Clears && (!reportFooter || shownAt.Count > 1)) continue;
+
+                var vars = display.Declared.Keys.ToList();
+                if (vars.Any(v => UseOf(display, v).Kind != Kind.Read)) continue;
+                if (FinalExpression(display) is not string shown) continue;
+
+                if (vars.Any(untracked.Contains)) continue;
+                var aggregates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var v in vars)
+                {
+                    // Shown alone, the list is printed and nothing more is made of it.
+                    bool printedAlone = vars.Count == 1 && Regex.IsMatch(Unwrap(shown),
+                        $@"^(?:(?:L|R)?Trim\s*\(\s*{Regex.Escape(v)}\s*\)|{Regex.Escape(v)})$", Ci);
+                    if (Aggregate(v, display.Declared[v], formulas, display, placements, referencedByFormula,
+                            reportFooter, level, transpile, totals, out var perRecord, printedAlone, FromZero(v)) is not string aggregate)
+                    {
+                        aggregates.Clear();
+                        if (printedAlone && reportFooter && !display.Declared[v] && FromZero(v)
+                            && GroupLines(v, formulas, display, placements, referencedByFormula, valueOf, totals) is { } line)
+                            result[display.Name] = line;
+                        break;
+                    }
+                    aggregates[v] = aggregate;
+                    if (perRecord is not null && !reportFooter && vars.Count == 1
+                        && Unwrap(shown).Equals(v, StringComparison.OrdinalIgnoreCase))
+                        totals[display.Name] = new GroupTotal(level, perRecord);
+                }
+                if (aggregates.Count != vars.Count) continue;
+
+                // The footer formula's own expression, with each variable standing in as a
+                // placeholder formula reference the transpiler leaves as a field.
+                string text = shown;
+                foreach (var v in vars)
+                    text = ReplaceVariable(text, v, "{@" + Placeholder(v) + "}");
+                if (transpile(text) is not string expr) continue;
+                foreach (var v in vars)
+                    expr = expr.Replace($"Fields!{Placeholder(v)}.Value", "(" + aggregates[v] + ")", StringComparison.OrdinalIgnoreCase);
+                if (expr.Contains("Fields!" + PlaceholderPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+                result[display.Name] = expr;
+                more = true;
             }
-            if (aggregates.Count != vars.Count) continue;
 
-            // The footer formula's own expression, with each variable standing in as a
-            // placeholder formula reference the transpiler leaves as a field.
-            string text = shown;
-            foreach (var v in vars)
-                text = ReplaceVariable(text, v, "{@" + Placeholder(v) + "}");
-            if (transpile(text) is not string expr) continue;
-            foreach (var v in vars)
-                expr = expr.Replace($"Fields!{Placeholder(v)}.Value", "(" + aggregates[v] + ")", StringComparison.OrdinalIgnoreCase);
-            if (expr.Contains("Fields!" + PlaceholderPrefix, StringComparison.OrdinalIgnoreCase)) continue;
-            result[display.Name] = expr;
-        }
-
-        // A formula that adds up the footer's displays ("{@Total A} + {@Total B}"), placed in the
-        // same footer, reads what they print there. It declares no variable and only reads them,
-        // so it is written with each display's footer expression in place of its field.
-        if (result.Count == 0) return result;
-        foreach (var reader in report.Fields.OfType<FormulaField>())
-        {
-            string name = Name(reader);
-            if (result.ContainsKey(name) || !placements.TryGetValue(name, out var readAt) || readAt.Count == 0
-                || readAt.Any(p => p.Text) || DeclaredInCrystal(reader.FormulaText, false).Any()
-                || DeclaredInBasic(reader.FormulaText, false).Any())
-                continue;
-            var read = Regex.Matches(Regex.Replace(reader.FormulaText, @"//[^\r\n]*", ""), @"\{@([^{}]+)\}").Select(m => m.Groups[1].Value)
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            var shownRead = read.Where(result.ContainsKey).ToList();
-            if (shownRead.Count == 0) continue;
-            var sites = readAt.Select(p => (p.Type, p.Level)).ToHashSet();
-            if (sites.Count != 1 || shownRead.Any(d => placements[d].Select(p => (p.Type, p.Level)).Any(x => !sites.Contains(x)))) continue;
-            string text = reader.FormulaText;
-            for (int i = 0; i < shownRead.Count; i++)
-                text = Regex.Replace(text, @"\{@" + Regex.Escape(shownRead[i]) + @"\}", "{@" + Placeholder("Read" + i) + "}", Ci);
-            if (transpile(text) is not string expr) continue;
-            for (int i = 0; i < shownRead.Count; i++)
-                expr = expr.Replace($"Fields!{Placeholder("Read" + i)}.Value", "(" + result[shownRead[i]][1..] + ")", StringComparison.OrdinalIgnoreCase);
-            if (expr.Contains("Fields!" + PlaceholderPrefix, StringComparison.OrdinalIgnoreCase)) continue;
-            result[name] = expr;
+            // A formula that adds up the footer's displays ("{@Total A} + {@Total B}"), placed in the
+            // same footer, reads what they print there. It only reads them, so it is written with
+            // each display's footer expression in place of its field. One that keeps its answer in a
+            // variable of its own ("Shared Due As Number", "Due = {@Total A} + {@Total B}", "formula =
+            // Due") prints the same.
+            if (result.Count == 0) return result;
+            foreach (var reader in report.Fields.OfType<FormulaField>())
+            {
+                string name = Name(reader);
+                if (result.ContainsKey(name) && !displaysRead.ContainsKey(name) || !placements.TryGetValue(name, out var readAt)
+                    || readAt.Count == 0 || readAt.Any(p => p.Text))
+                    continue;
+                // Read again when a display it reads has been found since.
+                var read = FormulasRead(reader.FormulaText).Where(result.ContainsKey).ToList();
+                if (read.Count <= displaysRead.GetValueOrDefault(name)) continue;
+                var sites = readAt.Select(p => (p.Type, p.Level)).ToHashSet();
+                if (sites.Count != 1 || read.Any(d => placements[d].Select(p => (p.Type, p.Level)).Any(x => !sites.Contains(x)))) continue;
+                if (WithPlaceholders(reader.FormulaText, read, transpile) is not string expr) continue;
+                if ((DeclaredInCrystal(reader.FormulaText, false).Any() || DeclaredInBasic(reader.FormulaText, false).Any())
+                    && !Enumerable.Range(0, read.Count).All(i => expr.Contains(ReadPlaceholder(i), StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                if (sites.Single() is (SectionType.GroupFooter, var level) && AddedUp(expr, read, level, totals) is { } pieces)
+                    totals[name] = new GroupTotal(level, pieces);
+                for (int i = 0; i < read.Count; i++)
+                    expr = expr.Replace(ReadPlaceholder(i), "(" + result[read[i]][1..] + ")", StringComparison.OrdinalIgnoreCase);
+                if (expr.Contains("Fields!" + PlaceholderPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+                result[name] = expr;
+                displaysRead[name] = read.Count;
+                more = true;
+            }
         }
         return result;
+    }
+
+    // The formulas a formula refers to, outside its comments.
+    private static List<string> FormulasRead(string text) =>
+        Regex.Matches(Regex.Replace(text, @"//[^\r\n]*", ""), @"\{@([^{}]+)\}").Select(m => m.Groups[1].Value)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    private static string ReadPlaceholder(int i) => $"Fields!{Placeholder("Read" + i)}.Value";
+
+    // Crystal formula text as RDL, with each formula of <paramref name="read"/> it refers to
+    // left as ReadPlaceholder of its place in that list.
+    private static string? WithPlaceholders(string text, List<string> read, Func<string, string?> transpile)
+    {
+        for (int i = 0; i < read.Count; i++)
+            text = Regex.Replace(text, @"\{@" + Regex.Escape(read[i]) + @"\}", "{@" + Placeholder("Read" + i) + "}", Ci);
+        return transpile(text);
+    }
+
+    // What each record adds to an expression WithPlaceholders gave, where it is nothing but group
+    // totals of one level added up; null otherwise.
+    private static List<string>? AddedUp(string expr, List<string> read, int level, Dictionary<string, GroupTotal> totals)
+    {
+        var pieces = new List<string>();
+        foreach (var term in Regex.Replace(expr, @"^=|[()\s]", "").Split('+'))
+        {
+            int i = Enumerable.Range(0, read.Count).FirstOrDefault(n => term.Equals(ReadPlaceholder(n), StringComparison.OrdinalIgnoreCase), -1);
+            if (i < 0 || !totals.TryGetValue(read[i], out var total) || total.Level != level) return null;
+            pieces.AddRange(total.Pieces);
+        }
+        return pieces;
     }
 
     /// <summary>
@@ -789,16 +855,21 @@ internal static class PrintTimeVariables
         Regex.Replace(expr, @"Fields!" + PlaceholderPrefix + @"\w+\.Value", "\"\"", Ci);
 
     // The aggregate a footer at this place sees for variable v, or null when its writers do
-    // not have the shape this handles.
+    // not have the shape this handles. perRecord is what each record of the footer's group adds
+    // to it, where it is a number that starts from the group's reset.
     private static string? Aggregate(string v, bool numeric, List<Formula> formulas, Formula display,
         Dictionary<string, List<Placement>> placements, HashSet<string> referencedByFormula,
-        bool reportFooter, int level, Func<string, string?> transpile, bool printedAlone = false, bool fromZero = false)
+        bool reportFooter, int level, Func<string, string?> transpile, Dictionary<string, GroupTotal> totals,
+        out List<string>? perRecord, bool printedAlone = false, bool fromZero = false)
     {
+        perRecord = null;
         var pieces = new List<string>();
+        bool addsGroups = false, reset = false;
         string? lineList = null;
         foreach (var f in formulas)
         {
             if (f == display || !f.Declared.ContainsKey(v)) continue;
+            if (f.Clears) return null;
             var use = UseOf(f, v);
             if (use.Kind == Kind.Read) continue;
             if (use.Kind == Kind.Unsupported) return null;
@@ -812,6 +883,20 @@ internal static class PrintTimeVariables
                     ? at.All(x => x.Type == SectionType.ReportHeader)
                     : at.All(x => x.Type == SectionType.GroupHeader && x.Level == level);
                 if (!inItsHeader) return null;
+                reset = true;
+                continue;
+            }
+            // A formula in the footer of a group inside this one runs once for each of those
+            // groups. Adding the totals that footer shows, it adds what each of their records does.
+            if (numeric && use.Condition is null && at.Count == 1 && at[0].Type == SectionType.GroupFooter
+                && (reportFooter || at[0].Level > level))
+            {
+                var read = FormulasRead(use.Piece!);
+                if (WithPlaceholders(use.Piece!, read, transpile) is not string sum
+                    || AddedUp(sum, read, at[0].Level, totals) is not { } of)
+                    return null;
+                pieces.AddRange(of);
+                addsGroups = true;
                 continue;
             }
             // An accumulation runs once per record only where it is placed once, in details.
@@ -835,15 +920,50 @@ internal static class PrintTimeVariables
         // over from the groups before: a number that starts at 0 is then the running sum of
         // what the records so far added, which RunningValue over the whole report gives where
         // the footer reads its group's last record.
-        if (pieces.Count == 0) return null;
-        if (!reportFooter && !formulas.Any(f => f != display && f.Declared.ContainsKey(v)
-                && UseOf(f, v).Kind == Kind.Reset && placements.TryGetValue(f.Name, out var at) && at.Count > 0))
+        if (pieces.Count == 0 || addsGroups && !reset && !fromZero) return null;
+        if (!reportFooter && !reset)
             return numeric && fromZero ? string.Join(" + ", pieces.Select(p => $"RunningValue({p}, Sum, Nothing)")) : null;
         if (numeric)
+        {
+            perRecord = pieces;
             return string.Join(" + ", pieces.Select(p => $"Sum({p})"));
+        }
         // Several string accumulations interleave record by record in an order that depends
         // on where each sits; only a single one is certain.
         return pieces.Count == 1 ? lineList ?? $"Join(Aggregate({pieces[0]}), \"\")" : null;
+    }
+
+    /// <summary>
+    /// Stands around the line of a list with a line for each group, shown in the report footer:
+    /// what a table row for each of the groups prints (RdlConverter.WriteGroupLines).
+    /// </summary>
+    public const string GroupLinesMarker = "CrystalGroupLines";
+
+    // Such a list: a formula in the outermost group's footer adds the group's total and a line
+    // feed to a string ("all = all + ToText({@Total}) + Chr(10)"). Its line, in the group's scope.
+    // Null for a formula that writes the string in any other way, or whose line holds anything
+    // but the footer's totals.
+    private static string? GroupLines(string v, List<Formula> formulas, Formula display,
+        Dictionary<string, List<Placement>> placements, HashSet<string> referencedByFormula,
+        Func<string, string?> valueOf, Dictionary<string, GroupTotal> totals)
+    {
+        string V = Regex.Escape(v);
+        var writers = formulas.Where(f => f != display && f.Declared.ContainsKey(v) && placements.ContainsKey(f.Name)
+            && (f.Clears || UseOf(f, v).Kind != Kind.Read)).ToList();
+        if (writers is not [{ Clears: false } add] || referencedByFormula.Contains(add.Name)
+            || placements[add.Name] is not [{ Type: SectionType.GroupFooter, Text: false, Level: 0 }]
+            || add.Statements.Where(s => Regex.IsMatch(s, $@"(?<![\w.{{@]){V}\s*:=", Ci)).ToList() is not [var adds]
+            || !Regex.IsMatch(Regex.Replace(adds, @"[()\s]", ""), $@"^{V}:={V}\+", Ci)
+            || !Unwrap(add.Statements[^1]).Equals(v, StringComparison.OrdinalIgnoreCase)
+            || valueOf(add.Name) is not string value || !Regex.IsMatch(value, @"\+ Chr\(10\)\)*$"))
+            return null;
+        var read = FormulasRead(add.Field.FormulaText).Where(n => totals.TryGetValue(n, out var t) && t.Level == 0).ToList();
+        for (int i = 0; i < read.Count; i++)
+            value = value.Replace($"Fields!{FormulaTranspiler.MarkedFieldName('@', read[i])}.Value", $"{{{i}}}", StringComparison.OrdinalIgnoreCase);
+        if (read.Count == 0 || value.Contains("Fields!", StringComparison.OrdinalIgnoreCase)) return null;
+        for (int i = 0; i < read.Count; i++)
+            value = value.Replace($"{{{i}}}", "(" + string.Join(" + ", totals[read[i]].Pieces.Select(p => $"Sum({p})")) + ")");
+        return $"={GroupLinesMarker}({value[1..]})";
     }
 
     private static Formula? Parse(FormulaField f, bool restateBasic = false)
@@ -901,6 +1021,22 @@ internal static class PrintTimeVariables
         if (!last.Success || !Balanced(last.Groups[2].Value)) return null;
         if (!whilePrinting && Regex.IsMatch(text, @"^Global\s", RegexOptions.Multiline)) return null;
         return last.Groups[1].Value + last.Groups[2].Value;
+    }
+
+    // A Basic-syntax formula that shows a Shared variable and then sets it back to a constant
+    // ("formula = Total", "Total = 0"), as the formula that shows it; null when it is not that.
+    private static Formula? ParseShownThenCleared(FormulaField f)
+    {
+        if (f.Syntax != FormulaSyntax.Basic && !FormulaTranspiler.LooksLikeBasicSyntax(f.FormulaText)
+            || BasicStatements.ToCrystal(f.FormulaText, f.ResultType) is not string text)
+            return null;
+        string r = Regex.Escape(BasicStatements.Result);
+        var m = Regex.Match(text, $@"^Local \w+Var {r};\n(Shared \w+Var (\w+);\n){r} := \((\w+)\);\n(\w+) := \((.*)\);\n{r}$", Ci);
+        if (!m.Success || !Constant.IsMatch(m.Groups[5].Value)
+            || !new[] { 3, 4 }.All(g => m.Groups[g].Value.Equals(m.Groups[2].Value, StringComparison.OrdinalIgnoreCase)))
+            return null;
+        return Parse(new FormulaField { Name = f.Name, FormulaText = m.Groups[1].Value + m.Groups[2].Value }) is { } shows
+            ? shows with { Field = f, Clears = true } : null;
     }
 
     // A variable may be declared where it is assigned, inside a branch: "if {T.Kind} <> 'X' then

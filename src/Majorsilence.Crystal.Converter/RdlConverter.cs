@@ -302,7 +302,7 @@ public sealed class RdlConverter
             ? sb.ToString() : AddNoRowsPass(sb.ToString(), report, subreport);
         if (!subreport && report.SuppressIfNoRecords && report.Fields.OfType<DatabaseField>().Any())
             body = HiddenWithoutRecords(body);
-        string rdl = ScopeRecordFunctionsInTables(AddTrailingRoom(body, report));
+        string rdl = ScopeRecordFunctionsInTables(AddTrailingRoom(WriteGroupLines(body), report));
         rdl = report.Fields.OfType<DatabaseField>().Any() ? InlineFormulasInPageBands(rdl) : InlineFormulasOutsideDataRegions(rdl);
         return PrintsInAPageFooter(report) ? OwnPageNumbers(rdl) : rdl;
     }
@@ -1348,7 +1348,8 @@ public sealed class RdlConverter
                          // The variables stand in as placeholder fields until they are replaced.
                          if (ReferencesUnknownField(PrintTimeVariables.WithoutPlaceholders(e), dataSetFieldNames)) return null;
                          return CoerceStringFieldsForBoolean(CoerceStringFieldsForArithmetic(e, stringFieldNames), stringFieldNames);
-                     }, Root))
+                     },
+                     name => _formulaExpressions.GetValueOrDefault(FormulaTranspiler.MarkedFieldName('@', name)), Root))
                 _footerFormulaExpressions[FormulaTranspiler.MarkedFieldName('@', name)] = footerExpr;
             foreach (var f in runningTotals)
             {
@@ -3371,6 +3372,59 @@ public sealed class RdlConverter
         return changed
             ? doc.Declaration + doc.ToString(System.Xml.Linq.SaveOptions.DisableFormatting)
             : rdl;
+    }
+
+    /// <summary>
+    /// Writes each list with a line for each group (<see cref="PrintTimeVariables.GroupLinesMarker"/>)
+    /// as a table in the report footer, over the footer's records, with a row for each of the
+    /// report's outermost groups: a register's footer lists every business with its total. In a
+    /// text box the report footer has no group to read, and an aggregate over one there is the
+    /// last group's. The rows are the box's lines, a line high each, in the groups' order, and
+    /// one that may not grow prints only those it has room for: often the first group's alone.
+    /// </summary>
+    private static string WriteGroupLines(string rdl)
+    {
+        if (!rdl.Contains(PrintTimeVariables.GroupLinesMarker, StringComparison.Ordinal)) return rdl;
+        System.Xml.Linq.XNamespace ns = RdlNs;
+        var doc = System.Xml.Linq.XDocument.Parse(rdl, System.Xml.Linq.LoadOptions.PreserveWhitespace);
+        static System.Xml.Linq.XElement Element(System.Xml.Linq.XName name, params object?[] content) => new(name, content);
+        string start = $"={PrintTimeVariables.GroupLinesMarker}(";
+        foreach (var value in doc.Descendants().Where(e => !e.HasElements
+                     && e.Value.Contains(PrintTimeVariables.GroupLinesMarker, StringComparison.Ordinal)).ToList())
+        {
+            string line = value.Value;
+            value.Value = "";
+            if (value.Parent is not { } box || box.Name != ns + "Textbox" || value.Name != ns + "Value" || !line.StartsWith(start, StringComparison.Ordinal)
+                || box.Ancestors(ns + "Table").FirstOrDefault()?.Element(ns + "TableGroups")?.Element(ns + "TableGroup") is not { } group)
+                continue;
+            value.Value = "=" + line[start.Length..^1];
+            string name = box.Attribute("Name")!.Value;
+            string height = box.Element(ns + "Style")?.Element(ns + "LineHeight")?.Value ?? "12pt";
+            var grouping = group.Element(ns + "Grouping")!;
+            System.Xml.Linq.XElement? visibility = null;
+            if (box.Element(ns + "CanGrow")?.Value != "true")
+            {
+                static double Twips(string size) => 20 * double.Parse(size.Replace("pt", ""), System.Globalization.CultureInfo.InvariantCulture);
+                int lines = CrystalLinesIn((int)Math.Round(Twips(box.Element(ns + "Height")!.Value)), Twips(height));
+                string groupedBy = grouping.Descendants(ns + "GroupExpression").First().Value[1..];
+                visibility = Element(ns + "Visibility", Element(ns + "Hidden",
+                    $"=RunningValue({groupedBy}, CountDistinct, Nothing) > {lines}"));
+            }
+            var table = Element(ns + "Table", new System.Xml.Linq.XAttribute("Name", name + "_Lines"),
+                box.Element(ns + "Top"), box.Element(ns + "Left"), box.Element(ns + "Width"), box.Element(ns + "ZIndex"), box.Element(ns + "Visibility"),
+                Element(ns + "TableColumns", Element(ns + "TableColumn", Element(ns + "Width", box.Element(ns + "Width")!.Value))));
+            foreach (string placed in new[] { "Top", "Left", "Width", "Height", "ZIndex", "Visibility", "CanGrow" })
+                box.Element(ns + placed)?.Remove();
+            box.ReplaceWith(table);
+            table.Add(Element(ns + "TableGroups", Element(ns + "TableGroup",
+                Element(ns + "Grouping", new System.Xml.Linq.XAttribute("Name", name + "_Group"),
+                    grouping.Element(ns + "GroupExpressions"), grouping.Element(ns + "Filters")),
+                group.Element(ns + "Sorting"),
+                Element(ns + "Footer", Element(ns + "TableRows", Element(ns + "TableRow", Element(ns + "Height", height), visibility,
+                    Element(ns + "TableCells", Element(ns + "TableCell", Element(ns + "ReportItems", box)))))))));
+        }
+        return doc.Declaration is { } declaration ? declaration + doc.ToString(System.Xml.Linq.SaveOptions.DisableFormatting)
+            : doc.ToString(System.Xml.Linq.SaveOptions.DisableFormatting);
     }
 
     // TrailingRoomTwips as a last, empty row of the last table's footer: a subreport ends
