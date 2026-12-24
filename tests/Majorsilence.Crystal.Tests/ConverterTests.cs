@@ -6630,7 +6630,7 @@ public class ConverterTests
     }
 
     [Test]
-    public void RdlConverter_FooterBandWithoutAPageFooter_AsksOnlyForFooterRowsApart()
+    public void RdlConverter_FooterBandWithoutAPageFooter_AsksOnlyForSectionsApart()
     {
         var report = new ReportDefinition
         {
@@ -6649,11 +6649,11 @@ public class ConverterTests
         var ns = doc.Root!.Name.Namespace;
 
         // Crystal places a footer's sections one by one, so every table asks the engine not to
-        // keep a footer's rows on a page together. With no page footer and no groups it asks
-        // for nothing else.
+        // keep a footer's rows on a page together, nor the last record with the footer. With no
+        // page footer and no groups it asks for nothing else.
         var custom = doc.Descendants(ns + "Table").First().Element(ns + "Custom");
         Assert.That(custom?.Elements().Select(e => e.Name.LocalName + "=" + e.Value),
-            Is.EqualTo(new[] { "KeepFooterRowsTogether=false" }));
+            Is.EqualTo(new[] { "KeepFooterRowsTogether=false", "KeepGroupFootersWithLastRow=false" }));
     }
 
     // A band the report never put anything in is common. Routing one would wrap an empty

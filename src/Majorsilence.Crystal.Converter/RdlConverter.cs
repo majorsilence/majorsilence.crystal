@@ -1916,6 +1916,18 @@ public sealed class RdlConverter
             fieldBoundPageFooters = report.Sections.Where(s => fieldBoundPageFooters.Contains(s)
                 || s.Type == SectionType.ReportFooter && s.Objects.Count == 0 && s.HeightTwips > 0 && !AlwaysSuppressed(s)
                     && report.Sections.IndexOf(s) < report.Sections.IndexOf(lastFooter)).ToList();
+        // So do a report's footers with nothing in any of them: where they do not fit under the last
+        // record, Crystal prints them on a page of their own, under its page header. Below one that
+        // prints they are left out still: the engine moves the table's footer to the next page
+        // whole, and Crystal leaves what prints where it fits. (A subreport's are the room it ends
+        // with, see AddTrailingRoom.)
+        else if (hasTable && (Root is null || ReferenceEquals(Root, report)))
+        {
+            var footers = report.Sections.Where(s => s.Type == SectionType.ReportFooter && !AlwaysSuppressed(s)).ToList();
+            if (footers.All(s => s.Objects.Count == 0 && s.SuppressFormula is null && !DrawsShape(s)))
+                fieldBoundPageFooters.InsertRange(fieldBoundPageFooters.FindLastIndex(s => s.Type != SectionType.PageFooter) + 1,
+                    footers.Where(s => s.HeightTwips > 0));
+        }
 
         // Free-form text/field objects from non-detail body sections. When a Table was
         // emitted, GroupHeader/GroupFooter content is already inside the TableGroup
@@ -2884,7 +2896,8 @@ public sealed class RdlConverter
         var details = report.Sections.Where(s => s.Type == SectionType.Details).ToList();
         bool? detailRowsTogether = details.Count > 1 ? details.Any(s => s.AreaKeepTogether)
             : bandGrid is not null && details.Any(s => SectionPieces(s, report).Count > 1) ? false : null;
-        WriteTableCustom(w, pageFooterRows, footersOnTheirOwn: report.Groups.Count > 0,
+        WriteTableCustom(w, pageFooterRows, hasGroups: report.Groups.Count > 0,
+            hasReportFooter: report.Sections.Any(s => s.Type == SectionType.ReportFooter && s.HeightTwips > 0 && !AlwaysSuppressed(s)),
             lastGroupWithFooter: report.Groups.Any(g => g.KeepTogether), detailRowsTogether: detailRowsTogether,
             headersRepeat: HasRepeatedGroupHeader(report));
 
@@ -3203,7 +3216,7 @@ public sealed class RdlConverter
         int pageFooterRows = includeReportFooter
             ? WriteTableReportFooter(w, report, tableCols: 1, fieldBoundPageFooters, reportFooterText: reportFooterText)
             : 0;
-        WriteTableCustom(w, pageFooterRows, footersOnTheirOwn: groupBands.Count > 0,
+        WriteTableCustom(w, pageFooterRows, hasGroups: groupBands.Count > 0, hasReportFooter: false,
             lastGroupWithFooter: report.Groups.Any(g => g.KeepTogether), detailRowsTogether: null,
             headersRepeat: HasRepeatedGroupHeader(report));
 
@@ -3673,12 +3686,20 @@ public sealed class RdlConverter
         // the footer ends on also ends the numbering (WriteResetPageNumberAfterRow); the break
         // is kept for an engine that does not know that. A header's reset is not the group's
         // break: Crystal starts the count again after the page the header prints on.
-        if ((breakBefore || breakAfter) && report.Sections.Any(s =>
-                s.Type == SectionType.GroupFooter && s.GroupLevel == gi
-                && s.ResetPageNumber && !s.Suppress))
+        bool resets = (breakBefore || breakAfter) && report.Sections.Any(s =>
+            s.Type == SectionType.GroupFooter && s.GroupLevel == gi && s.ResetPageNumber && !s.Suppress);
+        // A header's new page written as a break after comes between groups, not after the last:
+        // what the report ends with prints under that one. Only for the outermost group: an
+        // inner group's last instance has the next outer group's first after it, on a new page.
+        bool between = gi == 0 && breakAfter && !report.Sections.Any(s =>
+            s.Type == SectionType.GroupFooter && s.GroupLevel == gi && (s.NewPageAfter || !string.IsNullOrWhiteSpace(s.NewPageAfterFormula)));
+        if (resets || between)
         {
             w.WriteStartElement("PageBreak", RdlNs);
-            w.WriteElementString("ResetPageNumber", RdlNs, "true");
+            if (between)
+                w.WriteElementString("BreakLocation", RdlNs, "Between");
+            if (resets)
+                w.WriteElementString("ResetPageNumber", RdlNs, "true");
             w.WriteEndElement(); // PageBreak
         }
     }
@@ -4178,12 +4199,13 @@ public sealed class RdlConverter
     // FooterRowsAtBottomOfPage is the page footer rows at the end of the Footer
     // (WriteTableReportFooter).
     //
-    // KeepGroupFootersWithLastRow is false on a table with groups. Crystal prints a section
-    // where it fits and moves the next one to a new page when it does not: a group's last
-    // record stays on the page whether or not the group's footers fit under it. The engine
-    // keeps the last detail row with the footers that follow, and moves the row with them;
-    // under six nested groups that close together, a record and a page of footers left the
-    // page the group's headers were on.
+    // KeepGroupFootersWithLastRow is false on a table with groups or a report footer. Crystal
+    // prints a section where it fits and moves the next one to a new page when it does not: a
+    // group's last record stays on the page whether or not the group's footers fit under it,
+    // and a listing's last whether or not its report footer does. The engine keeps the last
+    // detail row with the footers that follow, and moves the row with them; under six nested
+    // groups that close together, a record and a page of footers left the page the group's
+    // headers were on.
     //
     // KeepDetailRowsTogether is false where the details are more than one section, each a row
     // of the record. Crystal places them one by one as well: a record's first section prints
@@ -4220,18 +4242,17 @@ public sealed class RdlConverter
     // heading again above it.
     //
     // An engine that does not know an element ignores it.
-    private static void WriteTableCustom(XmlWriter w, int pageFooterRows, bool footersOnTheirOwn,
+    private static void WriteTableCustom(XmlWriter w, int pageFooterRows, bool hasGroups, bool hasReportFooter,
         bool lastGroupWithFooter, bool? detailRowsTogether, bool headersRepeat)
     {
         w.WriteStartElement("Custom", RdlNs);
         w.WriteElementString("KeepFooterRowsTogether", RdlNs, "false");
         if (pageFooterRows > 0)
             w.WriteElementString("FooterRowsAtBottomOfPage", RdlNs, pageFooterRows.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        if (footersOnTheirOwn)
-        {
+        if (hasGroups || hasReportFooter)
             w.WriteElementString("KeepGroupFootersWithLastRow", RdlNs, "false");
+        if (hasGroups)
             w.WriteElementString("KeepGroupHeaderRowsTogether", RdlNs, "false");
-        }
         if (lastGroupWithFooter)
             w.WriteElementString("KeepLastGroupWithFooter", RdlNs, "true");
         if (detailRowsTogether is { } together)

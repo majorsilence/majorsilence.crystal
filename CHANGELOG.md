@@ -45,6 +45,12 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 - **A blank subreport prints no report header or footer.** With Suppress Blank Subreport its
   headings printed over an empty frame.
 
+- **A report footer that does not fit goes to the next page by itself.** An empty one too: Crystal
+  prints a last page with nothing but the page header, and ours was a page short. In a report
+  without groups the last record went along to the next page; it stays where it fits.
+- **New Page Before on a group starts no page after the last group.** The report footer printed on a
+  page of its own instead of under that group.
+
 ## v0.9.0
 
 **Added**
