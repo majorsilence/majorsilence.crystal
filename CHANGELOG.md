@@ -23,7 +23,6 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
   "2,294.00" where the formula says `NumberVar owed` or, in Basic syntax, `Dim owed As Number`. It
   printed "2294".
 
-<<<<<<< HEAD
 - **Totals of totals kept in shared variables print in the report footer.** A formula in the group
   footer adds the group's total to a variable ("all = all + {@Total}") and one in the report footer
   shows it, and in Basic syntax may set it back to 0 after. A register's row of totals printed
@@ -52,8 +51,6 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 - **New Page Before on a group starts no page after the last group.** The report footer printed on a
   page of its own instead of under that group.
 
-=======
->>>>>>> A variable declared as a number is turned into text as a number
 ## v0.9.0
 
 **Added**
