@@ -183,6 +183,21 @@ The `Majorsilence.Crystal.Cli` package installs `crystalcli`
   Majorsilence.Reporting engine and reports its parse and expression errors;
 - `crystalcli ole <file.rpt>` dumps a file's OLE compound-document tree.
 
+### Native AOT
+
+The packages work in an application published with Native AOT, except the viewer,
+`Majorsilence.Crystal.UI`. To build `crystalcli` as a native program, which needs no .NET
+installed where it runs:
+
+```bash
+dotnet publish src/Majorsilence.Crystal.Cli -c Release -f net11.0 --use-current-runtime -p:PublishAot=true
+```
+
+The publish needs the platform's C++ linker, and prints trim and AOT warnings (IL2104, IL3053)
+for the render engine, Irony and `System.Data`, which use reflection. `scripts/compare-aot.sh`
+checks that they do no harm: it converts and renders the public corpus on a native build and on
+the normal runtime, and fails on any difference.
+
 ## Running the Tests
 
 Run the three test projects one at a time (a bare `dotnet test` at the root fails, because
@@ -257,7 +272,8 @@ skipped and the rest run; with both, the three projects run about 2,700, 310 and
   subreport in a repeated section copies its whole table for each instance;
   BACKLOG.md has the measurements (#43), and #44-#46 the plan to remove the
   copies.
-- **Native AOT and trimming**: not supported yet (#39).
+- **Native AOT and trimming**: supported by every package but the viewer,
+  `Majorsilence.Crystal.UI` (#39). See [Native AOT](#native-aot).
 
 ## Other implementations
 

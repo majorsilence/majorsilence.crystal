@@ -111,8 +111,7 @@ public static class ScanCommand
 
         if (jsonOut is not null)
         {
-            File.WriteAllText(jsonOut, JsonSerializer.Serialize(report,
-                new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(jsonOut, JsonSerializer.Serialize(report, CliJsonContext.Default.ScanReport));
             Console.WriteLine($"json report written to {jsonOut}");
         }
 

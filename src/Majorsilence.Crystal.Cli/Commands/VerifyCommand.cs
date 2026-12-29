@@ -113,8 +113,7 @@ public static class VerifyCommand
             var dto = buckets.ToDictionary(kv => kv.Key,
                 kv => kv.Value.Distinct().OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList());
             File.WriteAllText(jsonOut, JsonSerializer.Serialize(
-                new { Total = files.Count, Clean = clean, WithErrors = withErrors, Crashed = crashed, Buckets = dto },
-                new JsonSerializerOptions { WriteIndented = true }));
+                new VerifyReport(files.Count, clean, withErrors, crashed, dto), CliJsonContext.Default.VerifyReport));
             Console.WriteLine($"json report written to {jsonOut}");
         }
 

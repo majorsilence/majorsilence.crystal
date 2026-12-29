@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Renders a folder of .rpt files through Majorsilence.Crystal.RptEngine, to check a Native
+    AOT build of it against one on the normal runtime. See Program.cs.
+  -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Majorsilence.Crystal.RptEngine\Majorsilence.Crystal.RptEngine.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <AssemblyName>aotsmoke</AssemblyName>
+  </PropertyGroup>
+
+</Project>
