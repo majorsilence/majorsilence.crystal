@@ -3,6 +3,16 @@
 Release notes, newest first. [BACKLOG.md](BACKLOG.md) has the measurements behind each
 line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
+## Unreleased
+
+**Added**
+
+- **Native AOT and trimming.** Everything but the viewer (`Majorsilence.Crystal.UI`) is marked
+  AOT-compatible, and `crystalcli` publishes as one native program with
+  `dotnet publish -p:PublishAot=true` (#39). Over the public corpus the native build writes the
+  same RDL, PDF, CSV, Excel and RTF as the normal runtime. The compiler still warns about
+  reflection in packages this one uses. `crystalcli` from NuGet is the same `dotnet tool` as before.
+
 ## v0.9.1
 
 **Fixed**
