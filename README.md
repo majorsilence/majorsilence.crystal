@@ -13,7 +13,7 @@ Reporting, and can render a report with data you push to PDF, CSV, Excel or RTF.
 
 ## Status
 
-The current release is **v0.9.0**, on Majorsilence.Reporting 27.0.0-alpha.24. Releases
+The current release is **v0.9.1**, on Majorsilence.Reporting 27.0.0-alpha.24. Releases
 and what changed in each are in [CHANGELOG.md](CHANGELOG.md).
 
 Fidelity is measured, not judged by eye: a report is rendered by Crystal and by this
@@ -27,7 +27,7 @@ up between the two ("ink agreement", 0 to 100).
   page of a top-5 report with a subreport (51.2); charts and cross-tabs are under Known
   Limitations.
 - **A private corpus of about 2,300 real-world reports**, each rendered by Crystal from
-  made-up rows: of 2,054 that both render, the mean is 97.5 and 1,846 score 95 or more;
+  made-up rows: of 2,054 that both render, the mean is 97.5 and 1,848 score 95 or more;
   none scores under 75. [BACKLOG.md](BACKLOG.md) records what each change measured.
 
 [ROADMAP.md](ROADMAP.md) has what comes next; open work is in the
@@ -207,7 +207,7 @@ SAP Business One samples and
 [souvikduttachoudhury/Crystal-Reports](https://github.com/souvikduttachoudhury/Crystal-Reports).
 `--with-rpt-rs` also fetches 114 more into `tests/rpt-corpus-external/` (see
 [Other implementations](#other-implementations)). Without them the tests that need them are
-skipped and the rest run; with both, the three projects run about 2,700, 290 and 15 tests.
+skipped and the rest run; with both, the three projects run about 2,700, 310 and 15 tests.
 
 ## What is Converted
 
