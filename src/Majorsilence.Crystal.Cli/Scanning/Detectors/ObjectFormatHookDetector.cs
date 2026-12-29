@@ -69,7 +69,7 @@ public sealed class ObjectFormatHookDetector : IFeatureDetector
 
     public IEnumerable<string> Summarize()
     {
-        var ordered = _shapeCounts.OrderByDescending(kv => kv.Value).ToList();
+        var ordered = _shapeCounts.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).ToList();
         if (ordered.Count == 0) yield break;
 
         yield return $"bracket shapes observed: {ordered.Count} distinct, {ordered.Sum(kv => kv.Value)} total brackets";

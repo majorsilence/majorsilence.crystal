@@ -2,13 +2,14 @@
 //
 //   aotsmoke render <rpt-dir> <out-dir>     renders every .rpt, with made-up rows, to every format
 //   aotsmoke compare <out-dir> <out-dir>    compares two such folders
+//   aotsmoke compare-scan <json> <json>     compares two reports of crystalcli scan --json
 //
 // The engine finds the functions and types an expression names by reflection, which a Native
 // AOT build may have trimmed away, and the compiler cannot say whether it did. So render once
 // on the normal runtime and once from a build published with -p:PublishAot=true, and compare
 // (scripts/compare-aot.sh does it all).
 //
-// Exits 1 when a report failed to render or two folders differ, and 2 on bad arguments.
+// Exits 1 when a report failed to render or two outputs differ, and 2 on bad arguments.
 
 using System.Data;
 using System.Text.RegularExpressions;
@@ -23,9 +24,12 @@ using Majorsilence.Crystal.Runtime;
 if (args is ["compare", var left, var right] && Directory.Exists(left) && Directory.Exists(right))
     return RenderComparison.Run(left, right);
 
+if (args is ["compare-scan", var leftScan, var rightScan] && File.Exists(leftScan) && File.Exists(rightScan))
+    return ScanComparison.Run(leftScan, rightScan);
+
 if (args is not ["render", var rptDir, var renderDir] || !Directory.Exists(rptDir))
 {
-    Console.Error.WriteLine("usage: aotsmoke render <rpt-dir> <out-dir> | compare <out-dir> <out-dir>");
+    Console.Error.WriteLine("usage: aotsmoke render <rpt-dir> <out-dir> | compare <out-dir> <out-dir> | compare-scan <json> <json>");
     return 2;
 }
 
@@ -36,20 +40,20 @@ ReportEngine.Init();
 int rendered = 0, failed = 0;
 foreach (var file in Directory.EnumerateFiles(root, "*.rpt", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
 {
-    string name = Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '_');
+    // One flat file name for each path: a/b.rpt and a_b.rpt must not share one.
+    string name = Path.GetRelativePath(root, file).Replace("%", "%25").Replace(Path.DirectorySeparatorChar.ToString(), "%2F");
     foreach (var format in Enum.GetValues<ExportFormat>())
     {
         string target = Path.Combine(outDir, $"{name}.{format}");
         try
         {
             var definition = RptParser.Parse(file).Report ?? throw new InvalidDataException("not parsed");
+            StopTheClock(definition);
             var overrides = new RuntimeOverrides { Data = Rows(definition) };
-            StopTheClock(definition, overrides);
             foreach (var sub in SubreportsOf(definition))
                 overrides.SubreportData[sub.ReportName.Length > 0 ? sub.ReportName : sub.SubreportName] = Rows(sub.Report!);
 
-            using var rpt = File.OpenRead(file);
-            var result = await new ReportEngine().ExportWithWarningsAsync(rpt, overrides, format);
+            var result = await ReportEngine.ExportAsync(definition, overrides, format);
             File.WriteAllBytes($"{target}.{result.Extension}", result.Bytes);
             rendered++;
         }
@@ -68,23 +72,22 @@ return failed == 0 ? 0 : 1;
 
 // The time of day a report prints would differ between any two runs: the fields that show it
 // are suppressed (a date field too, as a CSV writes it with its time), and formulas that read
-// it get a fixed one.
-static void StopTheClock(ReportDefinition report, RuntimeOverrides overrides)
+// it get a fixed one. The main report and each subreport have fields and formulas of their own.
+static void StopTheClock(ReportDefinition report)
 {
-    foreach (var definition in SubreportsOf(report).Select(s => s.Report!).Prepend(report))
+    foreach (var definition in RenderPrep.AllSubreports(report).Prepend(report))
     {
         foreach (var field in definition.Sections.SelectMany(s => s.Objects).OfType<FieldObject>())
-            if (field.Name.Length > 0 && field.FieldName.ToLowerInvariant()
+            if (field.FieldName.ToLowerInvariant()
                 is "print time" or "data time" or "modification time" or "print date" or "data date" or "modification date")
-                overrides.Suppress[field.Name] = true;
+                field.SuppressOverride = true;
 
         foreach (var formula in definition.Fields.OfType<FormulaField>())
         {
             string text = Regex.Replace(formula.FormulaText, @"\b(CurrentDateTime|Now)\b(\s*\(\s*\))?",
                 "DateTime(2024, 1, 15, 13, 30, 0)", RegexOptions.IgnoreCase);
-            text = Regex.Replace(text, @"\b(CurrentTime|PrintTime|DataTime|ModificationTime)\b", "Time(13, 30, 0)", RegexOptions.IgnoreCase);
-            if (text != formula.FormulaText)
-                overrides.FormulaFieldText[formula.Name] = text;
+            formula.FormulaText = Regex.Replace(text, @"\b(CurrentTime|PrintTime|DataTime|ModificationTime)\b",
+                "Time(13, 30, 0)", RegexOptions.IgnoreCase);
         }
     }
 }

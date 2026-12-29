@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Publish the CLI and the render path with Native AOT, run both beside builds on the normal
-# runtime, and fail on any difference: the converted RDL, the engine's verdict on it, and the
-# PDF, CSV, Excel and RTF renders.
+# runtime, and fail when they differ: in the converted RDL, the engine's verdict on it, the scan
+# report, or the PDF, CSV, Excel and RTF renders. What the comparisons leave out, because it
+# differs between any two runs, is told in tools/Majorsilence.Crystal.AotSmoke.
 #
 # The AOT compiler warns about reflection in the packages this repo uses (the render engine,
 # Irony, System.Data). Whether any of it matters shows only when the native build runs.
@@ -66,7 +67,8 @@ run() {
     echo "$kind: $(grep '^converted' "$WORK/convert-$kind.txt")"
     echo "$kind: $(grep '^verified' "$WORK/verify-$kind.txt")"
     echo "$kind: $(grep '^scanned' "$WORK/scan-$kind.txt")"
-    echo "$kind: $("$WORK/$kind-smoke/aotsmoke" render "$CORPUS" "$WORK/renders-$kind")"
+    # Not inside an echo, which would hide a failed render.
+    "$WORK/$kind-smoke/aotsmoke" render "$CORPUS" "$WORK/renders-$kind" | sed "s/^/$kind: /"
 }
 
 run jit & jit=$!
@@ -76,7 +78,6 @@ wait "$aot"
 
 diff -r "$WORK/rdl-jit" "$WORK/rdl-aot"
 diff "$WORK/verify-jit.json" "$WORK/verify-aot.json"
-# A scan lists its examples in the order its threads came to them, so only the size is compared.
-[ "$(wc -l < "$WORK/scan-jit.json")" = "$(wc -l < "$WORK/scan-aot.json")" ]
+"$WORK/jit-smoke/aotsmoke" compare-scan "$WORK/scan-jit.json" "$WORK/scan-aot.json"
 "$WORK/jit-smoke/aotsmoke" compare "$WORK/renders-jit" "$WORK/renders-aot"
 echo "Native AOT output matches the normal runtime's"

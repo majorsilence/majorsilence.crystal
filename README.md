@@ -187,7 +187,7 @@ The `Majorsilence.Crystal.Cli` package installs `crystalcli`
 
 The packages work in an application published with Native AOT, except the viewer,
 `Majorsilence.Crystal.UI`. To build `crystalcli` as a native program, which needs no .NET
-installed where it runs:
+installed where it runs (building it needs the .NET 11 SDK):
 
 ```bash
 dotnet publish src/Majorsilence.Crystal.Cli -c Release -f net11.0 --use-current-runtime -p:PublishAot=true
@@ -195,8 +195,9 @@ dotnet publish src/Majorsilence.Crystal.Cli -c Release -f net11.0 --use-current-
 
 The publish needs the platform's C++ linker, and prints trim and AOT warnings (IL2104, IL3053)
 for the render engine, Irony and `System.Data`, which use reflection. `scripts/compare-aot.sh`
-checks that they do no harm: it converts and renders the public corpus on a native build and on
-the normal runtime, and fails on any difference.
+looks for harm from it: it converts and renders the public corpus on a native build and on the
+normal runtime, and fails when the output differs. It covers what those reports use, renders
+them without the date and time they print, and allows small differences of shade in charts.
 
 ## Running the Tests
 

@@ -190,12 +190,18 @@ public sealed class ReportEngine
         if (!result.Success || result.Report is null)
             throw new ReportExportException($"Failed to parse .rpt: {string.Join("; ", result.Errors)}");
 
+        return await ExportAsync(result.Report, overrides, format);
+    }
+
+    /// <summary>As <see cref="ExportWithWarningsAsync"/>, for a report parsed already.</summary>
+    internal static async Task<ExportResult> ExportAsync(ReportDefinition report, RuntimeOverrides overrides, ExportFormat format)
+    {
         var warnings = new List<string>();
         string tempDir = Path.Combine(Path.GetTempPath(), "rptengine-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);
         try
         {
-            using var engineReport = await LoadAsync(result.Report, overrides, tempDir, warnings);
+            using var engineReport = await LoadAsync(report, overrides, tempDir, warnings);
 
             using var streamGen = new MemoryStreamGen();
             var presentationType = format switch
