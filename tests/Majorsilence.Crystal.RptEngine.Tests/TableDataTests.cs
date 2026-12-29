@@ -179,6 +179,51 @@ public class TableDataTests
         }));
     }
 
+    // The records of unlinked tables, in the order Crystal prints them: the first table the
+    // report uses a field of changes slowest, then the others from the last used back. The
+    // order it lists the tables in does not matter.
+    [TestCase("A B C", "A B C", "A C B")]
+    [TestCase("C B A", "A B C", "A C B")]
+    [TestCase("A B C", "C B A", "C A B")]
+    [TestCase("A B", "B A", "B A")]
+    public void UnlinkedTables_NestInTheOrderTheReportUsesThem(string listed, string used, string nested)
+    {
+        Assert.That(Nesting(listed, used), Is.EqualTo(nested));
+    }
+
+    // Linked, the table the links start from changes slowest and the unlinked ones fastest,
+    // whatever the report lists or uses first.
+    [TestCase("A B T U", "A B T U", "A B U T")]
+    [TestCase("T U B A", "T U B A", "A B U T")]
+    [TestCase("B T A", "T B A", "A B T")]
+    public void LinkedTables_NestFromTheOneTheLinksStartFrom(string listed, string used, string nested)
+    {
+        var link = new TableLink { SourceTable = "A", SourceColumn = "Key", TargetTable = "B", TargetColumn = "Key", JoinType = TableJoinType.LeftOuter };
+
+        Assert.That(Nesting(listed, used, link), Is.EqualTo(nested));
+    }
+
+    // Joins two rows of each table, every key the same, and names the tables from the one whose
+    // row changes slowest to the one whose row changes with every record.
+    private static string Nesting(string listed, string used, params TableLink[] links)
+    {
+        var report = new ReportDefinition();
+        report.DataSources.Add(new DataSource { Name = "DataSource1", Tables = [.. listed.Split(' ').Select(t => new TableDefinition { Name = t, Alias = t })] });
+        report.TableLinks.AddRange(links);
+        report.Fields.AddRange(used.Split(' ').Select(t => new DatabaseField { Name = $"{t} Row", ColumnName = $"{t} Row", TableName = t }));
+        report.Sections.Add(new Section
+        {
+            Type = SectionType.Details,
+            Objects = [.. used.Split(' ').Select(t => new FieldObject { Name = $"{t}1", FieldName = $"{t} Row" })]
+        });
+
+        var joined = TableJoiner.Join(report, listed.Split(' ').ToDictionary(t => t, t => Table(["Key", $"{t} Row"], [1, 1], [1, 2])), []);
+
+        Assert.That(joined.Rows.Count, Is.EqualTo(1 << listed.Split(' ').Length));
+        return string.Join(" ", listed.Split(' ').OrderBy(t => Enumerable.Range(1, joined.Rows.Count - 1)
+            .Count(i => !Equals(joined.Rows[i][$"{t}.{t} Row"], joined.Rows[i - 1][$"{t}.{t} Row"]))));
+    }
+
     // Crystal reads the tables its fields come from and the ones a link joins. A table no
     // link reaches and no field is read from is left out of the query: its four rows do not
     // print every order four times.
@@ -344,5 +389,19 @@ public class TableDataTests
             Is.EqualTo(new[] { "Orders.Customer ID -> Customer.Customer ID Inner" }));
         Assert.That(analysis.DataTables.Select(t => t.TableName), Is.EqualTo(new[] { "Customer", "Orders" }));
         Assert.That(analysis.DataTables[1].ColumnNames, Has.Count.EqualTo(12));
+    }
+
+    // Callers may push a table by its number in Crystal's list, so ours has Crystal's order.
+    // This file stores its Lines table before its Header.
+    [Test]
+    public void Analysis_ListsTheTablesInCrystalsOrder()
+    {
+        string path = CorpusPath("boyum__InventoryGoodsIssueAndReceipt_HANA.rpt");
+        Assume.That(File.Exists(path), Is.True);
+
+        using var rpt = File.OpenRead(path);
+        var analysis = new ReportEngine().Analyze(rpt);
+
+        Assert.That(analysis.DataTables.Select(t => t.TableName), Is.EqualTo(new[] { "Header", "Lines" }));
     }
 }

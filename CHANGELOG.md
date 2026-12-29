@@ -3,6 +3,22 @@
 Release notes, newest first. [BACKLOG.md](BACKLOG.md) has the measurements behind each
 line; [ROADMAP.md](ROADMAP.md) has what comes next.
 
+## Unreleased
+
+**Fixed**
+
+- **A report's tables are listed in Crystal's order.** `ReportEngine.Analyze`, and so a caller
+  that pushes a table by its number, has them in the order of the Crystal runtime's
+  `Database.Tables`, which is by the id each has in the file. They came in the order the file
+  stores them, another order in about a quarter of the reports on several tables and in most of
+  those exactly the reverse.
+
+- **The records of several tables come in Crystal's order.** Joined from `TableData`, those of the
+  table the links start from change slowest and those of the tables no link reaches fastest;
+  without links it is the first table the report uses a field of. They nested in the order the
+  file stores the tables, so a report with several rows in more than one unlinked table printed
+  them in another order.
+
 ## v0.9.0
 
 **Added**

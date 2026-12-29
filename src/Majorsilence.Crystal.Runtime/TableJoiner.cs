@@ -15,12 +15,14 @@ namespace Majorsilence.Crystal.Runtime;
 public static class TableJoiner
 {
     /// <summary>
-    /// Joins the caller's per-table data with the report's links, in link order. The first
-    /// pushed table in the report's own table order starts the result; each link in turn
-    /// brings in the table it reaches, inner or outer as recorded, or, when both its tables
-    /// are in already, keeps the rows that satisfy it. A table no link reaches is
-    /// cross-joined, as Crystal queries it, when the report reads a field of it; Crystal does
-    /// not read one it takes no field from, and its rows are left out. Tables the caller did
+    /// Joins the caller's per-table data with the report's links, in link order. The table the
+    /// links start from starts the result; each link in turn brings in the table it reaches,
+    /// inner or outer as recorded, or, when both its tables are in already, keeps the rows that
+    /// satisfy it. A table no link reaches is cross-joined, as Crystal queries it, when the
+    /// report reads a field of it; Crystal does not read one it takes no field from, and its
+    /// rows are left out. The records come in Crystal's order: the starting table's change
+    /// slowest, and then those of the tables no link reaches, the last one the report uses
+    /// first. Without links the first table it uses starts. Tables the caller did
     /// not push are reported and left out, with the links that need them, where Crystal prints
     /// nothing at all: it fails a report one of whose tables was given no data.
     /// </summary>
@@ -43,20 +45,29 @@ public static class TableJoiner
         foreach (var name in byAlias.Keys)
             if (!reportTables.Contains(name, StringComparer.OrdinalIgnoreCase))
                 warnings.Add($"{label}: the {reader} has no table named '{name}'; it is not used.");
-        var order = reportTables.Where(byAlias.ContainsKey).Where(report.ReadsTable).ToList();
+        // Crystal takes the tables in the order the report first uses a field of each, which its
+        // field dictionary keeps, not in the order it lists them.
+        var used = report.Fields.OfType<DatabaseField>().Select(f => f.TableName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        int FirstUse(string table) => used.FindIndex(t => string.Equals(t, table, StringComparison.OrdinalIgnoreCase)) is >= 0 and var i ? i : int.MaxValue;
+        var order = reportTables.Where(byAlias.ContainsKey).Where(report.ReadsTable).OrderBy(FirstUse).ToList();
         foreach (var missing in reportTables.Where(t => !byAlias.ContainsKey(t)).Where(report.ReadsTable))
             warnings.Add($"{label}: no data was pushed for table '{missing}'; it renders empty.");
 
         var result = new DataTable();
         if (order.Count == 0) return result;
 
-        var placed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        result = Qualified(order[0], byAlias[order[0]]);
-        placed.Add(order[0]);
-
         var pending = report.TableLinks
             .Where(l => byAlias.ContainsKey(l.SourceTable) && byAlias.ContainsKey(l.TargetTable))
             .ToList();
+
+        // The outermost table, whose records change slowest: the one the links start from, or
+        // without links the first used.
+        bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        string first = order.FirstOrDefault(t => pending.Any(l => Is(l.SourceTable, t)) && !pending.Any(l => Is(l.TargetTable, t)))
+            ?? order.FirstOrDefault(t => pending.Any(l => Is(l.SourceTable, t)))
+            ?? order[0];
+        var placed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { first };
+        result = Qualified(first, byAlias[first]);
         bool progress = true;
         while (progress)
         {
@@ -92,7 +103,8 @@ public static class TableJoiner
 
             if (!progress)
             {
-                var next = order.FirstOrDefault(t => !placed.Contains(t));
+                // No link reaches the tables left: the last used comes next.
+                var next = order.LastOrDefault(t => !placed.Contains(t));
                 if (next is null) break;
                 result = CrossJoin(result, Qualified(next, byAlias[next]));
                 placed.Add(next);

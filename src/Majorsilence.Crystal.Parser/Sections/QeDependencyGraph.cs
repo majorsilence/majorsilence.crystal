@@ -19,6 +19,7 @@ public sealed class QeDependencyGraph
     /// <summary>The database, as the driver names it: a file path, a DSN, or a server name.</summary>
     public string? DatabaseName { get; init; }
 
+    /// <summary>The tables in the order the Crystal runtime lists them (ascending id).</summary>
     public List<QeTable> Tables { get; init; } = [];
 
     /// <summary>The links in the order the Crystal runtime applies them (ascending id).</summary>
@@ -123,6 +124,9 @@ public static class QeDependencyGraphReader
             var table = ReadTable(rec);
             if (table is not null) tables.Add(table);
         }
+        // The runtime lists tables by id, which is what a caller's table number counts; the
+        // stream does not keep them in that order.
+        tables.Sort((a, b) => a.Id.CompareTo(b.Id));
 
         var links = new List<QeLink>();
         foreach (var rec in all.Where(r => r.Tag == TagLink && r.Schema == SchemaLink && r.Data.Length >= 12))

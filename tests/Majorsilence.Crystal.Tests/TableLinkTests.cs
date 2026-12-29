@@ -100,6 +100,15 @@ public class TableLinkTests
     }
 
     [Test]
+    public void Tables_ComeInTheRuntimesOrder()
+    {
+        // The stream stores Lines first; the runtime lists tables by id.
+        var report = Parse("boyum__InventoryGoodsIssueAndReceipt_HANA.rpt");
+
+        Assert.That(report.DataSources.Single().Tables.Select(t => t.Alias), Is.EqualTo(new[] { "Header", "Lines" }));
+    }
+
+    [Test]
     public void SingleTableReport_HasNoLinks()
     {
         var report = Parse("benbrahim777__CustomerList.rpt");
@@ -178,6 +187,21 @@ public class TableLinkTests
             (30, 11, 21, 2),
             (31, 12, 22, 1)
         }));
+    }
+
+    [Test]
+    public void GraphReader_ListsTablesById_WhateverOrderTheyAreStoredIn()
+    {
+        byte[] payload = Rec(1, 0x0902, Rec(2, 0x0902,
+            Int(0), Str("crdb_odbc.dll"), Str("ODBC (RDO)"), Str("SomeDsn"),
+            Table(30, "Company", "Company", 0x0905, (31, "Company Name", 11)),
+            Table(10, "Orders", "Orders", 0x0905, (11, "Order ID", 4)),
+            Table(20, "Customer", "Customer", 0x0905, (21, "Customer ID", 4))));
+
+        var graph = Majorsilence.Crystal.Parser.Sections.QeDependencyGraphReader.Read(payload);
+
+        Assert.That(graph.Tables.Select(t => t.Alias), Is.EqualTo(new[] { "Orders", "Customer", "Company" }));
+        Assert.That(graph.Tables.Select(t => t.Fields.Single().Name), Is.EqualTo(new[] { "Order ID", "Customer ID", "Company Name" }));
     }
 
     [Test]

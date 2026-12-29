@@ -14,6 +14,7 @@ public sealed class ReportAnalysis
     /// <summary>Parameter name -> this model's <c>ParameterField.DataType</c> string.</summary>
     public required IReadOnlyDictionary<string, string> ParametersExtended { get; init; }
 
+    /// <summary>The report's tables in the order Crystal numbers them: its <c>Database.Tables[0]</c> is the first.</summary>
     public required IReadOnlyList<DataTableAnalysis> DataTables { get; init; }
 
     /// <summary>
