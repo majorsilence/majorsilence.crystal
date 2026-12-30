@@ -13,6 +13,15 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
   same RDL, PDF, CSV, Excel and RTF as the normal runtime. The compiler still warns about
   reflection in packages this one uses. `crystalcli` from NuGet is the same `dotnet tool` as before.
 
+**Fixed**
+
+- **A format formula's If with no Else gives 0 where its test fails**, as Crystal's does. With a
+  Currency Symbol Type of `if OnFirstRecord then crFloatingCurrencySymbol` the amounts after the
+  first print without the symbol, "203.50"; they printed "203.5". The branch was a constant's name,
+  which was not taken for a number, so it had no value and the engine dropped the format. Page
+  numbers, record numbers and the font and line style constants in such a branch give 0 too, and
+  OnFirstRecord False.
+
 ## v0.9.1
 
 **Fixed**

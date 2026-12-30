@@ -197,6 +197,51 @@ public class EngineCompatibilityTests
         Assert.That(printed, Is.EqualTo(new[] { expected }), $"emitted: {rdl[rdl.IndexOf("<Value>=")..].Split('\n')[0]}");
     }
 
+    // A format formula that is an If with no Else gives 0 where its test fails, as the Crystal
+    // runtime does: crNoCurrencySymbol, so only the first amount of a list has its "$" and the
+    // others keep the format's decimals, and crRegular, so a field that is bold itself prints
+    // regular on the records the formula does not make bold.
+    [Test]
+    public async Task AFormatFormulaWithNoElse_IsZeroWhereItsTestFails()
+    {
+        var report = new ReportDefinition
+        {
+            ReportTitle = "Formats",
+            Fields = [new DatabaseField { Name = "A", ColumnName = "A", DataType = "Float64" }],
+            Sections =
+            [
+                new Section { Type = SectionType.Details, HeightTwips = 240,
+                    Objects = [new FieldObject { FieldName = "A", Bounds = new(0, 0, 2880, 240),
+                        Format = new ObjectFormat
+                        {
+                            Bold = true,
+                            FormatString = "\"$\"#,##0.00",
+                            CurrencySymbolType = 2,
+                            FormatsBySymbolType = ["#,##0.00", "\"$\"#,##0.00", "\"$\"#,##0.00"],
+                            CurrencySymbolTypeFormula = "if OnFirstRecord then crFloatingCurrencySymbol",
+                            FontStyleFormula = "if {A} > 200 then crBold",
+                        } }] }
+            ]
+        };
+        string rdl = new RdlConverter().Convert(report);
+
+        var engineReport = await new RDLParser(rdl) { SkipDatabaseSchemaValidation = true }.Parse();
+        Assert.That(engineReport.ErrorMaxSeverity, Is.LessThanOrEqualTo(4),
+            string.Join(" | ", engineReport.ErrorItems?.Cast<string>() ?? []));
+        var table = new System.Data.DataTable();
+        table.Columns.Add("A", typeof(double));
+        table.Rows.Add(101.5);
+        table.Rows.Add(203.5);
+        string dataSet = System.Text.RegularExpressions.Regex.Match(rdl, "<DataSet Name=\"([^\"]+)\"").Groups[1].Value;
+        await engineReport.DataSets[dataSet].SetData(table);
+        await engineReport.RunGetData(null);
+        using var pages = await engineReport.BuildPages();
+        var printed = pages.Cast<Page>().SelectMany(p => p.Cast<PageItem>()).OfType<PageText>()
+            .Select(t => $"{t.Text} {(t.SI.IsFontBold() ? "bold" : "regular")}").ToList();
+
+        Assert.That(printed, Is.EqualTo(new[] { "$101.50 regular", "203.50 bold" }));
+    }
+
     // The two mechanisms RptEngine renders offline with, exercised together: the RDL written
     // without the connection, and the engine's skip flag. A dataset given no data renders
     // empty; nothing is opened, so no connection error of the exception kind is logged.

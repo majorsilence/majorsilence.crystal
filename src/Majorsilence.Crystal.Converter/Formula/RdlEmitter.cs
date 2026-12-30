@@ -1036,6 +1036,18 @@ public static class RdlEmitter
                 return FormulaTranspiler.NumericReference is { } numeric
                        && numeric(node.Token.ValueString.Trim().TrimStart('{').TrimEnd('}').Trim())
                     ? ValueKind.Number : ValueKind.Unknown;
+            // A name Crystal gives a number, PageNumber or crFloatingCurrencySymbol. A currency
+            // symbol type of "if OnFirstRecord then crFloatingCurrencySymbol" is 0 on every
+            // other record, crNoCurrencySymbol. A colour has no kind here: its default would be
+            // no colour's name, and Nothing leaves the section without one.
+            case CrystalFormulaGrammar.IdentTerm:
+            {
+                string name = node.Token.ValueString;
+                if (NumberFunctions.Contains(name)
+                    || BareIdentMap.TryGetValue(name, out var written) && WholeNumberLiteral.IsMatch(written))
+                    return ValueKind.Number;
+                return BooleanFunctions.Contains(name) ? ValueKind.Boolean : ValueKind.Unknown;
+            }
             case CrystalFormulaGrammar.ExprRule:
                 break;
             default:

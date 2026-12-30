@@ -220,6 +220,12 @@ public class FormulaParserTests
     [TestCase("If {Orders.Qty} = 1 Then {Orders.Qty}", "IIf((Fields!Qty.Value = 1), Fields!Qty.Value, Nothing)")]
     [TestCase("If {Orders.Qty} = 1 Then 5 Else If {Orders.Qty} = 2 Then 6",
         "IIf((Fields!Qty.Value = 1), 5.0, IIf((Fields!Qty.Value = 2), 6, 0))")]
+    [TestCase("If {Orders.Qty} = 1 Then crFloatingCurrencySymbol", "IIf((Fields!Qty.Value = 1), 2, 0)")]
+    [TestCase("If {Orders.Qty} = 1 Then crBold", "IIf((Fields!Qty.Value = 1), 1, 0)")]
+    [TestCase("If {Orders.Qty} = 1 Then PageNumber", "IIf((Fields!Qty.Value = 1), Globals!PageNumber, 0)")]
+    [TestCase("If {Orders.Qty} = 1 Then OnFirstRecord", "IIf((Fields!Qty.Value = 1), (RowNumber(Nothing) = 1), False)")]
+    [TestCase("Select {Orders.Qty} Case 1: crDottedLine", "Switch((Fields!Qty.Value = 1), 4, True, 0)")]
+    [TestCase("If {Orders.Qty} = 1 Then crRed", "IIf((Fields!Qty.Value = 1), \"Red\", Nothing)")]
     public void IfWithoutElse_FallsBackToTheTypesDefault(string formula, string expected)
     {
         Assert.That(Parse(formula), Is.EqualTo(expected));
