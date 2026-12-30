@@ -13,6 +13,13 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
   same RDL, PDF, CSV, Excel and RTF as the normal runtime. The compiler still warns about
   reflection in packages this one uses. `crystalcli` from NuGet is the same `dotnet tool` as before.
 
+**Changed**
+
+- **Moves to Majorsilence.Reporting 27.0.0-alpha.25**, and with it to SkiaSharp 4.159.0 and
+  HarfBuzzSharp 15.0.0.100. The viewer moves to Majorsilence.Forms 26.13.1 and Avalonia 12.2.2. An
+  application that names an older version of one of these itself has to move it too. Reports print
+  as before, but for small differences in charts and cross-tabs.
+
 **Fixed**
 
 - **A format formula's If with no Else gives 0 where its test fails**, as Crystal's does. With a
