@@ -21,6 +21,9 @@ public sealed class FormulaField : ReportField
     /// </summary>
     public bool DateOnly { get; set; }
 
+    /// <summary>A Time, with no date (see DatabaseField.TimeOnly).</summary>
+    public bool TimeOnly { get; init; }
+
     /// <summary>
     /// The formula's "Default Values For Nulls" setting: a null field it reads counts as
     /// "" or 0 inside it. Clear ("Exceptions For Nulls", Crystal's default), a null field

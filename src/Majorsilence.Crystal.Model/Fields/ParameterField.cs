@@ -15,6 +15,9 @@ public sealed class ParameterField : ReportField
     /// </summary>
     public bool DateOnly { get; init; }
 
+    /// <summary>A Time, with no date (see DatabaseField.TimeOnly).</summary>
+    public bool TimeOnly { get; init; }
+
     /// <summary>
     /// A Currency parameter, as against a Number one. <see cref="DataType"/> is "Float64" for
     /// both; this says a field showing it takes its Currency number format (see

@@ -12,6 +12,12 @@ public sealed class TextObject : ReportObject
     public Dictionary<string, string> FieldFormats { get; init; } = [];
 
     /// <summary>
+    /// How each field embedded in the text prints a time, by the reference as
+    /// <see cref="FieldFormats"/> keys it. Any field's records may hold one, whatever it is.
+    /// </summary>
+    public Dictionary<string, EmbeddedTime> FieldTimes { get; init; } = [];
+
+    /// <summary>
     /// The number formats of each field embedded in the text, by the reference as
     /// <see cref="FieldFormats"/> keys it: the one a currency value takes, then the one any
     /// other number takes, each null where it cannot be expressed.
@@ -69,6 +75,15 @@ public sealed record TextParagraph(int Start, HorizontalAlignment Alignment)
     /// <summary>Whether the paragraph has any indent.</summary>
     public bool Indented => LeftIndentTwips != 0 || RightIndentTwips != 0 || FirstLineIndentTwips != 0;
 }
+
+/// <summary>
+/// The time of a field embedded in a text object: its clock as a .NET format, with "tt" where the
+/// AM or PM designator goes, and the designators as Crystal stores them. For a date and time,
+/// what prints and in which order (0 the date and then the time, 1 the time first, 2 the date
+/// alone, 3 the time alone) and what stands between the two. On the machine's formats the date
+/// is the machine's short date.
+/// </summary>
+public sealed record EmbeddedTime(string Clock, string Am, string Pm, int Order, string Separator, bool OnMachineFormats);
 
 /// <summary>A piece of a text object's text and the font it is in.</summary>
 public sealed record TextRun(string Text, string? FontName, double? FontSize, bool Bold, bool Italic, bool Underline);

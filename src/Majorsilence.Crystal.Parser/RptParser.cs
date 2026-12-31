@@ -1089,6 +1089,7 @@ public sealed partial class RptParser
                     Syntax = FormulaSyntax.Crystal,
                     ResultType = resultType,
                     DateOnly = resultCode == 9,
+                    TimeOnly = resultCode == 10,
                     DefaultValuesForNulls = defaultValuesForNulls
                 });
             }
@@ -1123,6 +1124,7 @@ public sealed partial class RptParser
                         Name = name,
                         DataType = MapParamValueType(typeCode),
                         DateOnly = typeCode == 9,
+                        TimeOnly = typeCode == 10,
                         Currency = typeCode == 7,
                         PromptText = prompt,
                         PickListValues = pickList
@@ -3414,6 +3416,12 @@ public sealed partial class RptParser
         var fieldFormats = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         string? embedded = null, embeddedDate = null;
         bool embeddedMachine = false;
+        // Its time and what a date and time prints of the two: the same notice's "at {?Sale Date}"
+        // is set to print the time alone, "9:00 am".
+        var fieldTimes = new Dictionary<string, Model.Objects.EmbeddedTime>(StringComparer.OrdinalIgnoreCase);
+        string? embeddedClock = null;
+        (string Am, string Pm)? embeddedDesignators = null;
+        (int Order, string Separator)? embeddedJoin = null;
         // Its number formats too, the first for a Currency value and the second for any other
         // number, as a placed field's: a certificate's "owing in the amount of ${@total}"
         // prints "$5,096.00".
@@ -3437,6 +3445,10 @@ public sealed partial class RptParser
                     embeddedMachine |= ExtractUsesMachineFormats(records[nextIndex]);
                 else if (records[nextIndex].Tag == TagDateFormat)
                     embeddedDate ??= ExtractDateFormat(records[nextIndex]);
+                else if (records[nextIndex].Tag == TagTimeFormat && embeddedClock is null)
+                    embeddedClock = ExtractTimeFormat(records[nextIndex], out embeddedDesignators);
+                else if (records[nextIndex].Tag == TagDateTimeFormat)
+                    embeddedJoin ??= ExtractDateTimeJoin(records[nextIndex]);
                 else if (records[nextIndex].Tag == TagNumericFormat
                          && ExtractNumericFormat(records[nextIndex]) is { } numeric)
                 {
@@ -3450,6 +3462,11 @@ public sealed partial class RptParser
                     string key = Model.Objects.TextObject.FormatKey(embedded, embeddedNames.GetValueOrDefault(embedded));
                     if (embeddedDate is not null && !embeddedMachine)
                         fieldFormats[key] = embeddedDate;
+                    // The machine's clock is a placed Print Time's (see SpecialTimeFormat), its
+                    // designators the English ones.
+                    var (am, pm) = !embeddedMachine && embeddedDesignators is { } own ? own : ("AM", "PM");
+                    if ((embeddedMachine ? MachineClock : embeddedClock) is { } clock && embeddedJoin is var (order, separator))
+                        fieldTimes[key] = new(clock, am, pm, order, separator, embeddedMachine);
                     if (embeddedNumber is { } number)
                         numberFormats[key] = (BuildNumericFormat(embeddedCurrency!.Value, embeddedMachine),
                             BuildNumericFormat(number, embeddedMachine));
@@ -3533,6 +3550,7 @@ public sealed partial class RptParser
                 pieces.Add((new System.Text.StringBuilder(breaks + (string.IsNullOrEmpty(s) ? string.Empty : $"{{{s}}}")), null));
                 breaks = string.Empty;
                 (embedded, embeddedDate, embeddedMachine) = (s, null, false);
+                (embeddedClock, embeddedDesignators, embeddedJoin) = (null, null, null);
             }
             nextIndex++;
         }
@@ -3619,7 +3637,7 @@ public sealed partial class RptParser
                 IsTextObject = true, MainRun = runs.MaxBy(r => r.Text.Length),
                 SuppressIfDuplicated = ExtractTextSuppressIfDuplicated(wrapper),
             },
-            FieldFormats = fieldFormats, FieldNumberFormats = numberFormats, Runs = runs,
+            FieldFormats = fieldFormats, FieldTimes = fieldTimes, FieldNumberFormats = numberFormats, Runs = runs,
             Paragraphs = paragraphs, EmptyLinesAfter = emptyLinesAfter,
             TypedBraces = [.. Regex.Matches(typedText.ToString(), @"\{([^{}\n]+)\}").Select(m => m.Groups[1].Value)
                 .Where(typed => !embeddedNames.ContainsKey(typed)).Distinct(StringComparer.OrdinalIgnoreCase)],

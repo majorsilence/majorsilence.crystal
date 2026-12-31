@@ -6214,7 +6214,7 @@ public sealed class RdlConverter
                         runsHtml = runsHtml is null ? null : RunsAsHtml(text, htmlBreaks is null ? lines : null, htmlBreaks, justified: true);
                     var htmlFormat = runsHtml is null ? text.Format : HtmlBaseFormat(text);
                     string textValue = ResolveTextWithFieldRefs(runsHtml ?? (turned ? text.Text : WithLineEnds(PrintedText(text), lines)), knownFields, groupNameMap, report?.ReportComments ?? string.Empty, report?.ReportTitle ?? string.Empty, parameterMap,
-                        EmbeddedDateFormats(text, report), runsHtml is null ? null : HtmlValue, text.TypedBraces);
+                        EmbeddedFormats(text, report), runsHtml is null ? null : HtmlValue, text.TypedBraces);
                     w.WriteElementString("Value", RdlNs, textValue);
                     w.WriteElementString("CanGrow", RdlNs, textGrows && !_detailCellsFixed ? "true" : "false");
                     var (textBreak, textWrapInset) = JustifiedLineBreak(text.Format,
@@ -7030,7 +7030,7 @@ public sealed class RdlConverter
         var ended = new TextObject
         {
             Name = text.Name, Text = Broken(text.Text, 0), Bounds = text.Bounds, Format = fmt,
-            FieldFormats = text.FieldFormats, FieldNumberFormats = text.FieldNumberFormats, Runs = broken,
+            FieldFormats = text.FieldFormats, FieldTimes = text.FieldTimes, FieldNumberFormats = text.FieldNumberFormats, Runs = broken,
             Paragraphs = [.. text.Paragraphs.Select(p => p with { Start = p.Start + starts.Count(s => s < p.Start) })],
             EmptyLinesAfter = text.EmptyLinesAfter,
             SuppressOverride = text.SuppressOverride, SuppressFormula = text.SuppressFormula,
@@ -7094,6 +7094,7 @@ public sealed class RdlConverter
                         Width = Math.Max(text.Bounds.Width - offset, 1),
                     },
                     FieldFormats = FormatsFrom(text.FieldFormats, text.Text, start),
+                    FieldTimes = FormatsFrom(text.FieldTimes, text.Text, start),
                     FieldNumberFormats = FormatsFrom(text.FieldNumberFormats, text.Text, start),
                     TypedBraces = text.TypedBraces,
                     SuppressOverride = text.SuppressOverride, SuppressFormula = text.SuppressFormula,
@@ -7201,6 +7202,7 @@ public sealed class RdlConverter
                 Name = b == 0 ? text.Name : $"{text.Name}_Line{first}", Text = lines,
                 Bounds = text.Bounds with { Top = top, Height = height }, Format = runFormat,
                 FieldFormats = FormatsFrom(text.FieldFormats, text.Text, runStart - lines.Length),
+                FieldTimes = FormatsFrom(text.FieldTimes, text.Text, runStart - lines.Length),
                 FieldNumberFormats = FormatsFrom(text.FieldNumberFormats, text.Text, runStart - lines.Length),
                 SuppressOverride = text.SuppressOverride, SuppressFormula = text.SuppressFormula,
                 Paragraphs = paragraphs,
@@ -10200,6 +10202,10 @@ public sealed class RdlConverter
     private static bool IsSpecialDate(string name) =>
         name.Trim().ToLowerInvariant() is "print date" or "data date" or "modification date";
 
+    // The special fields that print a time.
+    private static bool IsSpecialTime(string name) =>
+        name.Trim().ToLowerInvariant() is "print time" or "data time" or "modification time";
+
     // Map Crystal special field display names to SSRS RDL global expressions.
     // reportComments: value from OLE SummaryInformation, embedded as literal when "report comments" is referenced.
     // Returns null for unknown special fields (will render as [Name] placeholder).
@@ -10264,16 +10270,79 @@ public sealed class RdlConverter
     // Mixed text like "Total for {Customer Name}:" becomes:
     //   ="Total for " & Fields!Customer_Name.Value & ":"
     // A value in an embedded field's own format, where it sets one.
-    private static string Formatted(string expr, string? format) =>
-        format is null ? expr : $"Format({expr}, {QuoteLiteral(format)})";
+    private static string Formatted(string expr, Func<string, string>? format) =>
+        format is null ? expr : format(expr);
 
     // A field or parameter embedded in a text object that has no value prints nothing, and
     // the text around it still prints, as in Crystal. Joined as it is, a null makes the
     // engine's "&" give null for the whole text: "Account: {@Code}" printed nothing at all on
     // a letter with no record. A reference standing alone keeps its value's type, for the
     // textbox's number format.
-    private static string BlankWhenNull(string expr, string? format, bool joined) =>
+    private static string BlankWhenNull(string expr, Func<string, string>? format, bool joined) =>
         joined ? $"IIf(IsNothing({expr}), \"\", {Formatted(expr, format)})" : Formatted(expr, format);
+
+    /// <summary>
+    /// What puts the value of a field embedded in a text object in its own format, given the
+    /// value's expression, or null for one that prints as it is.
+    /// </summary>
+    private static Func<string, int, Func<string, string>?> EmbeddedFormats(TextObject text, ReportDefinition? report)
+    {
+        var format = EmbeddedFormatStrings(text, report);
+        return (reference, nth) =>
+            text.FieldTimes.TryGetValue(TextObject.FormatKey(reference, nth), out var time)
+            && EmbeddedTimeOrder(report, reference, time) is int order
+            && (order == 3 || time.OnMachineFormats || format(reference, nth) is not null)
+                ? value => EmbeddedTimeValue(value, time, order, format(reference, nth))
+                : format(reference, nth) is { } f ? value => $"Format({value}, {QuoteLiteral(f)})" : null;
+    }
+
+    // What a field embedded in a text object prints of a date and time, as EmbeddedTime.Order has
+    // it: its record's for a date and time, the time alone for a time of day. Null for any other
+    // value, and for a date and time that prints its date in a format of its own.
+    private static int? EmbeddedTimeOrder(ReportDefinition? report, string reference, EmbeddedTime time)
+    {
+        if (IsSpecialTime(reference)) return 3;
+        string name = reference.Trim();
+        char kind = name.FirstOrDefault();
+        string column = FieldNaming.WithoutTable(name);
+        (bool DateOnly, bool TimeOnly)? of = report?.Fields.Select(f => f switch
+        {
+            DatabaseField { DataType: "DateTime" } db when kind is not ('?' or '@' or '#')
+                && string.Equals(db.ColumnName, column, StringComparison.OrdinalIgnoreCase) => (db.DateOnly, db.TimeOnly),
+            ParameterField { DataType: "DateTime" } p when kind == '?'
+                && string.Equals(p.Name.TrimStart('?'), name[1..], StringComparison.OrdinalIgnoreCase) => (p.DateOnly, p.TimeOnly),
+            FormulaField { ResultType: "DateTime" } fo when kind == '@'
+                && string.Equals(fo.Name, name[1..], StringComparison.OrdinalIgnoreCase) => (fo.DateOnly, fo.TimeOnly),
+            _ => ((bool, bool)?)null,
+        }).FirstOrDefault(t => t is not null);
+        return of switch
+        {
+            (_, true) => 3,
+            (false, _) when time.Order is 0 or 1 or 3 || time.OnMachineFormats => time.Order,
+            _ => null,
+        };
+    }
+
+    // A date and time as Crystal prints one inside a text, the same as on its own: "9:00 am" with
+    // the designators its record holds, a space before an hour of one digit (ClockFormat), and
+    // the date before or after it. On the machine's formats the date is its short date, which
+    // only the machine that prints the report knows.
+    private static string EmbeddedTimeValue(string value, EmbeddedTime time, int order, string? dateFormat)
+    {
+        if (order == 2) return $"Format({value}, \"d\")";
+        string between = time.Separator.Length == 0 ? "" : $"'{time.Separator}'";
+        string date = time.OnMachineFormats ? "" : dateFormat ?? "";
+        var format = new ObjectFormat
+        {
+            HAlign = HorizontalAlignment.Left, AmDesignator = time.Am, PmDesignator = time.Pm,
+            FormatString = order switch { 0 => date + between + time.Clock, 1 => time.Clock + between + date, _ => time.Clock },
+        };
+        string chosen = (DesignatorFormat(format, "=" + value) ?? ClockFormat(format, "=" + value))?[1..]
+            ?? QuoteLiteral(format.FormatString);
+        string printed = $"Format({value}, {chosen})", shortDate = $"Format({value}, \"d\")";
+        return !time.OnMachineFormats || order == 3 ? printed
+            : order == 0 ? $"{shortDate} & {printed}" : $"{printed} & {shortDate}";
+    }
 
     /// <summary>
     /// The format of a field embedded in a text object, for a date field or parameter that
@@ -10283,7 +10352,7 @@ public sealed class RdlConverter
     /// A special date - Print Date, Data Date - is a date too: a letter's "{Print Date}" set
     /// to "October 23, 2026" printed the machine's short date.
     /// </summary>
-    private static Func<string, int, string?> EmbeddedDateFormats(TextObject text, ReportDefinition? report) => (reference, nth) =>
+    private static Func<string, int, string?> EmbeddedFormatStrings(TextObject text, ReportDefinition? report) => (reference, nth) =>
     {
         if (report is null) return null;
         string bare = reference.Trim().TrimStart('?', '@');
@@ -10348,7 +10417,7 @@ public sealed class RdlConverter
 
     private static string ResolveTextWithFieldRefs(string text, Dictionary<string, string> knownFields,
         Dictionary<string, string>? groupNameMap = null, string? reportComments = null, string? reportTitle = null,
-        Dictionary<string, string>? parameterMap = null, Func<string, int, string?>? formatFor = null,
+        Dictionary<string, string>? parameterMap = null, Func<string, int, Func<string, string>?>? formatFor = null,
         Func<string, string>? valueAs = null, IReadOnlyCollection<string>? typed = null)
     {
         // RDL reads a leading "=" as "an expression follows", so literal text that starts
@@ -10461,8 +10530,9 @@ public sealed class RdlConverter
                 Value(BlankWhenNull(paramExpr, formatFor?.Invoke(refName, nth), joined));
             // A special date in a format of its own is the date, in that format, as a placed
             // one is (see PlacedFieldValue); without one it is the machine's short date.
-            else if (IsSpecialDate(refName) && formatFor?.Invoke(refName, nth) is { } specialDateFormat)
-                Value(Formatted("Globals!ExecutionTime", specialDateFormat));
+            // So is a special time.
+            else if ((IsSpecialDate(refName) || IsSpecialTime(refName)) && formatFor?.Invoke(refName, nth) is { } specialFormat)
+                Value(Formatted("Globals!ExecutionTime", specialFormat));
             else if (SpecialFieldExpression(refName, reportComments, reportTitle) is string sfe)
                 Value(sfe.TrimStart('='));
             else

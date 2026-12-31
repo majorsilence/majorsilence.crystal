@@ -18,14 +18,17 @@ public class ClockRenderTests
     [OneTimeSetUp]
     public void Init() => ReportEngine.Init();
 
-    private static async Task<List<string>> Printed(ObjectFormat format, params DateTime?[] times)
+    private static Task<List<string>> Printed(ObjectFormat format, params DateTime?[] times) =>
+        Printed(new FieldObject { Name = "SeenField", FieldName = "Seen", Bounds = new(0, 0, 4320, 240), Format = format }, false, times);
+
+    private static async Task<List<string>> Printed(ReportObject printed, bool timeOnly, params DateTime?[] times)
     {
         var report = new ReportDefinition
         {
-            Fields = [new DatabaseField { Name = "Seen", ColumnName = "Seen", TableName = "T", DataType = "DateTime" },
+            Fields = [new DatabaseField { Name = "Seen", ColumnName = "Seen", TableName = "T", DataType = "DateTime", TimeOnly = timeOnly },
                 new DatabaseField { Name = "Visit", ColumnName = "Visit", TableName = "T", DataType = "String" }],
             Sections = [new Section { Type = SectionType.Details, HeightTwips = 240, Objects = [
-                new FieldObject { Name = "SeenField", FieldName = "Seen", Bounds = new(0, 0, 4320, 240), Format = format },
+                printed,
                 new FieldObject { Name = "VisitField", FieldName = "Visit", Bounds = new(4320, 0, 1440, 240) }] }]
         };
         var data = new DataTable();
@@ -81,5 +84,54 @@ public class ClockRenderTests
         string date = day.ToString("d", CultureInfo.CurrentCulture);
         Assert.That(printed.Take(2), Is.EqualTo(new[] { date + "   3:00:00PM", date + "  10:00:00AM" }));
         Assert.That(printed.Skip(2).All(string.IsNullOrEmpty), Is.True, "a null date prints nothing");
+    }
+
+    private static readonly DateTime Morning = new(2024, 11, 5, 9, 7, 8), Afternoon = new(2024, 8, 28, 15, 0, 0);
+
+    // A date and time inside a text object prints what its records say of the two, in the
+    // order they give, as one on its own does: a notice's "at 9:07 am" printed the date and
+    // the machine's time. One with no value prints nothing, and the text around it still does.
+    [TestCase(0, false, "at Nov 05  9:07 am.", "at Aug 28  3:00 pm.")]
+    [TestCase(1, false, "at  9:07 am Nov 05.", "at  3:00 pm Aug 28.")]
+    [TestCase(2, false, "at Nov 05.", "at Aug 28.")]
+    [TestCase(3, false, "at  9:07 am.", "at  3:00 pm.")]
+    [TestCase(0, true, "at  9:07 am.", "at  3:00 pm.")]
+    public async Task ADateAndTimeInAText_PrintsWhatItsRecordsSay(int order, bool timeOnly, string morning, string afternoon)
+    {
+        var text = new TextObject
+        {
+            Name = "Note", Text = "at {T.Seen}.", Bounds = new(0, 0, 4320, 240), FieldFormats = new() { ["T.Seen"] = "MMM' 'dd" },
+            FieldTimes = new() { ["T.Seen"] = new("h':'mmtt", " am", " pm", order, " ", false) },
+        };
+
+        Assert.That(await Printed(text, timeOnly, Morning, Afternoon, null), Is.EqualTo(new[] { morning, afternoon, "at ." }));
+    }
+
+    // On the machine's formats its date is the machine's short date, and its clock ends in AM or
+    // PM as a placed one's does.
+    [Test]
+    public async Task ADateAndTimeInATextOnTheMachinesFormats_PrintsTheShortDateThenTheClock()
+    {
+        var text = new TextObject
+        {
+            Name = "Note", Text = "From {T.Seen}", Bounds = new(0, 0, 4320, 240),
+            FieldTimes = new() { ["T.Seen"] = new("h':'mm':'sstt", "AM", "PM", 0, "  ", true) },
+        };
+
+        Assert.That(await Printed(text, false, Morning, Afternoon), Is.EqualTo(new[] {
+            $"From {Morning.ToString("d", CultureInfo.CurrentCulture)}   9:07:08AM", $"From {Afternoon.ToString("d", CultureInfo.CurrentCulture)}   3:00:00PM" }));
+    }
+
+    // Print Time in a text, "Printed: 10:32 am", printed the machine's long time.
+    [Test]
+    public async Task PrintTimeInAText_PrintsInItsOwnClock()
+    {
+        var text = new TextObject
+        {
+            Name = "Note", Text = "Printed: {Print Time}", Bounds = new(0, 0, 4320, 240),
+            FieldTimes = new() { ["Print Time"] = new("h':'mmtt", " am", " pm", 3, " ", false) },
+        };
+
+        Assert.That((await Printed(text, false, Morning)).Single(), Does.Match(@"^Printed: [ 1]\d:\d\d [ap]m$"));
     }
 }

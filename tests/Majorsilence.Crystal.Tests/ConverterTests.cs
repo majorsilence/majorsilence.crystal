@@ -1630,6 +1630,38 @@ public class ConverterTests
         Assert.That(value, Is.EqualTo(expected));
     }
 
+    // Any field in a text may hold a time record. A Date and a text print none, a date and time
+    // set to print its date prints that, and a date and time with no date format of its own
+    // is left as it was.
+    [TestCase("?Day", 0, "Format(Parameters!Day.Value, \"yyyy'/'MM'/'dd\")")]
+    [TestCase("?Town", 0, "Parameters!Town.Value")]
+    [TestCase("?Sale", 2, "Format(Parameters!Sale.Value, \"yyyy'/'MM'/'dd\")")]
+    [TestCase("?Other Sale", 0, "Parameters!Other_Sale.Value")]
+    public void RdlConverter_ATimeOnlyADateAndTimePrints_IsLeftOut(string reference, int order, string expected)
+    {
+        var notice = new TextObject
+        {
+            Name = "Notice", Text = $"{{{reference}}}", Bounds = new(0, 0, 5760, 240),
+            FieldTimes = new() { [reference] = new("HH':'mm", "AM", "PM", order, " ", false) },
+        };
+        if (reference != "?Other Sale")
+            notice.FieldFormats[reference] = "yyyy'/'MM'/'dd";
+        var report = new ReportDefinition
+        {
+            Fields = [new ParameterField { Name = "Day", DataType = "DateTime", DateOnly = true },
+                      new ParameterField { Name = "Town", DataType = "String" },
+                      new ParameterField { Name = "Sale", DataType = "DateTime" },
+                      new ParameterField { Name = "Other Sale", DataType = "DateTime" }],
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 240, Objects = [notice] }]
+        };
+
+        var doc = System.Xml.Linq.XDocument.Parse(new RdlConverter().Convert(report));
+        var ns = doc.Root!.Name.Namespace;
+
+        Assert.That(doc.Descendants(ns + "Textbox").Single(t => (string?)t.Attribute("Name") == "Notice").Element(ns + "Value")!.Value,
+            Is.EqualTo("=" + expected));
+    }
+
     // A date whose Date Order formula reads a parameter prints in the order the parameter
     // picks: 0 year-month-day, 1 day-month-year, 2 month-day-year, and any other value the
     // order the record holds.

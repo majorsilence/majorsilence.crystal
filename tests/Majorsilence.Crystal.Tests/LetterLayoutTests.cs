@@ -233,6 +233,32 @@ public class LetterLayoutTests
         Assert.That(rdl, Does.Contain("=\"Pay by \" &amp; \"{@Pay By}\" &amp; \", not later than \" &amp; IIf("));
     }
 
+    // A record holding one child, its payload as Crystal keeps it.
+    private static TslvRecord Holding(int childTag, params byte[] payload) =>
+        Record(childTag + 1, [0xE0, (byte)childTag, 0, 0, 0, 0, (byte)(payload.Length >> 8), (byte)payload.Length,
+            .. payload.Select(b => (byte)(b ^ childTag))]);
+
+    // "at {?Sale Date}" set to print the time alone, on a 12-hour clock with no leading zero, no
+    // seconds and " am" and " pm": its time and its date and time records are read as a placed
+    // field's are. On the machine's formats it is the machine's clock.
+    [Test]
+    public void AFieldsTimeInAText_IsRead()
+    {
+        byte[] clock = [0, 1, 1, 0, 2, .. Mutf8(" am"), .. Mutf8(" pm"), .. Mutf8(":"), .. Mutf8("")];
+        List<TslvRecord> Records(byte machine) => [Record(165), Record(192, new byte[23]), Record(194, Mutf8("at ")), Font("Arial", 10),
+            Record(196, Mutf8("?Sale Date")), Font("Arial", 10), Holding(240, 0, 0, 0, machine), Holding(246, clock),
+            Holding(244, [3, .. Mutf8("  ")]), Record(197), Record(196, Mutf8("?Town")), Font("Arial", 10), Record(197),
+            Record(195), Record(193), Record(166)];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(RptParser.TextObjectFrom(Records(0))!.FieldTimes, Is.EqualTo(new Dictionary<string, EmbeddedTime>
+                { ["?Sale Date"] = new("h':'mmtt", " am", " pm", 3, "  ", false) }));
+            Assert.That(RptParser.TextObjectFrom(Records(1))!.FieldTimes, Is.EqualTo(new Dictionary<string, EmbeddedTime>
+                { ["?Sale Date"] = new("h':'mm':'sstt", "AM", "PM", 3, "  ", true) }));
+        });
+    }
+
     // The same field twice in a text, "for the year 0" and "by June 30, 0.00": each prints in
     // the format it was given there. Both printed in the last one's.
     [Test]

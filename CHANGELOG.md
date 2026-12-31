@@ -25,6 +25,11 @@ line; [ROADMAP.md](ROADMAP.md) has what comes next.
 - **Bold words in a bold text object with plain ones are drawn at the bold size.** 10pt Arial draws
   at 8.75pt in bold and 8.95pt upright. Bold words were drawn at the upright size where the object
   itself is set to bold too, 2.3% wide, with the rest of the line pushed to the right.
+- **A time inside a text object prints as the time its field is set to.** A sale notice's "at {Sale
+  Date}", set to show the time alone, prints "at 9:07 am", and "Printed: {Print Time}" the clock its
+  records hold. They printed the machine's date and time, as only the date record of a field inside a
+  text was read. The time, the order of the two and what stands between them are now read as they
+  are for a field on its own.
 - **A format formula's If with no Else gives 0 where its test fails**, as Crystal's does. With a
   Currency Symbol Type of `if OnFirstRecord then crFloatingCurrencySymbol` the amounts after the
   first print without the symbol, "203.50"; they printed "203.5". The branch was a constant's name,
