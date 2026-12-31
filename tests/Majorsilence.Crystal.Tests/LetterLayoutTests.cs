@@ -459,7 +459,7 @@ public class LetterLayoutTests
             Assert.That((string?)heading.Element(Rdl + "Style")!.Element(Rdl + "FontWeight"), Is.EqualTo("Bold"));
             Assert.That(FontSize(heading), Is.GreaterThan(FontSize(body)));
             Assert.That((string?)bodyStyle.Element(Rdl + "Format"), Is.EqualTo("html"));
-            Assert.That(body.Element(Rdl + "Value")!.Value, Does.StartWith("<span style=\"line-break-font:Arial 15 Bold\"><span style=\"line-height:13.5pt\"><b>Please note</b></span></span><span style=\"font-size:9.85pt\">, payment"));
+            Assert.That(body.Element(Rdl + "Value")!.Value, Does.StartWith("<span style=\"line-break-font:Arial 15 Bold\"><span style=\"line-height:13.5pt\"><span style=\"font-size:9.65pt\"><b>Please note</b></span></span></span>, payment"));
             Assert.That(Points(body, "Top"), Is.EqualTo(Points(heading, "Top") + Points(heading, "Height")).Within(0.01));
             Assert.That(Points(body, "Top") + Points(body, "Height"), Is.EqualTo(65).Within(0.01));
         });
@@ -1167,6 +1167,36 @@ public class LetterLayoutTests
             Assert.That(FontSize(box), Is.EqualTo(10.75).Within(0.001), "the upright em");
             Assert.That(box.Element(Rdl + "Value")!.Value, Does.Contain(
                 "<span style=\"font-size:10.5pt\"><b>TAKE NOTICE THAT THE AMOUNT IS DUE.</b></span>"));
+        });
+    }
+
+    [Test]
+    public void BoldWordsInABoldTextObject_AreDrawnAtTheBoldEmToo()
+    {
+        // A text object whose own format says bold, with plain and bold runs: the box is set at the
+        // upright em, so a bold run says the bold one. It was taken for the box's own and drawn at
+        // the upright em, 2.3% wide, with what followed on the line pushed to the right.
+        var notice = new TextObject
+        {
+            Name = "Notice", Text = "Assessed to A. Person and sold.",
+            Bounds = new(0, 0, 8640, 720),
+            Format = new ObjectFormat { FontName = "Arial", FontSize = 10, Bold = true, IsTextObject = true },
+            Runs = [new TextRun("Assessed to ", "Arial", 10, false, false, false),
+                    new TextRun("A. Person", "Arial", 10, true, false, false),
+                    new TextRun(" and sold.", "Arial", 10, false, false, false)],
+        };
+        var report = new ReportDefinition
+        {
+            Sections = [new Section { Type = SectionType.ReportHeader, HeightTwips = 720, Objects = [notice] }],
+        };
+
+        var box = Textbox(Converted(report), "Notice");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(FontSize(box), Is.EqualTo(8.95).Within(0.001), "the upright em");
+            Assert.That(box.Element(Rdl + "Value")!.Value, Does.EndWith(
+                "<span style=\"font-size:8.75pt\"><b>A. Person</b></span></span> and sold."));
         });
     }
 

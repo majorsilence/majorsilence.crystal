@@ -7523,10 +7523,11 @@ public sealed class RdlConverter
     // slant gives it another em than the text is set at; null otherwise. Crystal draws each run at the em GDI
     // gives its own weight and slant, as it does a field in that style: a notice's bold line in
     // Arial 12, whose bold em is 10.5pt against 10.75pt upright, printed 2.4% narrower than the
-    // same line drawn at the upright em, and a bold date beside it the same.
+    // same line drawn at the upright em, and a bold date beside it the same. The text is set at
+    // the upright em whatever the object's own style, so a bold object's bold runs say theirs too.
     private static string? StyledEm(TextRun run, ObjectFormat fmt) =>
         fmt.FontSize is double size && EmPointsFor(fmt.FontName, size, run.Bold, run.Italic) is var own
-        && Math.Abs(own - EmPointsFor(fmt.FontName, size, fmt.Bold, fmt.Italic)) > 0.0005
+        && Math.Abs(own - EmPointsFor(fmt.FontName, size)) > 0.0005
             ? $"font-size:{WrittenPoints(own).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}pt" : null;
 
     // The pitch of a bold or italic run in the text's own font and size, where its style sets
